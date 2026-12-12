@@ -13,6 +13,7 @@ if (POLICY CMP0071)
 endif()
 
 project("ScanTailor Advanced")
+include(CTest)
 
 # Set compiler flags.
 set(CMAKE_CXX_STANDARD 17)
@@ -189,7 +190,11 @@ if (WIN32)
 endif()
 set(Boost_USE_MULTITHREADED ON)
 
-find_package(Boost 1.60 COMPONENTS unit_test_framework prg_exec_monitor REQUIRED)
+if (BUILD_TESTING)
+  find_package(Boost 1.60 COMPONENTS unit_test_framework prg_exec_monitor REQUIRED)
+else()
+  find_package(Boost 1.60 REQUIRED)
+endif()
 
 include_directories(${Boost_INCLUDE_DIRS})
 add_definitions(-DBOOST_MULTI_INDEX_DISABLE_SERIALIZATION)
@@ -230,8 +235,6 @@ set(CMAKE_AUTOMOC ON)
 if (WIN32 AND MSVC)
   add_definitions(-DNOMINMAX)
 endif()
-
-enable_testing()
 
 # Prepare config.h
 option(PORTABLE_VERSION "Whether to build the portable version." ON)

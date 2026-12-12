@@ -80,7 +80,7 @@ jobs:
         run: |
           & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install `
             tiff libpng libjpeg-turbo zlib `
-            boost-test `
+            boost `
             poppler[qt] `
             --triplet x64-windows
 
@@ -91,6 +91,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release `
             -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
             -DVCPKG_TARGET_TRIPLET=x64-windows `
+            -DBUILD_TESTING=OFF `
             -DCMAKE_PREFIX_PATH="$env:Qt5_DIR"
 
       - name: Build

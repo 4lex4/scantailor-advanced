@@ -31,6 +31,7 @@ int main(int argc, char* argv[]) {
   // This information is used by QSettings.
   Application::setApplicationName(APPLICATION_NAME);
   Application::setOrganizationName(ORGANIZATION_NAME);
+  Application::setWindowIcon(QIcon(":/appicon.svg"));
 
   QSettings::setDefaultFormat(QSettings::IniFormat);
   if (app.isPortableVersion()) {

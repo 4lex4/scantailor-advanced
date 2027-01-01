@@ -3,12 +3,22 @@
 
 #include "Shear.h"
 
+#include <QPoint>
+#include <QRect>
+
 #include <cassert>
 #include <cmath>
+#include <cstdlib>
+#include <stdexcept>
 
+#include "BWColor.h"
+#include "BinaryImage.h"
 #include "RasterOp.h"
 
 namespace imageproc {
+namespace {
+constexpr double kHalf{0.5};
+}  // namespace
 void hShearFromTo(const BinaryImage& src,
                   BinaryImage& dst,
                   const double shear,
@@ -25,9 +35,9 @@ void hShearFromTo(const BinaryImage& src,
   const int height = src.height();
 
   // shift = std::floor(0.5 + shear * (y + 0.5 - yOrigin));
-  double shift = 0.5 + shear * (0.5 - yOrigin);
-  const double shiftEnd = 0.5 + shear * (height - 0.5 - yOrigin);
-  auto shift1 = (int) std::floor(shift);
+  double shift{kHalf + shear * (kHalf - yOrigin)};
+  const double shiftEnd{kHalf + shear * (height - kHalf - yOrigin)};
+  auto shift1 = static_cast<int>(std::floor(shift));
 
   if (shift1 == std::floor(shiftEnd)) {
     assert(shift1 == 0);
@@ -35,12 +45,12 @@ void hShearFromTo(const BinaryImage& src,
     return;
   }
 
-  int y1 = 0;
-  int y2 = 0;
+  int y1{0};
+  int y2{0};
   while (true) {
     ++y2;
     shift += shear;
-    int shift2 = static_cast<int>(std::floor(shift));
+    const int shift2{static_cast<int>(std::floor(shift))};
     if ((shift1 != shift2) || (y2 == height)) {
       const int blockHeight = y2 - y1;
       if (std::abs(shift1) >= width) {
@@ -94,9 +104,9 @@ void vShearFromTo(const BinaryImage& src,
   const int height = src.height();
 
   // shift = std::floor(0.5 + shear * (x + 0.5 - xOrigin));
-  double shift = 0.5 + shear * (0.5 - xOrigin);
-  const double shiftEnd = 0.5 + shear * (width - 0.5 - xOrigin);
-  auto shift1 = (int) std::floor(shift);
+  double shift{kHalf + shear * (kHalf - xOrigin)};
+  const double shiftEnd{kHalf + shear * (width - kHalf - xOrigin)};
+  auto shift1 = static_cast<int>(std::floor(shift));
 
   if (shift1 == std::floor(shiftEnd)) {
     assert(shift1 == 0);
@@ -104,12 +114,12 @@ void vShearFromTo(const BinaryImage& src,
     return;
   }
 
-  int x1 = 0;
-  int x2 = 0;
+  int x1{0};
+  int x2{0};
   while (true) {
     ++x2;
     shift += shear;
-    int shift2 = static_cast<int>(std::floor(shift));
+    const int shift2{static_cast<int>(std::floor(shift))};
     if ((shift1 != shift2) || (x2 == width)) {
       const int blockWidth = x2 - x1;
       if (std::abs(shift1) >= height) {

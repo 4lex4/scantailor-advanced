@@ -1,15 +1,19 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#define _ISOC99SOURCE  // For std::copysign()
-
 #include "SavGolKernel.h"
 
 #include <QPoint>
 #include <QSize>
+
+#include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <cstddef>
 #include <stdexcept>
+#include <vector>
+
+#include "AlignedArray.h"
 
 
 namespace imageproc {
@@ -40,11 +44,11 @@ SavGolKernel::SavGolKernel(const QSize& size, const QPoint& origin, const int ho
   }
 
   // Allocate memory.
-  m_dataPoints.resize(m_numDataPoints, 0.0);
-  m_coeffs.resize(m_numTerms);
-  AlignedArray<float, 4>(m_numDataPoints).swap(m_kernel);
+  m_dataPoints.resize(static_cast<std::size_t>(m_numDataPoints), 0.0);
+  m_coeffs.resize(static_cast<std::size_t>(m_numTerms));
+  AlignedArray<float, 4>(static_cast<std::size_t>(m_numDataPoints)).swap(m_kernel);
   // Prepare equations.
-  m_equations.reserve(m_numTerms * m_numDataPoints);
+  m_equations.reserve(static_cast<std::size_t>(m_numTerms) * static_cast<std::size_t>(m_numDataPoints));
   for (int y = 1; y <= m_height; ++y) {
     for (int x = 1; x <= m_width; ++x) {
       double pow1 = 1.0;
@@ -70,7 +74,8 @@ SavGolKernel::SavGolKernel(const QSize& size, const QPoint& origin, const int ho
  */
 void SavGolKernel::QR() {
   m_rotations.clear();
-  m_rotations.reserve(m_numTerms * (m_numTerms - 1) / 2 + (m_numDataPoints - m_numTerms) * m_numTerms);
+  m_rotations.reserve(static_cast<std::size_t>(m_numTerms) * static_cast<std::size_t>(m_numTerms - 1) / 2
+                      + static_cast<std::size_t>(m_numDataPoints - m_numTerms) * static_cast<std::size_t>(m_numTerms));
 
   int jj = 0;  // j * m_numTerms + j
   for (int j = 0; j < m_numTerms; ++j, jj += m_numTerms + 1) {
@@ -80,11 +85,12 @@ void SavGolKernel::QR() {
       const double b = m_equations[ij];
 
       if (b == 0.0) {
-        m_rotations.emplace_back(1.0, 0.0);
+        m_rotations.push_back(Rotation{.sin = 1.0, .cos = 0.0});
         continue;
       }
 
-      double sin, cos;
+      double sin{0.0};
+      double cos{0.0};
 
       if (a == 0.0) {
         cos = 0.0;
@@ -105,7 +111,7 @@ void SavGolKernel::QR() {
       }
       m_equations[ij] = 0.0;
 
-      m_rotations.emplace_back(sin, cos);
+      m_rotations.push_back(Rotation{.sin = sin, .cos = cos});
 
       int ik = ij + 1;  // i * m_numTerms + k
       int jk = jj + 1;  // j * m_numTerms + k
@@ -119,8 +125,10 @@ void SavGolKernel::QR() {
 }  // SavGolKernel::QR
 
 void SavGolKernel::recalcForOrigin(const QPoint& origin) {
-  std::fill(m_dataPoints.begin(), m_dataPoints.end(), 0.0);
-  m_dataPoints[origin.y() * m_width + origin.x()] = 1.0;
+  std::ranges::fill(m_dataPoints, 0.0);
+  m_dataPoints[static_cast<std::size_t>(origin.y()) * static_cast<std::size_t>(m_width)
+               + static_cast<std::size_t>(origin.x())]
+      = 1.0;
 
   // Rotate data points.
   double* const dp = &m_dataPoints[0];
@@ -160,7 +168,7 @@ void SavGolKernel::recalcForOrigin(const QPoint& origin) {
         }
         pow1 *= y;
       }
-      m_kernel[ki] = (float) sum;
+      m_kernel[ki] = static_cast<float>(sum);
       ++ki;
     }
   }

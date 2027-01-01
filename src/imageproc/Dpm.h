@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_IMAGEPROC_DPM_H_
-#define SCANTAILOR_IMAGEPROC_DPM_H_
+#pragma once
 
 #include <QSize>
 
@@ -19,19 +18,19 @@ class Dpm {
 
   Dpm(int horizontal, int vertical) : m_xDpm(horizontal), m_yDpm(vertical) {}
 
-  Dpm(Dpi dpi);
+  explicit Dpm(Dpi dpi);
 
   explicit Dpm(QSize size);
 
   explicit Dpm(const QImage& image);
 
-  int horizontal() const { return m_xDpm; }
+  [[nodiscard]] int horizontal() const { return m_xDpm; }
 
-  int vertical() const { return m_yDpm; }
+  [[nodiscard]] int vertical() const { return m_yDpm; }
 
-  QSize toSize() const;
+  [[nodiscard]] QSize toSize() const;
 
-  bool isNull() const;
+  [[nodiscard]] bool isNull() const;
 
   bool operator==(const Dpm& other) const;
 
@@ -41,6 +40,3 @@ class Dpm {
   int m_xDpm;
   int m_yDpm;
 };
-
-
-#endif  // ifndef SCANTAILOR_IMAGEPROC_DPM_H_

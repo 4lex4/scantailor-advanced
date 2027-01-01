@@ -6,6 +6,7 @@
 #include <QRect>
 #include <QSize>
 #include <cstddef>
+#include <cstdint>
 #include <deque>
 #include <memory>
 #include <vector>
@@ -30,7 +31,9 @@ class MaxWhitespaceFinder : private NonCopyable {
 
  public:
   /** \see next() */
-  enum ObstacleMode { AUTO_OBSTACLES, MANUAL_OBSTACLES };
+  enum class ObstacleMode : std::uint8_t { AUTO_OBSTACLES, MANUAL_OBSTACLES };
+
+  static constexpr int kDefaultMaxIterations{1000};
 
   /**
    * \brief Constructor.
@@ -100,7 +103,7 @@ class MaxWhitespaceFinder : private NonCopyable {
    * \return A white rectangle, or a null rectangle, if no white
    *         rectangles confirming to the minimum size were found.
    */
-  QRect next(ObstacleMode obstacleMode = AUTO_OBSTACLES, int maxIterations = 1000);
+  QRect next(ObstacleMode obstacleMode = ObstacleMode::AUTO_OBSTACLES, int maxIterations = kDefaultMaxIterations);
 
  private:
   class Region {
@@ -112,9 +115,14 @@ class MaxWhitespaceFinder : private NonCopyable {
      */
     Region(const Region& other);
 
-    const QRect& bounds() const { return m_bounds; }
+    Region(Region&&) = default;
+    Region& operator=(const Region&) = delete;
+    Region& operator=(Region&&) = default;
+    ~Region() = default;
 
-    const std::vector<QRect>& obstacles() const { return m_obstacles; }
+    [[nodiscard]] const QRect& bounds() const { return m_bounds; }
+
+    [[nodiscard]] const std::vector<QRect>& obstacles() const { return m_obstacles; }
 
     void addObstacle(const QRect& obstacle) { m_obstacles.push_back(obstacle); }
 
@@ -122,13 +130,11 @@ class MaxWhitespaceFinder : private NonCopyable {
 
     void addNewObstacles(const std::vector<QRect>& newObstacles);
 
-    void swap(Region& other);
+    void swap(Region& other) noexcept;
 
     void swapObstacles(Region& other) { m_obstacles.swap(other.m_obstacles); }
 
    private:
-    Region& operator=(const Region&);
-
     unsigned m_knownNewObstacles;
     QRect m_bounds;
     std::vector<QRect> m_obstacles;
@@ -143,11 +149,11 @@ class MaxWhitespaceFinder : private NonCopyable {
 
   void subdivide(const Region& region, QRect bounds, QRect pivot);
 
-  QRect findPivotObstacle(const Region& region) const;
+  [[nodiscard]] QRect findPivotObstacle(const Region& region) const;
 
-  QPoint findBlackPixelCloseToCenter(QRect nonWhiteRect) const;
+  [[nodiscard]] QPoint findBlackPixelCloseToCenter(QRect nonWhiteRect) const;
 
-  QRect extendBlackPixelToBlackBox(QPoint pixel, QRect bounds) const;
+  [[nodiscard]] QRect extendBlackPixelToBlackBox(QPoint pixel, QRect bounds) const;
 
   IntegralImage<unsigned> m_integralImg;
   std::unique_ptr<max_whitespace_finder::PriorityStorage> m_queuedRegions;
@@ -164,9 +170,9 @@ class PriorityStorage {
  public:
   virtual ~PriorityStorage() = default;
 
-  virtual bool empty() const = 0;
+  [[nodiscard]] virtual bool empty() const = 0;
 
-  virtual size_t size() const = 0;
+  [[nodiscard]] virtual size_t size() const = 0;
 
   virtual Region& top() = 0;
 
@@ -181,9 +187,9 @@ class PriorityStorageImpl : public PriorityStorage {
  public:
   explicit PriorityStorageImpl(QualityCompare comp) : m_qualityLess(comp) {}
 
-  bool empty() const override { return m_priorityQueue.empty(); }
+  [[nodiscard]] bool empty() const override { return m_priorityQueue.empty(); }
 
-  size_t size() const override { return m_priorityQueue.size(); }
+  [[nodiscard]] size_t size() const override { return m_priorityQueue.size(); }
 
   Region& top() override { return m_priorityQueue.front(); }
 
@@ -203,9 +209,9 @@ class PriorityStorageImpl : public PriorityStorage {
   };
 
 
-  void pushHeap(std::deque<Region>::iterator begin, std::deque<Region>::iterator end);
+  void pushHeap(const std::deque<Region>::iterator& begin, const std::deque<Region>::iterator& end);
 
-  void popHeap(std::deque<Region>::iterator begin, std::deque<Region>::iterator end);
+  void popHeap(const std::deque<Region>::iterator& begin, const std::deque<Region>::iterator& end);
 
   std::deque<Region> m_priorityQueue;
   ProxyComparator m_qualityLess;
@@ -230,8 +236,8 @@ void PriorityStorageImpl<QualityCompare>::pop() {
  * them instead.  We need this to avoid copying the obstacle list over and over.
  */
 template <typename QualityCompare>
-void PriorityStorageImpl<QualityCompare>::pushHeap(const std::deque<Region>::iterator begin,
-                                                   const std::deque<Region>::iterator end) {
+void PriorityStorageImpl<QualityCompare>::pushHeap(const std::deque<Region>::iterator& begin,
+                                                   const std::deque<Region>::iterator& end) {
   using Distance = std::vector<Region>::iterator::difference_type;
 
   Distance valueIdx = end - begin - 1;
@@ -250,8 +256,8 @@ void PriorityStorageImpl<QualityCompare>::pushHeap(const std::deque<Region>::ite
  * them instead.  We need this to avoid copying the obstacle list over and over.
  */
 template <typename QualityCompare>
-void PriorityStorageImpl<QualityCompare>::popHeap(const std::deque<Region>::iterator begin,
-                                                  const std::deque<Region>::iterator end) {
+void PriorityStorageImpl<QualityCompare>::popHeap(const std::deque<Region>::iterator& begin,
+                                                  const std::deque<Region>::iterator& end) {
   // Swap the first (top) and the last elements.
   begin->swap(*(end - 1));
 

@@ -3,9 +3,24 @@
 
 #include "ConnCompEraserExt.h"
 
+#include <QRect>
+
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+
+#include "BinaryImage.h"
+#include "ConnComp.h"
+#include "Connectivity.h"
 #include "RasterOp.h"
 
 namespace imageproc {
+namespace {
+constexpr int kBitsPerWord = 32;
+constexpr int kWordRemainder = 31;
+constexpr unsigned kWordShift = 5U;
+}  // namespace
+
 ConnCompEraserExt::ConnCompEraserExt(const BinaryImage& image, const Connectivity conn)
     : m_eraser(image, conn), m_lastImage(image) {}
 
@@ -16,17 +31,17 @@ ConnComp ConnCompEraserExt::nextConnComp() {
     // the affected area, extending it to word boundries.
     const QRect& rect = m_lastCC.rect();
     const BinaryImage& src = m_eraser.image();
-    const size_t srcWpl = src.wordsPerLine();
-    const size_t dstWpl = m_lastImage.wordsPerLine();
-    const size_t firstWordIdx = rect.left() / 32;
+    const auto srcWpl = static_cast<std::size_t>(src.wordsPerLine());
+    const auto dstWpl = static_cast<std::size_t>(m_lastImage.wordsPerLine());
+    const auto firstWordIdx = static_cast<std::size_t>(rect.left() / kBitsPerWord);
     // Note: rect.right() == rect.x() + rect.width() - 1
-    const size_t spanLength = (rect.right() + 31) / 32 - firstWordIdx;
-    const size_t srcInitialOffset = rect.top() * srcWpl + firstWordIdx;
-    const size_t dstInitialOffset = rect.top() * dstWpl + firstWordIdx;
-    const uint32_t* srcPos = src.data() + srcInitialOffset;
-    uint32_t* dstPos = m_lastImage.data() + dstInitialOffset;
+    const auto spanLength = static_cast<std::size_t>((rect.right() + kWordRemainder) / kBitsPerWord) - firstWordIdx;
+    const std::size_t srcInitialOffset = static_cast<std::size_t>(rect.top()) * srcWpl + firstWordIdx;
+    const std::size_t dstInitialOffset = static_cast<std::size_t>(rect.top()) * dstWpl + firstWordIdx;
+    const std::uint32_t* srcPos = src.data() + srcInitialOffset;
+    std::uint32_t* dstPos = m_lastImage.data() + dstInitialOffset;
     for (int i = rect.height(); i > 0; --i) {
-      memcpy(dstPos, srcPos, spanLength * 4);
+      std::memcpy(dstPos, srcPos, spanLength * sizeof(std::uint32_t));
       srcPos += srcWpl;
       dstPos += dstWpl;
     }
@@ -38,18 +53,18 @@ ConnComp ConnCompEraserExt::nextConnComp() {
 
 BinaryImage ConnCompEraserExt::computeConnCompImage() const {
   if (m_lastCC.isNull()) {
-    return BinaryImage();
+    return {};
   }
   return computeDiffImage(m_lastCC.rect());
 }
 
 BinaryImage ConnCompEraserExt::computeConnCompImageAligned(QRect* rect) const {
   if (m_lastCC.isNull()) {
-    return BinaryImage();
+    return {};
   }
 
   QRect r(m_lastCC.rect());
-  r.setX((r.x() >> 5) << 5);
+  r.setX(static_cast<int>((static_cast<unsigned>(r.x()) >> kWordShift) << kWordShift));
   if (rect) {
     *rect = r;
   }

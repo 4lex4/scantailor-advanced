@@ -3,12 +3,25 @@
 
 #include "UpscaleIntegerTimes.h"
 
+#include <QRect>
+#include <QSize>
+
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <stdexcept>
+
+#include "BWColor.h"
 #include "BinaryImage.h"
 
 namespace imageproc {
 namespace {
-inline uint32_t multiplyBit(uint32_t bit, int times) {
-  return (uint32_t{0} - bit) >> (32 - times);
+constexpr int kBitsPerWord = 32;
+constexpr unsigned kWordShift = 5U;
+constexpr unsigned kWordMask = 31U;
+
+inline std::uint32_t multiplyBit(std::uint32_t bit, int times) {
+  return (std::uint32_t{0} - bit) >> static_cast<unsigned>(kBitsPerWord - times);
 }
 
 void expandImpl(BinaryImage& dst, const BinaryImage& src, const int xscale, const int yscale) {
@@ -18,41 +31,42 @@ void expandImpl(BinaryImage& dst, const BinaryImage& src, const int xscale, cons
   const int srcWpl = src.wordsPerLine();
   const int dstWpl = dst.wordsPerLine();
 
-  const uint32_t* srcLine = src.data();
-  uint32_t* dstLine = dst.data();
+  const std::uint32_t* srcLine = src.data();
+  std::uint32_t* dstLine = dst.data();
 
   for (int sy = 0; sy < sh; ++sy, srcLine += srcWpl) {
-    uint32_t dstWord = 0;
-    int dstBitsRemaining = 32;
+    std::uint32_t dstWord = 0;
+    int dstBitsRemaining = kBitsPerWord;
     int di = 0;
 
     for (int sx = 0; sx < sw; ++sx) {
-      const uint32_t srcWord = srcLine[sx >> 5];
-      const int srcBit = 31 - (sx & 31);
-      const uint32_t bit = (srcWord >> srcBit) & uint32_t{1};
+      const auto usx = static_cast<unsigned>(sx);
+      const std::uint32_t srcWord = srcLine[usx >> kWordShift];
+      const unsigned srcBit = kWordMask - (usx & kWordMask);
+      const std::uint32_t bit = (srcWord >> srcBit) & std::uint32_t{1};
       int todo = xscale;
 
       while (dstBitsRemaining <= todo) {
         dstWord |= multiplyBit(bit, dstBitsRemaining);
         dstLine[di++] = dstWord;
         todo -= dstBitsRemaining;
-        dstBitsRemaining = 32;
+        dstBitsRemaining = kBitsPerWord;
         dstWord = 0;
       }
       if (todo > 0) {
         dstBitsRemaining -= todo;
-        dstWord |= multiplyBit(bit, todo) << dstBitsRemaining;
+        dstWord |= multiplyBit(bit, todo) << static_cast<unsigned>(dstBitsRemaining);
       }
     }
 
-    if (dstBitsRemaining != 32) {
+    if (dstBitsRemaining != kBitsPerWord) {
       dstLine[di] = dstWord;
     }
 
-    const uint32_t* firstDstLine = dstLine;
+    const std::uint32_t* firstDstLine = dstLine;
     dstLine += dstWpl;
     for (int line = 1; line < yscale; ++line, dstLine += dstWpl) {
-      memcpy(dstLine, firstDstLine, dstWpl * 4);
+      std::memcpy(dstLine, firstDstLine, static_cast<std::size_t>(dstWpl) * sizeof(std::uint32_t));
     }
   }
 }  // expandImpl

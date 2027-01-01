@@ -2,7 +2,6 @@
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
 #pragma once
-// NOLINTBEGIN(cppcoreguidelines-avoid-magic-numbers)
 
 #include <cassert>
 #include <cstdint>
@@ -10,6 +9,12 @@
 
 namespace imageproc {
 namespace color_mixer_impl {
+inline constexpr double kHalf{0.5};
+inline constexpr unsigned int kAlphaShift{24U};
+inline constexpr unsigned int kRedShift{16U};
+inline constexpr unsigned int kGreenShift{8U};
+inline constexpr uint32_t kChannelMask{0xFFU};
+inline constexpr uint32_t kOpaqueAlphaMask{0xFF000000U};
 template <typename Mixer, bool IntegerAccum>
 struct Switcher {
   using accumType = typename Mixer::accumType;
@@ -69,7 +74,7 @@ class GrayColorMixer {
  private:
   [[nodiscard]] uint8_t nonIntegerMix(AccumType totalWeight) const {
     assert(totalWeight > 0);
-    return static_cast<uint8_t>(m_accum / totalWeight + AccumType(0.5));
+    return static_cast<uint8_t>(m_accum / totalWeight + static_cast<AccumType>(color_mixer_impl::kHalf));
   }
 
   [[nodiscard]] uint8_t integerMix(AccumType totalWeight) const {
@@ -102,9 +107,10 @@ class RgbColorMixer {
 
   /** @see GrayColorMixer::add() */
   void add(uint32_t rgb, AccumType weight) {
-    m_redAccum += AccumType((rgb >> 16u) & 0xFFu) * weight;
-    m_greenAccum += AccumType((rgb >> 8u) & 0xFFu) * weight;
-    m_blueAccum += AccumType(rgb & 0xFFu) * weight;
+    using namespace color_mixer_impl;
+    m_redAccum += static_cast<AccumType>((rgb >> kRedShift) & kChannelMask) * weight;
+    m_greenAccum += static_cast<AccumType>((rgb >> kGreenShift) & kChannelMask) * weight;
+    m_blueAccum += static_cast<AccumType>(rgb & kChannelMask) * weight;
   }
 
   /** @see GrayColorMixer::mix() */
@@ -119,20 +125,23 @@ class RgbColorMixer {
  private:
   [[nodiscard]] uint32_t nonIntegerMix(AccumType totalWeight) const {
     assert(totalWeight > 0);
+    using namespace color_mixer_impl;
     const AccumType scale = AccumType(1) / totalWeight;
-    const auto r = static_cast<uint32_t>(AccumType(0.5) + m_redAccum * scale);
-    const auto g = static_cast<uint32_t>(AccumType(0.5) + m_greenAccum * scale);
-    const auto b = static_cast<uint32_t>(AccumType(0.5) + m_blueAccum * scale);
-    return static_cast<uint32_t>(0xff000000) | (r << 16u) | (g << 8u) | b;
+    const auto half = static_cast<AccumType>(kHalf);
+    const auto r = static_cast<uint32_t>(half + m_redAccum * scale);
+    const auto g = static_cast<uint32_t>(half + m_greenAccum * scale);
+    const auto b = static_cast<uint32_t>(half + m_blueAccum * scale);
+    return kOpaqueAlphaMask | (r << kRedShift) | (g << kGreenShift) | b;
   }
 
   [[nodiscard]] uint32_t integerMix(AccumType totalWeight) const {
     assert(totalWeight > 0);
+    using namespace color_mixer_impl;
     const AccumType halfWeight = totalWeight >> 1u;
     const auto r = static_cast<uint32_t>((m_redAccum + halfWeight) / totalWeight);
     const auto g = static_cast<uint32_t>((m_greenAccum + halfWeight) / totalWeight);
     const auto b = static_cast<uint32_t>((m_blueAccum + halfWeight) / totalWeight);
-    return static_cast<uint32_t>(0xff000000) | (r << 16u) | (g << 8u) | b;
+    return kOpaqueAlphaMask | (r << kRedShift) | (g << kGreenShift) | b;
   }
 
   AccumType m_redAccum;
@@ -164,12 +173,13 @@ class ArgbColorMixer {
 
   /** @see GrayColorMixer:add() */
   void add(const uint32_t argb, const AccumType weight) {
-    const auto alpha = AccumType((argb >> 24u) & 0xFFu);
+    using namespace color_mixer_impl;
+    const auto alpha = static_cast<AccumType>((argb >> kAlphaShift) & kChannelMask);
     const AccumType alphaWeight = alpha * weight;
     m_alphaAccum += alphaWeight;
-    m_redAccum += AccumType((argb >> 16u) & 0xFFu) * alphaWeight;
-    m_greenAccum += AccumType((argb >> 8u) & 0xFFu) * alphaWeight;
-    m_blueAccum += AccumType(argb & 0xFFu) * alphaWeight;
+    m_redAccum += static_cast<AccumType>((argb >> kRedShift) & kChannelMask) * alphaWeight;
+    m_greenAccum += static_cast<AccumType>((argb >> kGreenShift) & kChannelMask) * alphaWeight;
+    m_blueAccum += static_cast<AccumType>(argb & kChannelMask) * alphaWeight;
   }
 
   /** @see GrayColorMixer::mix() */
@@ -191,25 +201,28 @@ class ArgbColorMixer {
   [[nodiscard]] uint32_t nonIntegerMix(AccumType totalWeight) const {
     assert(totalWeight > 0);
     assert(m_alphaAccum > 0);
+    using namespace color_mixer_impl;
     const AccumType scale1 = AccumType(1) / totalWeight;
     const AccumType scale2 = AccumType(1) / m_alphaAccum;
-    const auto a = static_cast<uint32_t>(AccumType(0.5) + m_alphaAccum * scale1);
-    const auto r = static_cast<uint32_t>(AccumType(0.5) + m_redAccum * scale2);
-    const auto g = static_cast<uint32_t>(AccumType(0.5) + m_greenAccum * scale2);
-    const auto b = static_cast<uint32_t>(AccumType(0.5) + m_blueAccum * scale2);
-    return (a << 24u) | (r << 16u) | (g << 8u) | b;
+    const auto half = static_cast<AccumType>(kHalf);
+    const auto a = static_cast<uint32_t>(half + m_alphaAccum * scale1);
+    const auto r = static_cast<uint32_t>(half + m_redAccum * scale2);
+    const auto g = static_cast<uint32_t>(half + m_greenAccum * scale2);
+    const auto b = static_cast<uint32_t>(half + m_blueAccum * scale2);
+    return (a << kAlphaShift) | (r << kRedShift) | (g << kGreenShift) | b;
   }
 
   [[nodiscard]] uint32_t integerMix(AccumType totalWeight) const {
     assert(totalWeight > 0);
     assert(m_alphaAccum > 0);
+    using namespace color_mixer_impl;
     const AccumType halfWeight1 = totalWeight >> 1u;
     const AccumType halfWeight2 = m_alphaAccum >> 1u;
     const auto a = static_cast<uint32_t>((m_alphaAccum + halfWeight1) / totalWeight);
     const auto r = static_cast<uint32_t>((m_redAccum + halfWeight2) / m_alphaAccum);
     const auto g = static_cast<uint32_t>((m_greenAccum + halfWeight2) / m_alphaAccum);
     const auto b = static_cast<uint32_t>((m_blueAccum + halfWeight2) / m_alphaAccum);
-    return (a << 24u) | (r << 16u) | (g << 8u) | b;
+    return (a << kAlphaShift) | (r << kRedShift) | (g << kGreenShift) | b;
   }
 
   AccumType m_alphaAccum;
@@ -218,5 +231,3 @@ class ArgbColorMixer {
   AccumType m_blueAccum;
 };
 }  // namespace imageproc
-
-// NOLINTEND(cppcoreguidelines-avoid-magic-numbers)

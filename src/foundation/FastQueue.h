@@ -3,141 +3,146 @@
 
 #pragma once
 
-#include <boost/intrusive/list.hpp>
 #include <cassert>
 #include <cstddef>
-#include <cstdint>
-#include <type_traits>
-
-#include "NonCopyable.h"
+#include <memory>
+#include <utility>
 
 template <typename T>
 class FastQueue {
  public:
-  FastQueue() : m_chunkCapacity(defaultChunkCapacity()) {}
+  FastQueue() = default;
 
-  FastQueue(const FastQueue& other);
+  FastQueue(const FastQueue& other) {
+    if (other.m_size == 0) {
+      return;
+    }
+    allocateBuffer(other.m_capacity);
+    for (std::size_t i{0}; i < other.m_size; ++i) {
+      std::construct_at(m_buffer + i, other.m_buffer[(other.m_head + i) & other.m_mask]);
+    }
+    m_size = other.m_size;
+  }
 
-  ~FastQueue() { m_chunkList.clear_and_dispose(ChunkDisposer()); }
+  FastQueue(FastQueue&& other) noexcept
+      : m_buffer{std::exchange(other.m_buffer, nullptr)},
+        m_capacity{std::exchange(other.m_capacity, 0)},
+        m_head{std::exchange(other.m_head, 0)},
+        m_size{std::exchange(other.m_size, 0)},
+        m_mask{std::exchange(other.m_mask, 0)} {}
 
-  FastQueue& operator=(const FastQueue& other);
+  ~FastQueue() { destroyAndDeallocate(); }
 
-  bool empty() const { return m_chunkList.empty(); }
+  FastQueue& operator=(const FastQueue& other) {
+    if (this != &other) {
+      FastQueue(other).swap(*this);
+    }
+    return *this;
+  }
 
-  T& front() { return *m_chunkList.front().pBegin; }
+  FastQueue& operator=(FastQueue&& other) noexcept {
+    if (this != &other) {
+      FastQueue(std::move(other)).swap(*this);
+    }
+    return *this;
+  }
 
-  const T& front() const { return *m_chunkList.front().pBegin; }
+  [[nodiscard]] bool empty() const noexcept { return m_size == 0; }
 
-  void push(const T& t);
+  T& front() {
+    assert(!empty());
+    return m_buffer[m_head];
+  }
 
-  void pop();
+  [[nodiscard]] const T& front() const {
+    assert(!empty());
+    return m_buffer[m_head];
+  }
 
-  void swap(FastQueue& other);
+  void push(const T& value) {
+    if (m_size == m_capacity) {
+      grow();
+    }
+    std::construct_at(m_buffer + ((m_head + m_size) & m_mask), value);
+    ++m_size;
+  }
+
+  void push(T&& value) {
+    if (m_size == m_capacity) {
+      grow();
+    }
+    std::construct_at(m_buffer + ((m_head + m_size) & m_mask), std::move(value));
+    ++m_size;
+  }
+
+  void pop() {
+    assert(!empty());
+    std::destroy_at(m_buffer + m_head);
+    m_head = (m_head + 1) & m_mask;
+    --m_size;
+  }
+
+  void swap(FastQueue& other) noexcept {
+    std::swap(m_buffer, other.m_buffer);
+    std::swap(m_capacity, other.m_capacity);
+    std::swap(m_head, other.m_head);
+    std::swap(m_size, other.m_size);
+    std::swap(m_mask, other.m_mask);
+  }
 
  private:
-  struct Chunk : public boost::intrusive::list_base_hook<>, private NonCopyable {
+  static constexpr std::size_t kInitialCapacity{512};
 
-   public:
-    explicit Chunk(size_t capacity) {
-      const uintptr_t p = (uintptr_t)(this + 1);
-      const size_t alignment = std::alignment_of_v<T>;
-      pBegin = (T*) (((p + alignment - 1) / alignment) * alignment);
-      pEnd = pBegin;
-      pBufferEnd = pBegin + capacity;
-      assert(size_t((char*) pBufferEnd - (char*) this) <= storageRequirement(capacity));
-    }
+  void allocateBuffer(std::size_t capacity) {
+    std::allocator<T> allocator;
+    m_buffer = std::allocator_traits<std::allocator<T>>::allocate(allocator, capacity);
+    m_capacity = capacity;
+    m_head = 0;
+    m_size = 0;
+    m_mask = capacity - 1;
+  }
 
-    ~Chunk() {
-      for (; pBegin != pEnd; ++pBegin) {
-        pBegin->~T();
+  void destroyAndDeallocate() noexcept {
+    if (m_buffer != nullptr) {
+      for (std::size_t i{0}; i < m_size; ++i) {
+        std::destroy_at(m_buffer + ((m_head + i) & m_mask));
       }
+      std::allocator<T> allocator;
+      std::allocator_traits<std::allocator<T>>::deallocate(allocator, m_buffer, m_capacity);
+      m_buffer = nullptr;
+      m_capacity = 0;
+      m_head = 0;
+      m_size = 0;
+      m_mask = 0;
     }
+  }
 
-    static size_t storageRequirement(size_t capacity) {
-      return sizeof(Chunk) + std::alignment_of_v<T> - 1 + capacity * sizeof(T);
+  void grow() {
+    const std::size_t newCapacity{(m_capacity == 0) ? kInitialCapacity : m_capacity * 2};
+    std::allocator<T> allocator;
+    T* newBuffer{std::allocator_traits<std::allocator<T>>::allocate(allocator, newCapacity)};
+    for (std::size_t i{0}; i < m_size; ++i) {
+      T* source{m_buffer + ((m_head + i) & m_mask)};
+      std::construct_at(newBuffer + i, std::move_if_noexcept(*source));
+      std::destroy_at(source);
     }
-
-    T* pBegin;
-    T* pEnd;
-    T* pBufferEnd;
-    // An implicit array of T follows.
-  };
-
-  struct ChunkDisposer {
-    void operator()(Chunk* chunk) {
-      chunk->~Chunk();
-      delete[](char*) chunk;
+    if (m_buffer != nullptr) {
+      std::allocator_traits<std::allocator<T>>::deallocate(allocator, m_buffer, m_capacity);
     }
-  };
+    m_buffer = newBuffer;
+    m_capacity = newCapacity;
+    m_head = 0;
+    m_mask = newCapacity - 1;
+  }
 
-  using ChunkList = boost::intrusive::list<Chunk, boost::intrusive::constant_time_size<false>>;
-
-  static size_t defaultChunkCapacity() { return (sizeof(T) >= 4096) ? 1 : 4096 / sizeof(T); }
-
-  ChunkList m_chunkList;
-  size_t m_chunkCapacity;
+  T* m_buffer{nullptr};
+  std::size_t m_capacity{0};
+  std::size_t m_head{0};
+  std::size_t m_size{0};
+  std::size_t m_mask{0};
 };
 
-
 template <typename T>
-FastQueue<T>::FastQueue(const FastQueue& other) : m_chunkCapacity(other.m_chunkCapacity) {
-  for (Chunk& chunk : other.m_chunkList) {
-    for (const T* obj = chunk->pBegin; obj != chunk->pEnd; ++obj) {
-      push(*obj);
-    }
-  }
-}
-
-template <typename T>
-FastQueue<T>& FastQueue<T>::operator=(const FastQueue& other) {
-  FastQueue(other).swap(*this);
-  return *this;
-}
-
-template <typename T>
-void FastQueue<T>::push(const T& t) {
-  Chunk* chunk = 0;
-
-  if (!m_chunkList.empty()) {
-    chunk = &m_chunkList.back();
-    if (chunk->pEnd == chunk->pBufferEnd) {
-      chunk = 0;
-    }
-  }
-
-  if (!chunk) {
-    // Create a new chunk.
-    char* buf = new char[Chunk::storageRequirement(m_chunkCapacity)];
-    chunk = new (buf) Chunk(m_chunkCapacity);
-    m_chunkList.push_back(*chunk);
-  }
-  // Push to chunk.
-  new (chunk->pEnd) T(t);
-  ++chunk->pEnd;
-}
-
-template <typename T>
-void FastQueue<T>::pop() {
-  assert(!empty());
-
-  Chunk* chunk = &m_chunkList.front();
-  chunk->pBegin->~T();
-  ++chunk->pBegin;
-  if (chunk->pBegin == chunk->pEnd) {
-    m_chunkList.pop_front();
-    ChunkDisposer()(chunk);
-  }
-}
-
-template <typename T>
-void FastQueue<T>::swap(FastQueue& other) {
-  m_chunkList.swap(other.m_chunkList);
-  const size_t tmp = m_chunkCapacity;
-  m_chunkCapacity = other.m_chunkCapacity;
-  other.m_chunkCapacity = tmp;
-}
-
-template <typename T>
-inline void swap(FastQueue<T>& o1, FastQueue<T>& o2) {
-  o1.swap(o2);
+inline void swap(FastQueue<T>& first, FastQueue<T>& second) noexcept {
+  first.swap(second);
 }

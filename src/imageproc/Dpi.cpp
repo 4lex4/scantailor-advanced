@@ -7,6 +7,9 @@
 
 #include <QDomDocument>
 #include <QDomElement>
+#include <QSize>
+#include <QString>
+#include <QtNumeric>
 
 #include "Dpm.h"
 
@@ -24,9 +27,9 @@ Dpi::Dpi(const QDomElement& el)
 
 QSize Dpi::toSize() const {
   if (isNull()) {
-    return QSize();
+    return {};
   } else {
-    return QSize(m_xDpi, m_yDpi);
+    return {m_xDpi, m_yDpi};
   }
 }
 

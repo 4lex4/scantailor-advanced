@@ -95,12 +95,18 @@ class RastLineFinderParams {
   bool validate(std::string* error = nullptr) const;
 
  private:
+  static constexpr double kDefaultMinAngleDeg{0.0};
+  static constexpr double kDefaultMaxAngleDeg{180.0};
+  static constexpr double kDefaultAngleToleranceDeg{0.1};
+  static constexpr double kDefaultMaxDistFromLine{1.0};
+  static constexpr unsigned kDefaultMinSupportPoints{3};
+
   QPointF m_origin;
-  double m_minAngleDeg;
-  double m_maxAngleDeg;
-  double m_angleToleranceDeg;
-  double m_maxDistFromLine;
-  unsigned m_minSupportPoints;
+  double m_minAngleDeg{kDefaultMinAngleDeg};
+  double m_maxAngleDeg{kDefaultMaxAngleDeg};
+  double m_angleToleranceDeg{kDefaultAngleToleranceDeg};
+  double m_maxDistFromLine{kDefaultMaxDistFromLine};
+  unsigned m_minSupportPoints{kDefaultMinSupportPoints};
 };
 
 
@@ -143,14 +149,10 @@ class RastLineFinder {
  private:
   class SearchSpace;
   friend void swap(SearchSpace& o1, SearchSpace& o2) noexcept { o1.swap(o2); }
-  // NOLINTBEGIN(misc-non-private-member-variables-in-classes)
-  class Point {
-   public:
-    explicit Point(const QPointF& p) : pt(p) {}
+  struct Point {
     QPointF pt;
-    bool available{ true };
+    bool available{true};
   };
-  // NOLINTEND(misc-non-private-member-variables-in-classes)
 
 
   class PointUnavailablePred {
@@ -228,6 +230,6 @@ class RastLineFinder {
   unsigned m_minSupportPoints;
   std::vector<Point> m_points;
   OrderedSearchSpaces m_orderedSearchSpaces;
-  bool m_firstLine;
+  bool m_firstLine{true};
 };
 }  // namespace imageproc

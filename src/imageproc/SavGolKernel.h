@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_IMAGEPROC_SAVGOLKERNEL_H_
-#define SCANTAILOR_IMAGEPROC_SAVGOLKERNEL_H_
+#pragma once
 
 #include <cstddef>
 #include <vector>
@@ -19,20 +18,18 @@ class SavGolKernel {
 
   void recalcForOrigin(const QPoint& origin);
 
-  int width() const { return m_width; }
+  [[nodiscard]] int width() const { return m_width; }
 
-  int height() const { return m_height; }
+  [[nodiscard]] int height() const { return m_height; }
 
-  const float* data() const { return m_kernel.data(); }
+  [[nodiscard]] const float* data() const { return m_kernel.data(); }
 
   float operator[](size_t idx) const { return m_kernel[idx]; }
 
  private:
   struct Rotation {
-    double sin;
-    double cos;
-
-    Rotation(double s, double c) : sin(s), cos(c) {}
+    double sin{0.0};
+    double cos{0.0};
   };
 
   void QR();
@@ -100,4 +97,3 @@ class SavGolKernel {
   int m_numDataPoints;
 };
 }  // namespace imageproc
-#endif  // ifndef SCANTAILOR_IMAGEPROC_SAVGOLKERNEL_H_

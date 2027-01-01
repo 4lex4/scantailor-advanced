@@ -1,12 +1,12 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_IMAGEPROC_CONNECTIVITYMAP_H_
-#define SCANTAILOR_IMAGEPROC_CONNECTIVITYMAP_H_
+#pragma once
 
 #include <QColor>
 #include <QSize>
 #include <Qt>
+#include <cstddef>
 #include <cstdint>
 #include <unordered_set>
 #include <vector>
@@ -60,6 +60,10 @@ class ConnectivityMap {
 
   ConnectivityMap(const ConnectivityMap& other);
 
+  ConnectivityMap(ConnectivityMap&& other) noexcept;
+
+  ~ConnectivityMap() = default;
+
   /**
    * \brief Constructs a connectivity map from an influence map.
    */
@@ -67,12 +71,14 @@ class ConnectivityMap {
 
   ConnectivityMap& operator=(const ConnectivityMap& other);
 
+  ConnectivityMap& operator=(ConnectivityMap&& other) noexcept;
+
   /**
    * \brief Converts an influence map to a connectivity map.
    */
   ConnectivityMap& operator=(const InfluenceMap& imap);
 
-  void swap(ConnectivityMap& other);
+  void swap(ConnectivityMap& other) noexcept;
 
   /**
    * \brief Adds another connected component and assigns it
@@ -132,7 +138,7 @@ class ConnectivityMap {
    *
    * @return Binary mask of this connected map.
    */
-  BinaryImage getBinaryMask() const;
+  [[nodiscard]] BinaryImage getBinaryMask() const;
 
   /**
    * \brief Returns a pointer to the top-left corner of the map.
@@ -141,7 +147,7 @@ class ConnectivityMap {
    * so moving to the next line requires adding stride() rather
    * than size().width().
    */
-  const uint32_t* data() const { return m_plainData; }
+  [[nodiscard]] const uint32_t* data() const { return m_plainData; }
 
   /**
    * \brief Returns a pointer to the top-left corner of the map.
@@ -159,7 +165,7 @@ class ConnectivityMap {
    * labelled as background (label 0).  Sometimes it might be desirable
    * to access that data.
    */
-  const uint32_t* paddedData() const { return m_plainData ? &m_data[0] : nullptr; }
+  [[nodiscard]] const uint32_t* paddedData() const { return m_plainData ? &m_data[0] : nullptr; }
 
   /**
    * \brief Returns a pointer to the top-left corner of padding of the map.
@@ -173,7 +179,7 @@ class ConnectivityMap {
   /**
    * \brief Returns non-padded dimensions of the map.
    */
-  QSize size() const { return m_size; }
+  [[nodiscard]] QSize size() const { return m_size; }
 
   /**
    * \brief Returns the number of units on a padded line.
@@ -181,12 +187,12 @@ class ConnectivityMap {
    * Whether working with padded or non-padded maps, adding
    * this number to a data pointer will move it one line down.
    */
-  int stride() const { return m_stride; }
+  [[nodiscard]] int stride() const { return m_stride; }
 
   /**
    * \brief Returns the maximum label present on the map.
    */
-  uint32_t maxLabel() const { return m_maxLabel; }
+  [[nodiscard]] uint32_t maxLabel() const { return m_maxLabel; }
 
   /**
    * Updating the maximum label may be necessary after manually
@@ -199,7 +205,7 @@ class ConnectivityMap {
    *
    * \param bgColor Background color.  Transparency is supported.
    */
-  QImage visualized(QColor bgColor = Qt::black) const;
+  [[nodiscard]] QImage visualized(QColor bgColor = Qt::black) const;
 
  private:
   void copyFromInfluenceMap(const InfluenceMap& imap);
@@ -226,20 +232,20 @@ class ConnectivityMap {
   static const uint32_t UNTAGGED_FG;
 
   std::vector<uint32_t> m_data;
-  uint32_t* m_plainData;
+  uint32_t* m_plainData{nullptr};
   QSize m_size;
-  int m_stride;
-  uint32_t m_maxLabel;
+  int m_stride{0};
+  uint32_t m_maxLabel{0};
 };
 
 
-inline void swap(ConnectivityMap& o1, ConnectivityMap& o2) {
+inline void swap(ConnectivityMap& o1, ConnectivityMap& o2) noexcept {
   o1.swap(o2);
 }
 
 template <typename T>
 ConnectivityMap::ConnectivityMap(const QSize size, const T* src, const int srcStride, const Connectivity conn)
-    : m_plainData(0), m_size(size), m_stride(0), m_maxLabel(0) {
+    : m_size(size) {
   if (size.isEmpty()) {
     return;
   }
@@ -247,7 +253,7 @@ ConnectivityMap::ConnectivityMap(const QSize size, const T* src, const int srcSt
   const int width = size.width();
   const int height = size.height();
 
-  m_data.resize((width + 2) * (height + 2), BACKGROUND);
+  m_data.resize(static_cast<std::size_t>(width + 2) * static_cast<std::size_t>(height + 2), BACKGROUND);
   m_stride = width + 2;
   m_plainData = &m_data[0] + 1 + m_stride;
 
@@ -267,4 +273,3 @@ ConnectivityMap::ConnectivityMap(const QSize size, const T* src, const int srcSt
   assignIds(conn);
 }
 }  // namespace imageproc
-#endif  // ifndef SCANTAILOR_IMAGEPROC_CONNECTIVITYMAP_H_

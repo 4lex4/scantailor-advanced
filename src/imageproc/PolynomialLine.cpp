@@ -7,6 +7,7 @@
 
 #include "MatT.h"
 #include "MatrixCalc.h"
+#include "VecT.h"
 
 namespace imageproc {
 void PolynomialLine::validateArguments(const int degree, const int numValues) {
@@ -64,14 +65,17 @@ void PolynomialLine::doLeastSquares(const VecT<double>& dataPoints, VecT<double>
   }
 
   // In case AtA is rank-deficient, we can usually fix it like this:
+  constexpr double kDiagonalRegularization{1e-5};
   for (int i = 0; i < numTerms; ++i) {
-    AtA(i, i) += 1e-5;  // Add a small value to the diagonal.
+    AtA(i, i) += kDiagonalRegularization;  // Add a small value to the diagonal.
   }
 
   try {
     DynamicMatrixCalc<double> mc;
     mc(AtA).solve(mc(Atb)).write(coeffs.data());
   } catch (const std::runtime_error&) {
+    // Singular matrix: leave coefficients at their default zero values.
+    (void)0;
   }
 }  // PolynomialLine::doLeastSquares
 }  // namespace imageproc

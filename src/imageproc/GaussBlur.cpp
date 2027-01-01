@@ -4,7 +4,9 @@
 
 #include "GaussBlur.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 
 #include "Constants.h"
 #include "GrayImage.h"
@@ -81,9 +83,11 @@ GrayImage gaussBlur(const GrayImage& src, float hSigma, float vSigma) {
 
   GrayImage dst(src.size());
   gaussBlurGeneric(src.size(), hSigma, vSigma, src.data(), src.stride(), [](auto v) { return static_cast<float>(v); }, dst.data(),
-                   dst.stride(), [](auto& dest, auto src) {
-                     src = std::clamp<float>(src, 0.0f, 255.0f);
-                     dest = static_cast<uint8_t>(std::lround(src)); });
+                   dst.stride(), [](auto& dest, auto val) {
+                     constexpr float kMaxGray = 255.0F;
+                     val = std::clamp<float>(val, 0.0F, kMaxGray);
+                     dest = static_cast<std::uint8_t>(std::lround(val));
+                   });
   return dst;
 }
 }  // namespace imageproc

@@ -292,7 +292,7 @@ std::unique_ptr<OutputImage> OutputGenerator::Processor::process(ZoneSet& pictur
                                                                  BinaryImage* specklesImage) {
   std::unique_ptr<OutputImage> image
       = processImpl(pictureZones, fillZones, distortionModel, depthPerception, autoPictureMask, specklesImage);
-  image->setDpm(m_dpi);
+  image->setDpm(Dpm(m_dpi));
   return image;
 }
 

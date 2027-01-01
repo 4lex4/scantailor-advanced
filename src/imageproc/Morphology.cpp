@@ -3,10 +3,16 @@
 
 #include "Morphology.h"
 
-#include <QDebug>
+#include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <stdexcept>
+#include <vector>
 
+#include "BWColor.h"
 #include "BinaryImage.h"
 #include "GrayImage.h"
 #include "Grayscale.h"
@@ -14,8 +20,8 @@
 
 namespace imageproc {
 Brick::Brick(const QSize& size) {
-  const int xOrigin = size.width() >> 1;
-  const int yOrigin = size.height() >> 1;
+  const int xOrigin = size.width() / 2;
+  const int yOrigin = size.height() / 2;
   m_minX = -xOrigin;
   m_minY = -yOrigin;
   m_maxX = (size.width() - 1) - xOrigin;
@@ -92,17 +98,17 @@ class CoordinateSystem {
    */
   explicit CoordinateSystem(const QPoint& origin) : m_origin(origin) {}
 
-  const QPoint& origin() const { return m_origin; }
+  [[nodiscard]] const QPoint& origin() const { return m_origin; }
 
-  QRect fromGlobal(const QRect& rect) const { return rect.translated(-m_origin); }
+  [[nodiscard]] QRect fromGlobal(const QRect& rect) const { return rect.translated(-m_origin); }
 
-  QRect toGlobal(const QRect& rect) const { return rect.translated(m_origin); }
+  [[nodiscard]] QRect toGlobal(const QRect& rect) const { return rect.translated(m_origin); }
 
-  QRect mapTo(const QRect& rect, const CoordinateSystem& targetCs) const {
+  [[nodiscard]] QRect mapTo(const QRect& rect, const CoordinateSystem& targetCs) const {
     return rect.translated(m_origin).translated(-targetCs.origin());
   }
 
-  QPoint offsetTo(const CoordinateSystem& targetCs) const { return m_origin - targetCs.origin(); }
+  [[nodiscard]] QPoint offsetTo(const CoordinateSystem& targetCs) const { return m_origin - targetCs.origin(); }
 
  private:
   QPoint m_origin;
@@ -221,7 +227,7 @@ void spreadInDirectionLow(BinaryImage& dst,
     int dx = dxStep;
     int dy = dyStep;
     int i = 1;
-    for (; (i << 1) <= numSteps; i <<= 1, dx <<= 1, dy <<= 1) {
+    for (; (i * 2) <= numSteps; i *= 2, dx *= 2, dy *= 2) {
       QRect dstRect(dst.rect());
       QRect srcRect(dstRect);
       dstRect.translate(dx, dy);
@@ -242,6 +248,7 @@ void spreadInDirectionLow(BinaryImage& dst,
   }
 }  // spreadInDirectionLow
 
+// NOLINTNEXTLINE(misc-no-recursion)
 void spreadInDirection(BinaryImage& dst,
                        const CoordinateSystem& dstCs,
                        const QRect& dstRelevantRect,
@@ -266,7 +273,7 @@ void spreadInDirection(BinaryImage& dst,
     return;
   }
 
-  const auto firstPhaseSteps = (int) std::sqrt((double) numSteps);
+  const auto firstPhaseSteps = static_cast<int>(std::sqrt(static_cast<double>(numSteps)));
 
   BinaryImage tmp(tmpImages.retrieveOrCreate(tmpImageSize));
 
@@ -334,7 +341,7 @@ void dilateOrErodeBrick(BinaryImage& dst,
   const QRect tmpArea(
       dstCs.toGlobal(dstRelevantRect).adjusted(-(brick.maxX() - brick.minX()), -(brick.maxY() - brick.minY()), 0, 0));
 
-  CoordinateSystem tmpCs(tmpArea.topLeft());
+  const CoordinateSystem tmpCs(tmpArea.topLeft());
   const QRect tmpImageRect(QPoint(0, 0), tmpArea.size());
 
   // Because all temporary images share the same size, it's easy
@@ -419,7 +426,7 @@ template <typename MinOrMax>
 void spreadGrayHorizontal(GrayImage& dst, const GrayImage& src, const int dy, const int dx1, const int dx2) {
   const int srcStride = src.stride();
   const int dstStride = dst.stride();
-  const uint8_t* srcLine = src.data() + dy * srcStride;
+  const uint8_t* srcLine = src.data() + static_cast<std::ptrdiff_t>(dy) * srcStride;
   uint8_t* dstLine = dst.data();
 
   const int dstWidth = dst.width();
@@ -435,7 +442,7 @@ void spreadGrayHorizontal(GrayImage& dst, const GrayImage& src, const int dy, co
       const int dstSegmentLast = std::min(dstSegmentFirst + seLen, dstWidth) - 1;  // inclusive
       const int srcSegmentFirst = dstSegmentFirst + dx1;
       const int srcSegmentLast = dstSegmentLast + dx2;
-      const int srcSegmentCenter = (srcSegmentFirst + srcSegmentLast) >> 1;
+      const int srcSegmentCenter = (srcSegmentFirst + srcSegmentLast) / 2;
 
       fillExtremumArrayLeftHalf<MinOrMax>(arrayCenter, srcLine + srcSegmentCenter, 1, srcSegmentFirst,
                                           srcSegmentCenter);
@@ -448,8 +455,8 @@ void spreadGrayHorizontal(GrayImage& dst, const GrayImage& src, const int dy, co
         const int srcLast = x + dx2;  // inclusive
         assert(srcSegmentCenter >= srcFirst);
         assert(srcSegmentCenter <= srcLast);
-        uint8_t v1 = arrayCenter[srcFirst - srcSegmentCenter];
-        uint8_t v2 = arrayCenter[srcLast - srcSegmentCenter];
+        const uint8_t v1 = arrayCenter[srcFirst - srcSegmentCenter];
+        const uint8_t v2 = arrayCenter[srcLast - srcSegmentCenter];
         dstLine[x] = MinOrMax::select(v1, v2);
       }
     }
@@ -493,22 +500,24 @@ void spreadGrayVertical(GrayImage& dst, const GrayImage& src, const int dx, cons
       const int dstSegmentLast = std::min(dstSegmentFirst + seLen, dstHeight) - 1;  // inclusive
       const int srcSegmentFirst = dstSegmentFirst + dy1;
       const int srcSegmentLast = dstSegmentLast + dy2;
-      const int srcSegmentCenter = (srcSegmentFirst + srcSegmentLast) >> 1;
+      const int srcSegmentCenter = (srcSegmentFirst + srcSegmentLast) / 2;
 
-      fillExtremumArrayLeftHalf<MinOrMax>(arrayCenter, srcData + x + srcSegmentCenter * srcStride, srcStride,
-                                          srcSegmentFirst, srcSegmentCenter);
+      fillExtremumArrayLeftHalf<MinOrMax>(
+          arrayCenter, srcData + x + static_cast<std::ptrdiff_t>(srcSegmentCenter) * srcStride, srcStride,
+          srcSegmentFirst, srcSegmentCenter);
 
-      fillExtremumArrayRightHalf<MinOrMax>(arrayCenter, srcData + x + srcSegmentCenter * srcStride, srcStride,
-                                           srcSegmentCenter, srcSegmentLast);
+      fillExtremumArrayRightHalf<MinOrMax>(
+          arrayCenter, srcData + x + static_cast<std::ptrdiff_t>(srcSegmentCenter) * srcStride, srcStride,
+          srcSegmentCenter, srcSegmentLast);
 
-      uint8_t* dst = dstData + x + dstSegmentFirst * dstStride;
+      uint8_t* dst = dstData + x + static_cast<std::ptrdiff_t>(dstSegmentFirst) * dstStride;
       for (int y = dstSegmentFirst; y <= dstSegmentLast; ++y) {
         const int srcFirst = y + dy1;
         const int srcLast = y + dy2;  // inclusive
         assert(srcSegmentCenter >= srcFirst);
         assert(srcSegmentCenter <= srcLast);
-        uint8_t v1 = arrayCenter[srcFirst - srcSegmentCenter];
-        uint8_t v2 = arrayCenter[srcLast - srcSegmentCenter];
+        const uint8_t v1 = arrayCenter[srcFirst - srcSegmentCenter];
+        const uint8_t v2 = arrayCenter[srcLast - srcSegmentCenter];
         *dst = MinOrMax::select(v1, v2);
         dst += dstStride;
       }
@@ -605,7 +614,7 @@ GrayImage dilateOrErodeGray(const GrayImage& src,
     const Brick collectArea2(0, 0, 0, collectArea.maxY() - collectArea.minY());
 
     const QRect tmpRect(extendByBrick(dstArea, collectArea2));
-    CoordinateSystem tmpCs(tmpRect.topLeft());
+    const CoordinateSystem tmpCs(tmpRect.topLeft());
 
     GrayImage tmp(tmpRect.size());
     // First operation.  The scope is there to destroy the
@@ -664,7 +673,7 @@ BinaryImage dilateBrick(const BinaryImage& src,
     throw std::invalid_argument("dilateBrick: dstArea is empty");
   }
 
-  TemplateRasterOp<RopOr<RopSrc, RopDst>> rop;
+  const TemplateRasterOp<RopOr<RopSrc, RopDst>> rop;
   BinaryImage dst(dstArea.size());
   dilateOrErodeBrick(dst, src, brick, dstArea, srcSurroundings, rop, BWColor::BLACK);
   return dst;
@@ -710,7 +719,7 @@ BinaryImage erodeBrick(const BinaryImage& src,
 
   using Rop = RopAnd<RopSrc, RopDst>;
 
-  TemplateRasterOp<RopAnd<RopSrc, RopDst>> rop;
+  const TemplateRasterOp<RopAnd<RopSrc, RopDst>> rop;
   BinaryImage dst(dstArea.size());
   dilateOrErodeBrick(dst, src, brick, dstArea, srcSurroundings, rop, BWColor::WHITE);
   return dst;
@@ -755,7 +764,7 @@ BinaryImage openBrick(const BinaryImage& src, const QSize& brick, const QRect& d
   if (srcSurroundings == BWColor::WHITE) {
     tmpArea = shrinkByBrick(src.rect(), actualBrick);
     if (tmpArea.isEmpty()) {
-      return BinaryImage(dstArea.size(), BWColor::WHITE);
+      return {dstArea.size(), BWColor::WHITE};
     }
   } else {
     tmpArea = extendByBrick(src.rect(), actualBrick);
@@ -766,7 +775,7 @@ BinaryImage openBrick(const BinaryImage& src, const QSize& brick, const QRect& d
 
   tmpArea = extendByBrick(dstArea, actualBrick).intersected(tmpArea);
 
-  CoordinateSystem tmpCs(tmpArea.topLeft());
+  const CoordinateSystem tmpCs(tmpArea.topLeft());
 
   const BinaryImage tmp(erodeBrick(src, actualBrick, tmpArea, srcSurroundings));
   actualBrick.flip();
@@ -797,7 +806,7 @@ GrayImage openGray(const GrayImage& src,
   // We are going to make two operations:
   // tmp = erodeGray(src, brick1), then dst = dilateGray(tmp, brick2)
   const QRect tmpRect(extendByBrick(dstArea, brick1));
-  CoordinateSystem tmpCs(tmpRect.topLeft());
+  const CoordinateSystem tmpCs(tmpRect.topLeft());
 
   const GrayImage tmp(dilateOrErodeGray<Lighter>(src, brick1, tmpRect, srcSurroundings));
   return dilateOrErodeGray<Darker>(tmp, brick2, tmpCs.fromGlobal(dstArea), srcSurroundings);
@@ -825,7 +834,7 @@ BinaryImage closeBrick(const BinaryImage& src,
   if (srcSurroundings == BWColor::BLACK) {
     tmpArea = shrinkByBrick(src.rect(), actualBrick);
     if (tmpArea.isEmpty()) {
-      return BinaryImage(dstArea.size(), BWColor::BLACK);
+      return {dstArea.size(), BWColor::BLACK};
     }
   } else {
     tmpArea = extendByBrick(src.rect(), actualBrick);
@@ -836,7 +845,7 @@ BinaryImage closeBrick(const BinaryImage& src,
 
   tmpArea = extendByBrick(dstArea, actualBrick).intersected(tmpArea);
 
-  CoordinateSystem tmpCs(tmpArea.topLeft());
+  const CoordinateSystem tmpCs(tmpArea.topLeft());
 
   const BinaryImage tmp(dilateBrick(src, actualBrick, tmpArea, srcSurroundings));
   actualBrick.flip();
@@ -867,7 +876,7 @@ GrayImage closeGray(const GrayImage& src,
   // We are going to make two operations:
   // tmp = dilateGray(src, brick1), then dst = erodeGray(tmp, brick2)
   const QRect tmpRect(extendByBrick(dstArea, brick2));
-  CoordinateSystem tmpCs(tmpRect.topLeft());
+  const CoordinateSystem tmpCs(tmpRect.topLeft());
 
   const GrayImage tmp(dilateOrErodeGray<Darker>(src, brick1, tmpRect, srcSurroundings));
   return dilateOrErodeGray<Lighter>(tmp, brick2, tmpCs.fromGlobal(dstArea), srcSurroundings);
@@ -882,7 +891,7 @@ BinaryImage hitMissMatch(const BinaryImage& src,
                          const std::vector<QPoint>& hits,
                          const std::vector<QPoint>& misses) {
   if (src.isNull()) {
-    return BinaryImage();
+    return {};
   }
 
   const QRect rect(src.rect());  // same as dst.rect()
@@ -987,9 +996,9 @@ void hitMissReplaceInPlace(BinaryImage& img,
   // Otherwise we may miss a partially outside-of-image match because
   // the origin point was outside of the image as well.
   const int patternLen = patternWidth * patternHeight;
-  const auto* const minusPos = (const char*) memchr(pattern, '-', patternLen);
-  const auto* const plusPos = (const char*) memchr(pattern, '+', patternLen);
-  const char* originPos;
+  const auto* const minusPos = static_cast<const char*>(memchr(pattern, '-', patternLen));
+  const auto* const plusPos = static_cast<const char*>(memchr(pattern, '+', patternLen));
+  const char* originPos = nullptr;
   if (minusPos && plusPos) {
     originPos = std::min(minusPos, plusPos);
   } else if (minusPos) {

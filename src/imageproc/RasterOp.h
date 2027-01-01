@@ -2,14 +2,14 @@
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
 #pragma once
-// NOLINTBEGIN(cppcoreguidelines-avoid-magic-numbers)
+
 #include <QPoint>
 #include <QRect>
 #include <QSize>
-
 #include <cassert>
-#include <stdexcept>
+#include <cstddef>
 #include <cstdint>
+#include <stdexcept>
 
 #include "BinaryImage.h"
 
@@ -177,7 +177,6 @@ class TemplateRasterOp : public AbstractRasterOp {
 
 
 namespace detail {
-// NOLINTBEGIN(bugprone-signed-bitwise)
 template <typename Rop>
 void rasterOpInDirection(BinaryImage& dst,
                          const QRect& dr,
@@ -185,28 +184,29 @@ void rasterOpInDirection(BinaryImage& dst,
                          const QPoint& sp,
                          const int dy,
                          const int dx) {
-  constexpr std::size_t WORD_BITS = 32;
+  constexpr std::size_t kWordBits{32U};
+  constexpr std::ptrdiff_t kWordBitsSigned{32};
 
-  const auto srcStartBit = static_cast<std::size_t>(sp.x()) % WORD_BITS;
+  const auto srcStartBit = static_cast<std::size_t>(sp.x()) % kWordBits;
 
-  const auto dstStartBit = static_cast<std::size_t>(dr.x()) % WORD_BITS;
+  const auto dstStartBit = static_cast<std::size_t>(dr.x()) % kWordBits;
 
   const auto rightmostDstBit = static_cast<std::size_t>(dr.right());
 
-  const auto rightmostDstWord = rightmostDstBit / WORD_BITS - static_cast<std::size_t>(dr.x()) / WORD_BITS;
+  const auto rightmostDstWord = static_cast<int>(rightmostDstBit / kWordBits - static_cast<std::size_t>(dr.x()) / kWordBits);
 
   const uint32_t fullMask = ~uint32_t{0};
 
   const uint32_t leftmostDstMask = fullMask >> dstStartBit;
 
-  const std::size_t bit = rightmostDstBit % WORD_BITS;
+  const std::size_t bit = rightmostDstBit % kWordBits;
 
-  const uint32_t rightmostDstMask = fullMask << (WORD_BITS - 1U - bit);
+  const uint32_t rightmostDstMask = fullMask << (kWordBits - 1U - bit);
 
-int firstDstWord{ 0 };
-  int lastDstWord { 0 };
-  uint32_t firstDstMask{ 0 };
-  uint32_t lastDstMask{ 0 };
+  int firstDstWord{0};
+  int lastDstWord{0};
+  uint32_t firstDstMask{0};
+  uint32_t lastDstMask{0};
   if (dx == 1) {
     firstDstWord = 0;
     lastDstWord = rightmostDstWord;
@@ -220,38 +220,37 @@ int firstDstWord{ 0 };
     lastDstMask = leftmostDstMask;
   }
 
-  int srcSpanDelta{ 0 };
-  int dstSpanDelta{ 0 };
+  int srcSpanDelta{0};
+  int dstSpanDelta{0};
   uint32_t* dstSpan = nullptr;
   const uint32_t* srcSpan = nullptr;
   if (dy == 1) {
     srcSpanDelta = src.wordsPerLine();
     dstSpanDelta = dst.wordsPerLine();
-    dstSpan = dst.data()
-        + static_cast<std::ptrdiff_t>(dr.y()) * dstSpanDelta
-        + static_cast<std::ptrdiff_t>(dr.x()) / 32;
+    dstSpan = dst.data() + static_cast<std::ptrdiff_t>(dr.y()) * dstSpanDelta
+              + static_cast<std::ptrdiff_t>(dr.x()) / kWordBitsSigned;
 
-    srcSpan =
-        src.data()
-        + static_cast<std::ptrdiff_t>(sp.y()) * srcSpanDelta
-        + static_cast<std::ptrdiff_t>(sp.x()) / 32;
+    srcSpan = src.data() + static_cast<std::ptrdiff_t>(sp.y()) * srcSpanDelta
+              + static_cast<std::ptrdiff_t>(sp.x()) / kWordBitsSigned;
   } else {
     assert(dy == -1);
     srcSpanDelta = -src.wordsPerLine();
     dstSpanDelta = -dst.wordsPerLine();
     assert(dr.bottom() == dr.y() + dr.height() - 1);
-    dstSpan = dst.data() - static_cast<std::ptrdiff_t>(dr.bottom()) * dstSpanDelta + static_cast<std::ptrdiff_t>(dr.x()) / 32;
-    srcSpan = src.data() - static_cast<std::ptrdiff_t>(sp.y() + dr.height() - 1) * srcSpanDelta + static_cast<std::ptrdiff_t>(sp.x()) / 32;
+    dstSpan = dst.data() - static_cast<std::ptrdiff_t>(dr.bottom()) * dstSpanDelta
+              + static_cast<std::ptrdiff_t>(dr.x()) / kWordBitsSigned;
+    srcSpan = src.data() - static_cast<std::ptrdiff_t>(sp.y() + dr.height() - 1) * srcSpanDelta
+              + static_cast<std::ptrdiff_t>(sp.x()) / kWordBitsSigned;
   }
 
-  int srcWord1Shift{ 0 };
-  int srcWord2Shift{ 0 };
+  std::size_t srcWord1Shift{0};
+  std::size_t srcWord2Shift{0};
   if (srcStartBit > dstStartBit) {
     srcWord1Shift = srcStartBit - dstStartBit;
-    srcWord2Shift = 32 - srcWord1Shift;
+    srcWord2Shift = kWordBits - srcWord1Shift;
   } else if (srcStartBit < dstStartBit) {
     srcWord2Shift = dstStartBit - srcStartBit;
-    srcWord1Shift = 32 - srcWord2Shift;
+    srcWord1Shift = kWordBits - srcWord2Shift;
     --srcSpan;
   } else {
     // Here we have a simple case of dst_x % 32 == src_x % 32.
@@ -365,7 +364,6 @@ int firstDstWord{ 0 };
   }
 }  // rasterOpInDirection
 }  // namespace detail
-// NOLINTEND(bugprone-signed-bitwise)
 
 template <typename Rop>
 void rasterOp(BinaryImage& dst, const QRect& dr, const BinaryImage& src, const QPoint& sp) {
@@ -425,4 +423,3 @@ void rasterOp(BinaryImage& dst, const BinaryImage& src) {
   rasterOpInDirection<Rop>(dst, dst.rect(), src, QPoint(0, 0), 1, 1);
 }
 }  // namespace imageproc
-// NOLINTEND(cppcoreguidelines-avoid-magic-numbers)

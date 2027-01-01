@@ -5,6 +5,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <utility>
+#include <vector>
 
 #include "NonCopyable.h"
 
@@ -14,54 +16,50 @@
  * The alignment is specified not in terms of bytes, but in terms of units,
  * where bytes = units * sizeof(T)
  */
-template <typename T, size_t alignment_in_units>
+template <typename T, std::size_t alignment_in_units>
 class AlignedArray : private NonCopyable {
  public:
   /**
    * \brief Constructs a null array.
    */
-  AlignedArray() : m_alignedData(0), m_storage(0) {}
+  AlignedArray() = default;
 
-  explicit AlignedArray(size_t size);
-
-  ~AlignedArray() { delete[] m_storage; }
+  explicit AlignedArray(std::size_t size);
 
   T* data() { return m_alignedData; }
 
-  const T* data() const { return m_alignedData; }
+  [[nodiscard]] const T* data() const { return m_alignedData; }
 
-  T& operator[](size_t idx) { return m_alignedData[idx]; }
+  T& operator[](std::size_t idx) { return m_alignedData[idx]; }
 
-  const T& operator[](size_t idx) const { return m_alignedData[idx]; }
+  const T& operator[](std::size_t idx) const { return m_alignedData[idx]; }
 
-  void swap(AlignedArray& other);
+  void swap(AlignedArray& other) noexcept;
 
  private:
-  T* m_alignedData;
-  T* m_storage;
+  T* m_alignedData{nullptr};
+  std::vector<T> m_storage;
 };
 
 
-template <typename T, size_t alignment_in_units>
-inline void swap(AlignedArray<T, alignment_in_units>& o1, AlignedArray<T, alignment_in_units>& o2) {
-  o1.swap(o2);
+template <typename T, std::size_t alignment_in_units>
+inline void swap(AlignedArray<T, alignment_in_units>& first, AlignedArray<T, alignment_in_units>& second) noexcept {
+  first.swap(second);
 }
 
-template <typename T, size_t alignment_in_units>
-AlignedArray<T, alignment_in_units>::AlignedArray(size_t size) {
-  const int a = static_cast<int>(alignment_in_units > 1 ? alignment_in_units : 1);
-  const int am1 = a - 1;
-  m_storage = new T[size + am1];
-  m_alignedData = m_storage + ((a - ((uintptr_t(m_storage) / sizeof(T)) & am1)) & am1);
+template <typename T, std::size_t alignment_in_units>
+AlignedArray<T, alignment_in_units>::AlignedArray(std::size_t size) {
+  constexpr std::size_t alignment{alignment_in_units > 1 ? alignment_in_units : 1};
+  constexpr std::size_t alignmentMask{alignment - 1};
+  m_storage.resize(size + alignmentMask);
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  const auto baseAddress = reinterpret_cast<std::uintptr_t>(m_storage.data());
+  const std::size_t offset{(alignment - ((baseAddress / sizeof(T)) & alignmentMask)) & alignmentMask};
+  m_alignedData = m_storage.data() + offset;
 }
 
-template <typename T, size_t alignment_in_units>
-void AlignedArray<T, alignment_in_units>::swap(AlignedArray& other) {
-  T* temp = m_alignedData;
-  m_alignedData = other.m_alignedData;
-  other.m_alignedData = temp;
-
-  temp = m_storage;
-  m_storage = other.m_storage;
-  other.m_storage = temp;
+template <typename T, std::size_t alignment_in_units>
+void AlignedArray<T, alignment_in_units>::swap(AlignedArray& other) noexcept {
+  std::swap(m_alignedData, other.m_alignedData);
+  m_storage.swap(other.m_storage);
 }

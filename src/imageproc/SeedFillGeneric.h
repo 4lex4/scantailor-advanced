@@ -5,27 +5,25 @@
 
 #include <QSize>
 #include <cassert>
+#include <cstddef>
+#include <cstdint>
 #include <vector>
 
+#include "BWColor.h"
 #include "BinaryImage.h"
 #include "Connectivity.h"
 #include "FastQueue.h"
 
 namespace imageproc {
-namespace detail {
-namespace seed_fill_generic {
+namespace detail::seed_fill_generic {
 struct HTransition {
   int westDelta;  // -1 or 0
   int eastDelta;  // 1 or 0
-
-  HTransition(int westDelta_, int eastDelta_) : westDelta(westDelta_), eastDelta(eastDelta_) {}
 };
 
 struct VTransition {
-  int northMask;  // 0 or ~0
-  int southMask;  // 0 or ~0
-
-  VTransition(int northMask_, int southMask_) : northMask(northMask_), southMask(southMask_) {}
+  int northDelta;  // -1 or 0
+  int southDelta;  // 1 or 0
 };
 
 template <typename T>
@@ -34,8 +32,6 @@ struct Position {
   const T* mask;
   int x;
   int y;
-
-  Position(T* seed_, const T* mask_, int x_, int y_) : seed(seed_), mask(mask_), x(x_), y(y_) {}
 };
 
 void initHorTransitions(std::vector<HTransition>& transitions, int width);
@@ -85,8 +81,11 @@ inline void processNeighbor(SpreadOp spreadOp,
     *neighbor = newVal;
     const int x = basePos.x + xDelta;
     const int y = basePos.y + yDelta;
-    uint32_t& inQueueWord = inQueueLine[x >> 5];
-    const uint32_t inQueueMask = (uint32_t{1} << 31) >> (x & 31);
+    constexpr unsigned int kBitsPerWordShift{5U};
+    constexpr unsigned int kBitsPerWordMask{31U};
+    const auto ux = static_cast<unsigned int>(x);
+    uint32_t& inQueueWord = inQueueLine[ux >> kBitsPerWordShift];
+    const uint32_t inQueueMask = (uint32_t{1} << kBitsPerWordMask) >> (ux & kBitsPerWordMask);
     if (!(inQueueWord & inQueueMask)) {  // If not already in the queue.
       queue.push(Position<T>(neighbor, neighborMask, x, y));
       inQueueWord |= inQueueMask;  // Mark as already in the queue.
@@ -111,13 +110,17 @@ void spread4(SpreadOp spreadOp,
     const T thisVal(*pos.seed);
     const HTransition ht(hTransitions[pos.x]);
     const VTransition vt(vTransitions[pos.y]);
-    uint32_t* const inQueueLine = inQueueData + inQueueStride * pos.y;
-    T* seed;
-    const T* mask;
+    uint32_t* const inQueueLine = inQueueData + static_cast<std::ptrdiff_t>(inQueueStride) * pos.y;
+    const int northSeedOffset = (vt.northDelta != 0) ? -seedStride : 0;
+    const int northMaskOffset = (vt.northDelta != 0) ? -maskStride : 0;
+    const int northQueueOffset = (vt.northDelta != 0) ? -inQueueStride : 0;
+    const int southSeedOffset = (vt.southDelta != 0) ? seedStride : 0;
+    const int southMaskOffset = (vt.southDelta != 0) ? maskStride : 0;
+    const int southQueueOffset = (vt.southDelta != 0) ? inQueueStride : 0;
 
     // Western neighbor.
-    seed = pos.seed + ht.westDelta;
-    mask = pos.mask + ht.westDelta;
+    T* seed = pos.seed + ht.westDelta;
+    const T* mask = pos.mask + ht.westDelta;
     processNeighbor(spreadOp, maskOp, queue, inQueueLine, thisVal, seed, mask, pos, ht.westDelta, 0);
 
     // Eastern neighbor.
@@ -126,16 +129,16 @@ void spread4(SpreadOp spreadOp,
     processNeighbor(spreadOp, maskOp, queue, inQueueLine, thisVal, seed, mask, pos, ht.eastDelta, 0);
 
     // Northern neighbor.
-    seed = pos.seed - (seedStride & vt.northMask);
-    mask = pos.mask - (maskStride & vt.northMask);
-    processNeighbor(spreadOp, maskOp, queue, inQueueLine - (inQueueStride & vt.northMask), thisVal, seed, mask, pos, 0,
-                    -1 & vt.northMask);
+    seed = pos.seed + northSeedOffset;
+    mask = pos.mask + northMaskOffset;
+    processNeighbor(spreadOp, maskOp, queue, inQueueLine + northQueueOffset, thisVal, seed, mask, pos, 0,
+                    vt.northDelta);
 
     // Southern neighbor.
-    seed = pos.seed + (seedStride & vt.southMask);
-    mask = pos.mask + (maskStride & vt.southMask);
-    processNeighbor(spreadOp, maskOp, queue, inQueueLine + (inQueueStride & vt.southMask), thisVal, seed, mask, pos, 0,
-                    1 & vt.southMask);
+    seed = pos.seed + southSeedOffset;
+    mask = pos.mask + southMaskOffset;
+    processNeighbor(spreadOp, maskOp, queue, inQueueLine + southQueueOffset, thisVal, seed, mask, pos, 0,
+                    vt.southDelta);
   }
 }  // spread4
 
@@ -156,27 +159,31 @@ void spread8(SpreadOp spreadOp,
     const T thisVal(*pos.seed);
     const HTransition ht(hTransitions[pos.x]);
     const VTransition vt(vTransitions[pos.y]);
-    uint32_t* const inQueueLine = inQueueData + inQueueStride * pos.y;
-    T* seed;
-    const T* mask;
+    uint32_t* const inQueueLine = inQueueData + static_cast<std::ptrdiff_t>(inQueueStride) * pos.y;
+    const int northSeedOffset = (vt.northDelta != 0) ? -seedStride : 0;
+    const int northMaskOffset = (vt.northDelta != 0) ? -maskStride : 0;
+    const int northQueueOffset = (vt.northDelta != 0) ? -inQueueStride : 0;
+    const int southSeedOffset = (vt.southDelta != 0) ? seedStride : 0;
+    const int southMaskOffset = (vt.southDelta != 0) ? maskStride : 0;
+    const int southQueueOffset = (vt.southDelta != 0) ? inQueueStride : 0;
 
     // Northern neighbor.
-    seed = pos.seed - (seedStride & vt.northMask);
-    mask = pos.mask - (maskStride & vt.northMask);
-    processNeighbor(spreadOp, maskOp, queue, inQueueLine - (inQueueStride & vt.northMask), thisVal, seed, mask, pos, 0,
-                    -1 & vt.northMask);
+    T* seed = pos.seed + northSeedOffset;
+    const T* mask = pos.mask + northMaskOffset;
+    processNeighbor(spreadOp, maskOp, queue, inQueueLine + northQueueOffset, thisVal, seed, mask, pos, 0,
+                    vt.northDelta);
 
     // North-Western neighbor.
-    seed = pos.seed - (seedStride & vt.northMask) + ht.westDelta;
-    mask = pos.mask - (maskStride & vt.northMask) + ht.westDelta;
-    processNeighbor(spreadOp, maskOp, queue, inQueueLine - (inQueueStride & vt.northMask), thisVal, seed, mask, pos,
-                    ht.westDelta, -1 & vt.northMask);
+    seed = pos.seed + northSeedOffset + ht.westDelta;
+    mask = pos.mask + northMaskOffset + ht.westDelta;
+    processNeighbor(spreadOp, maskOp, queue, inQueueLine + northQueueOffset, thisVal, seed, mask, pos, ht.westDelta,
+                    vt.northDelta);
 
     // North-Eastern neighbor.
-    seed = pos.seed - (seedStride & vt.northMask) + ht.eastDelta;
-    mask = pos.mask - (maskStride & vt.northMask) + ht.eastDelta;
-    processNeighbor(spreadOp, maskOp, queue, inQueueLine - (inQueueStride & vt.northMask), thisVal, seed, mask, pos,
-                    ht.eastDelta, -1 & vt.northMask);
+    seed = pos.seed + northSeedOffset + ht.eastDelta;
+    mask = pos.mask + northMaskOffset + ht.eastDelta;
+    processNeighbor(spreadOp, maskOp, queue, inQueueLine + northQueueOffset, thisVal, seed, mask, pos, ht.eastDelta,
+                    vt.northDelta);
 
     // Eastern neighbor.
     seed = pos.seed + ht.eastDelta;
@@ -189,22 +196,22 @@ void spread8(SpreadOp spreadOp,
     processNeighbor(spreadOp, maskOp, queue, inQueueLine, thisVal, seed, mask, pos, ht.westDelta, 0);
 
     // Southern neighbor.
-    seed = pos.seed + (seedStride & vt.southMask);
-    mask = pos.mask + (maskStride & vt.southMask);
-    processNeighbor(spreadOp, maskOp, queue, inQueueLine + (inQueueStride & vt.southMask), thisVal, seed, mask, pos, 0,
-                    1 & vt.southMask);
+    seed = pos.seed + southSeedOffset;
+    mask = pos.mask + southMaskOffset;
+    processNeighbor(spreadOp, maskOp, queue, inQueueLine + southQueueOffset, thisVal, seed, mask, pos, 0,
+                    vt.southDelta);
 
     // South-Eastern neighbor.
-    seed = pos.seed + (seedStride & vt.southMask) + ht.eastDelta;
-    mask = pos.mask + (maskStride & vt.southMask) + ht.eastDelta;
-    processNeighbor(spreadOp, maskOp, queue, inQueueLine + (inQueueStride & vt.southMask), thisVal, seed, mask, pos,
-                    ht.eastDelta, 1 & vt.southMask);
+    seed = pos.seed + southSeedOffset + ht.eastDelta;
+    mask = pos.mask + southMaskOffset + ht.eastDelta;
+    processNeighbor(spreadOp, maskOp, queue, inQueueLine + southQueueOffset, thisVal, seed, mask, pos, ht.eastDelta,
+                    vt.southDelta);
 
     // South-Western neighbor.
-    seed = pos.seed + (seedStride & vt.southMask) + ht.westDelta;
-    mask = pos.mask + (seedStride & vt.southMask) + ht.westDelta;
-    processNeighbor(spreadOp, maskOp, queue, inQueueLine + (inQueueStride & vt.southMask), thisVal, seed, mask, pos,
-                    ht.westDelta, 1 & vt.southMask);
+    seed = pos.seed + southSeedOffset + ht.westDelta;
+    mask = pos.mask + southMaskOffset + ht.westDelta;
+    processNeighbor(spreadOp, maskOp, queue, inQueueLine + southQueueOffset, thisVal, seed, mask, pos, ht.westDelta,
+                    vt.southDelta);
   }
 }  // spread8
 
@@ -221,7 +228,7 @@ void seedFill4(SpreadOp spreadOp,
 
   T* seedLine = seed;
   const T* maskLine = mask;
-  T* prevLine = seedLine;
+  const T* prevLine = seedLine;
 
   // Top to bottom.
   for (int y = 0; y < h; ++y) {
@@ -255,9 +262,12 @@ void seedFill4(SpreadOp spreadOp,
   initVertTransitions(vTransitions, h);
 
   // Bottom to top.
-  uint32_t* inQueueLine = inQueueData + inQueueStride * (h - 1);
+  uint32_t* inQueueLine = inQueueData + static_cast<std::ptrdiff_t>(inQueueStride) * (h - 1);
   for (int y = h - 1; y >= 0; --y) {
     const VTransition vt(vTransitions[y]);
+    const int southSeedOffset = (vt.southDelta != 0) ? seedStride : 0;
+    const int southMaskOffset = (vt.southDelta != 0) ? maskStride : 0;
+    const int southQueueOffset = (vt.southDelta != 0) ? inQueueStride : 0;
 
     // Right to left.
     for (int x = w - 1; x >= 0; --x) {
@@ -267,7 +277,7 @@ void seedFill4(SpreadOp spreadOp,
       const T* const pBaseMask = maskLine + x;
 
       T* const pEastSeed = pBaseSeed + ht.eastDelta;
-      T* const pSouthSeed = pBaseSeed + (seedStride & vt.southMask);
+      T* const pSouthSeed = pBaseSeed + southSeedOffset;
 
       const T newVal(maskOp(*pBaseMask, spreadOp(*pBaseSeed, spreadOp(*pEastSeed, *pSouthSeed))));
       if (newVal == *pBaseSeed) {
@@ -278,14 +288,14 @@ void seedFill4(SpreadOp spreadOp,
 
       const Position<T> pos(pBaseSeed, pBaseMask, x, y);
       const T* pEastMask = pBaseMask + ht.eastDelta;
-      const T* pSouthMask = pBaseMask + (maskStride & vt.southMask);
+      const T* pSouthMask = pBaseMask + southMaskOffset;
 
       // Eastern neighbor.
       processNeighbor(spreadOp, maskOp, queue, inQueueLine, newVal, pEastSeed, pEastMask, pos, ht.eastDelta, 0);
 
       // Southern neighbor.
-      processNeighbor(spreadOp, maskOp, queue, inQueueLine + (inQueueStride & vt.southMask), newVal, pSouthSeed,
-                      pSouthMask, pos, 0, 1 & vt.southMask);
+      processNeighbor(spreadOp, maskOp, queue, inQueueLine + southQueueOffset, newVal, pSouthSeed, pSouthMask, pos, 0,
+                      vt.southDelta);
     }
 
     seedLine -= seedStride;
@@ -331,7 +341,7 @@ void seedFill8(SpreadOp spreadOp,
     seedLine[x] = maskOp(maskLine[x], spreadOp(seedLine[x], seedLine[x - 1]));
   }
 
-  T* prevLine = seedLine;
+  const T* prevLine = seedLine;
 
   // Top to bottom.
   for (int y = 1; y < h; ++y) {
@@ -368,9 +378,12 @@ void seedFill8(SpreadOp spreadOp,
   initVertTransitions(vTransitions, h);
 
   // Bottom to top.
-  uint32_t* inQueueLine = inQueueData + inQueueStride * (h - 1);
+  uint32_t* inQueueLine = inQueueData + static_cast<std::ptrdiff_t>(inQueueStride) * (h - 1);
   for (int y = h - 1; y >= 0; --y) {
     const VTransition vt(vTransitions[y]);
+    const int southSeedOffset = (vt.southDelta != 0) ? seedStride : 0;
+    const int southMaskOffset = (vt.southDelta != 0) ? maskStride : 0;
+    const int southQueueOffset = (vt.southDelta != 0) ? inQueueStride : 0;
 
     for (int x = w - 1; x >= 0; --x) {
       const HTransition ht(hTransitions[x]);
@@ -379,7 +392,7 @@ void seedFill8(SpreadOp spreadOp,
       const T* const pBaseMask = maskLine + x;
 
       T* const pEastSeed = pBaseSeed + ht.eastDelta;
-      T* const pSouthSeed = pBaseSeed + (seedStride & vt.southMask);
+      T* const pSouthSeed = pBaseSeed + southSeedOffset;
       T* const pSouthWestSeed = pSouthSeed + ht.westDelta;
       T* const pSouthEastSeed = pSouthSeed + ht.eastDelta;
 
@@ -393,7 +406,7 @@ void seedFill8(SpreadOp spreadOp,
 
       const Position<T> pos(pBaseSeed, pBaseMask, x, y);
       const T* pEastMask = pBaseMask + ht.eastDelta;
-      const T* pSouthMask = pBaseMask + (maskStride & vt.southMask);
+      const T* pSouthMask = pBaseMask + southMaskOffset;
       const T* pSouthWestMask = pSouthMask + ht.westDelta;
       const T* pSouthEastMask = pSouthMask + ht.eastDelta;
 
@@ -401,16 +414,16 @@ void seedFill8(SpreadOp spreadOp,
       processNeighbor(spreadOp, maskOp, queue, inQueueLine, newVal, pEastSeed, pEastMask, pos, ht.eastDelta, 0);
 
       // South-eastern neighbor.
-      processNeighbor(spreadOp, maskOp, queue, inQueueLine + (inQueueStride & vt.southMask), newVal, pSouthEastSeed,
-                      pSouthEastMask, pos, ht.eastDelta, 1 & vt.southMask);
+      processNeighbor(spreadOp, maskOp, queue, inQueueLine + southQueueOffset, newVal, pSouthEastSeed, pSouthEastMask,
+                      pos, ht.eastDelta, vt.southDelta);
 
       // Southern neighbor.
-      processNeighbor(spreadOp, maskOp, queue, inQueueLine + (inQueueStride & vt.southMask), newVal, pSouthSeed,
-                      pSouthMask, pos, 0, 1 & vt.southMask);
+      processNeighbor(spreadOp, maskOp, queue, inQueueLine + southQueueOffset, newVal, pSouthSeed, pSouthMask, pos, 0,
+                      vt.southDelta);
 
       // South-western neighbor.
-      processNeighbor(spreadOp, maskOp, queue, inQueueLine + (inQueueStride & vt.southMask), newVal, pSouthWestSeed,
-                      pSouthWestMask, pos, ht.westDelta, 1 & vt.southMask);
+      processNeighbor(spreadOp, maskOp, queue, inQueueLine + southQueueOffset, newVal, pSouthWestSeed, pSouthWestMask,
+                      pos, ht.westDelta, vt.southDelta);
     }
 
     seedLine -= seedStride;
@@ -421,8 +434,7 @@ void seedFill8(SpreadOp spreadOp,
   spread8(spreadOp, maskOp, queue, inQueueData, inQueueStride, &hTransitions[0], &vTransitions[0], seedStride,
           maskStride);
 }  // seedFill8
-}  // namespace seed_fill_generic
-}  // namespace detail
+}  // namespace detail::seed_fill_generic
 
 
 /**

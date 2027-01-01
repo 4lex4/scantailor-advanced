@@ -3,11 +3,25 @@
 
 #include "SavGolFilter.h"
 
+#include <QImage>
+#include <QPoint>
+#include <QSize>
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <new>
+#include <stdexcept>
+
+#include "AlignedArray.h"
 #include "Grayscale.h"
 #include "SavGolKernel.h"
 
 namespace imageproc {
 namespace {
+constexpr float kRoundingOffset{0.5F};
+constexpr int kMaxGray{255};
+constexpr unsigned kAlignmentMask{3U};
 int calcNumTerms(const int horDegree, const int vertDegree) {
   return (horDegree + 1) * (vertDegree + 1);
 }
@@ -24,7 +38,7 @@ class Kernel : public SavGolKernel {
 inline void Kernel::convolve(uint8_t* dst, const uint8_t* srcTopLeft, int srcBpl) const {
   const uint8_t* pSrc = srcTopLeft;
   const float* pKernel = data();
-  float sum = 0.5;  // For rounding purposes.
+  float sum{kRoundingOffset};  // For rounding purposes.
   const int w = width();
   const int h = height();
 
@@ -36,7 +50,7 @@ inline void Kernel::convolve(uint8_t* dst, const uint8_t* srcTopLeft, int srcBpl
   }
 
   const auto val = static_cast<int>(sum);
-  *dst = static_cast<uint8_t>(qBound(0, val, 255));
+  *dst = static_cast<uint8_t>(std::clamp(val, 0, kMaxGray));
 }
 
 QImage savGolFilterGrayToGray(const QImage& src, const QSize& windowSize, const int horDegree, const int vertDegree) {
@@ -150,18 +164,18 @@ QImage savGolFilterGrayToGray(const QImage& src, const QSize& windowSize, const 
 
   // Allocate a 16-byte aligned temporary storage.
   // That may help the compiler to emit efficient SSE code.
-  const int tempStride = (width - shift + 3) & ~3;
-  AlignedArray<float, 4> tempArray(tempStride * height);
+  const int tempStride{static_cast<int>((static_cast<unsigned>(width - shift) + kAlignmentMask) & ~kAlignmentMask)};
+  AlignedArray<float, 4> tempArray(static_cast<std::size_t>(tempStride) * static_cast<std::size_t>(height));
   // Horizontal pass.
   srcLine = srcData - shift;
   float* tempLine = tempArray.data() - shift;
   for (int y = 0; y < height; ++y) {
     for (int i = shift; i < width; ++i) {
-      float sum = 0.0f;
+      float sum{0.0F};
 
-      const uint8_t* src = srcLine + i;
+      const uint8_t* srcPixel = srcLine + i;
       for (int j = 0; j < kw; ++j) {
-        sum += src[j] * horKernel[j];
+        sum += srcPixel[j] * horKernel[j];
       }
       tempLine[i] = sum;
     }
@@ -169,18 +183,18 @@ QImage savGolFilterGrayToGray(const QImage& src, const QSize& windowSize, const 
     srcLine += srcBpl;
   }
   // Vertical pass.
-  dstLine = dstData + kTop * dstBpl + kLeft - shift;
+  dstLine = dstData + static_cast<std::ptrdiff_t>(kTop) * dstBpl + kLeft - shift;
   tempLine = tempArray.data() - shift;
   for (int y = kTop; y < height - kBottom; ++y) {
     for (int i = shift; i < width; ++i) {
-      float sum = 0.0f;
+      float sum{0.0F};
 
-      float* tmp = tempLine + i;
+      const float* tmp = tempLine + i;
       for (int j = 0; j < kh; ++j, tmp += tempStride) {
         sum += *tmp * vertKernel[j];
       }
       const auto val = static_cast<int>(sum);
-      dstLine[i] = static_cast<uint8_t>(qBound(0, val, 255));
+      dstLine[i] = static_cast<uint8_t>(std::clamp(val, 0, kMaxGray));
     }
 
     tempLine += tempStride;
@@ -193,7 +207,7 @@ QImage savGolFilterGrayToGray(const QImage& src, const QSize& windowSize, const 
   kOrigin.setY(kCenter.y() + 1);
   for (int x = 0; x < kLeft; ++x) {
     srcLine = srcData;
-    dstLine = dstData + dstBpl * kTop;
+    dstLine = dstData + static_cast<std::ptrdiff_t>(dstBpl) * kTop;
 
     kernel.recalcForOrigin(kOrigin);
     for (int y = kTop; y < height - kBottom; ++y) {
@@ -208,7 +222,7 @@ QImage savGolFilterGrayToGray(const QImage& src, const QSize& windowSize, const 
   kOrigin.setY(kCenter.y());
   for (int x = width - kRight; x < width; ++x) {
     srcLine = srcData + width - kw;
-    dstLine = dstData + dstBpl * kTop;
+    dstLine = dstData + static_cast<std::ptrdiff_t>(dstBpl) * kTop;
 
     kernel.recalcForOrigin(kOrigin);
     for (int y = kTop; y < height - kBottom; ++y) {
@@ -221,8 +235,8 @@ QImage savGolFilterGrayToGray(const QImage& src, const QSize& windowSize, const 
 
   // Bottom-left corner.
   kOrigin.setY(kCenter.y() + 1);
-  srcLine = srcData + srcBpl * (height - kh);
-  dstLine = dstData + dstBpl * (height - kBottom);
+  srcLine = srcData + static_cast<std::ptrdiff_t>(srcBpl) * (height - kh);
+  dstLine = dstData + static_cast<std::ptrdiff_t>(dstBpl) * (height - kBottom);
   for (int y = height - kBottom; y < height; ++y, dstLine += dstBpl) {
     for (int x = 0; x < kLeft; ++x) {
       kOrigin.setX(x);
@@ -235,8 +249,8 @@ QImage savGolFilterGrayToGray(const QImage& src, const QSize& windowSize, const 
   // Bottom area between two corners.
   kOrigin.setX(kCenter.x());
   kOrigin.setY(kCenter.y() + 1);
-  srcLine = srcData + srcBpl * (height - kh) - kLeft;
-  dstLine = dstData + dstBpl * (height - kBottom);
+  srcLine = srcData + static_cast<std::ptrdiff_t>(srcBpl) * (height - kh) - kLeft;
+  dstLine = dstData + static_cast<std::ptrdiff_t>(dstBpl) * (height - kBottom);
   for (int y = height - kBottom; y < height; ++y, dstLine += dstBpl) {
     kernel.recalcForOrigin(kOrigin);
     for (int x = kLeft; x < width - kRight; ++x) {
@@ -246,8 +260,8 @@ QImage savGolFilterGrayToGray(const QImage& src, const QSize& windowSize, const 
   }
   // Bottom-right corner.
   kOrigin.setY(kCenter.y() + 1);
-  srcLine = srcData + srcBpl * (height - kh) + (width - kw);
-  dstLine = dstData + dstBpl * (height - kBottom);
+  srcLine = srcData + static_cast<std::ptrdiff_t>(srcBpl) * (height - kh) + (width - kw);
+  dstLine = dstData + static_cast<std::ptrdiff_t>(dstBpl) * (height - kBottom);
   for (int y = height - kBottom; y < height; ++y, dstLine += dstBpl) {
     kOrigin.setX(kCenter.x() + 1);
     for (int x = width - kRight; x < width; ++x) {

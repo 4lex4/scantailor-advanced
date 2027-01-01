@@ -5,7 +5,9 @@
 
 #include <QRect>
 #include <QSize>
-#include <new>
+
+#include <cstddef>
+#include <vector>
 
 #include "NonCopyable.h"
 
@@ -24,13 +26,10 @@ namespace imageproc {
  */
 template <typename T>
 class IntegralImage : private NonCopyable {
-
  public:
   IntegralImage(int width, int height);
 
   explicit IntegralImage(const QSize& size);
-
-  ~IntegralImage();
 
   /**
    * \brief To be called before pushing new row data.
@@ -55,36 +54,30 @@ class IntegralImage : private NonCopyable {
    * \note If the rectangle exceeds the image area, the behaviour is
    *       undefined.
    */
-  T sum(const QRect& rect) const;
+  [[nodiscard]] T sum(const QRect& rect) const;
 
  private:
   void init(int width, int height);
 
-  T* m_data;
-  T* m_cur;
-  T* m_above;
-  T m_lineSum;
-  int m_width;
-  int m_height;
+  std::vector<T> m_data;
+  T* m_cur{nullptr};
+  T* m_above{nullptr};
+  T m_lineSum{};
+  int m_width{0};
+  int m_height{0};
 };
 
 
 template <typename T>
-IntegralImage<T>::IntegralImage(const int width, const int height)
-    : m_lineSum() {  // init with 0 or with default constructor.
+IntegralImage<T>::IntegralImage(const int width, const int height) {
   // The first row and column are fake.
   init(width + 1, height + 1);
 }
 
 template <typename T>
-IntegralImage<T>::IntegralImage(const QSize& size) : m_lineSum() {  // init with 0 or with default constructor.
+IntegralImage<T>::IntegralImage(const QSize& size) {
   // The first row and column are fake.
   init(size.width() + 1, size.height() + 1);
-}
-
-template <typename T>
-IntegralImage<T>::~IntegralImage() {
-  delete[] m_data;
 }
 
 template <typename T>
@@ -92,16 +85,15 @@ void IntegralImage<T>::init(const int width, const int height) {
   m_width = width;
   m_height = height;
 
-  m_data = new T[width * height];
+  m_data.resize(static_cast<std::size_t>(width) * static_cast<std::size_t>(height));
 
   // Initialize the first (fake) row.
   // As for the fake column, we initialize its elements in beginRow().
-  T* p = m_data;
-  for (int i = 0; i < width; ++i, ++p) {
-    *p = T();
+  for (int i = 0; i < width; ++i) {
+    m_data[i] = T();
   }
 
-  m_above = m_data;
+  m_above = m_data.data();
   m_cur = m_above + width;  // Skip the first row.
 }
 
@@ -126,14 +118,15 @@ void IntegralImage<T>::beginRow() {
 template <typename T>
 inline T IntegralImage<T>::sum(const QRect& rect) const {
   // Keep in mind that row 0 and column 0 are fake.
-  const int preLeft = rect.left();
-  const int preRight = rect.right() + 1;  // QRect::right() is inclusive.
-  const int preTop = rect.top();
-  const int preBottom = rect.bottom() + 1;  // QRect::bottom() is inclusive.
-  T sum(m_data[preBottom * m_width + preRight]);
-  sum -= m_data[preTop * m_width + preRight];
-  sum += m_data[preTop * m_width + preLeft];
-  sum -= m_data[preBottom * m_width + preLeft];
+  const auto preLeft = static_cast<std::size_t>(rect.left());
+  const auto preRight = static_cast<std::size_t>(rect.right()) + 1;  // QRect::right() is inclusive.
+  const auto preTop = static_cast<std::size_t>(rect.top());
+  const auto preBottom = static_cast<std::size_t>(rect.bottom()) + 1;  // QRect::bottom() is inclusive.
+  const auto width = static_cast<std::size_t>(m_width);
+  T sum(m_data[preBottom * width + preRight]);
+  sum -= m_data[preTop * width + preRight];
+  sum += m_data[preTop * width + preLeft];
+  sum -= m_data[preBottom * width + preLeft];
   return sum;
 }
 }  // namespace imageproc

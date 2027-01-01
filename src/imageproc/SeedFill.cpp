@@ -3,21 +3,29 @@
 
 #include "SeedFill.h"
 
-#include <QDebug>
+#include <cassert>
+#include <cstdint>
+#include <stdexcept>
 
+#include "BinaryImage.h"
+#include "Connectivity.h"
 #include "GrayImage.h"
 #include "SeedFillGeneric.h"
 
 namespace imageproc {
 namespace {
-inline uint32_t fillWordHorizontally(uint32_t word, const uint32_t mask) {
-  uint32_t prevWord;
+constexpr unsigned int kBitsPerWordShift{5U};
+constexpr unsigned int kBitsPerWordMask{31U};
+constexpr uint8_t kWhiteGray{0xffU};
 
-  do {
+inline uint32_t fillWordHorizontally(uint32_t word, const uint32_t mask) {
+  uint32_t prevWord = ~word;
+
+  while (word != prevWord) {
     prevWord = word;
-    word |= (word << 1) | (word >> 1);
+    word |= (word << 1U) | (word >> 1U);
     word &= mask;
-  } while (word != prevWord);
+  }
   return word;
 }
 
@@ -27,8 +35,9 @@ void seedFill4Iteration(BinaryImage& seed, const BinaryImage& mask) {
 
   const int seedWpl = seed.wordsPerLine();
   const int maskWpl = mask.wordsPerLine();
-  const int lastWordIdx = (w - 1) >> 5;
-  const uint32_t lastWordMask = ~uint32_t{0} << (((lastWordIdx + 1) << 5) - w);
+  const int lastWordIdx = static_cast<int>(static_cast<unsigned int>(w - 1) >> kBitsPerWordShift);
+  const uint32_t lastWordMask
+      = ~uint32_t{0} << ((static_cast<unsigned int>(lastWordIdx + 1) << kBitsPerWordShift) - static_cast<unsigned int>(w));
 
   uint32_t* seedLine = seed.data();
   const uint32_t* maskLine = mask.data();
@@ -43,7 +52,7 @@ void seedFill4Iteration(BinaryImage& seed, const BinaryImage& mask) {
     // Left to right (except the last word).
     for (int i = 0; i <= lastWordIdx; ++i) {
       const uint32_t mask = maskLine[i];
-      uint32_t word = prevWord << 31;
+      uint32_t word = prevWord << kBitsPerWordMask;
       word |= seedLine[i] | prevLine[i];
       word &= mask;
       word = fillWordHorizontally(word, mask);
@@ -74,7 +83,7 @@ void seedFill4Iteration(BinaryImage& seed, const BinaryImage& mask) {
     // Right to left.
     for (int i = lastWordIdx; i >= 0; --i) {
       const uint32_t mask = maskLine[i];
-      uint32_t word = prevWord >> 31;
+      uint32_t word = prevWord >> kBitsPerWordMask;
       word |= seedLine[i] | prevLine[i];
       word &= mask;
       word = fillWordHorizontally(word, mask);
@@ -100,8 +109,9 @@ void seedFill8Iteration(BinaryImage& seed, const BinaryImage& mask) {
 
   const int seedWpl = seed.wordsPerLine();
   const int maskWpl = mask.wordsPerLine();
-  const int lastWordIdx = (w - 1) >> 5;
-  const uint32_t lastWordMask = ~uint32_t{0} << (((lastWordIdx + 1) << 5) - w);
+  const int lastWordIdx = static_cast<int>(static_cast<unsigned int>(w - 1) >> kBitsPerWordShift);
+  const uint32_t lastWordMask
+      = ~uint32_t{0} << ((static_cast<unsigned int>(lastWordIdx + 1) << kBitsPerWordShift) - static_cast<unsigned int>(w));
 
   uint32_t* seedLine = seed.data();
   const uint32_t* maskLine = mask.data();
@@ -127,10 +137,10 @@ void seedFill8Iteration(BinaryImage& seed, const BinaryImage& mask) {
     for (; i < lastWordIdx; ++i) {
       const uint32_t mask = maskLine[i];
       uint32_t word = prevLine[i];
-      word |= (word << 1) | (word >> 1);
+      word |= (word << 1U) | (word >> 1U);
       word |= seedLine[i];
-      word |= prevLine[i + 1] >> 31;
-      word |= prevWord << 31;
+      word |= prevLine[i + 1] >> kBitsPerWordMask;
+      word |= prevWord << kBitsPerWordMask;
       word &= mask;
       word = fillWordHorizontally(word, mask);
       seedLine[i] = word;
@@ -139,9 +149,9 @@ void seedFill8Iteration(BinaryImage& seed, const BinaryImage& mask) {
     // Last word.
     const uint32_t mask = maskLine[i] & lastWordMask;
     uint32_t word = prevLine[i];
-    word |= (word << 1) | (word >> 1);
+    word |= (word << 1U) | (word >> 1U);
     word |= seedLine[i];
-    word |= prevWord << 31;
+    word |= prevWord << kBitsPerWordMask;
     word &= mask;
     word = fillWordHorizontally(word, mask);
     seedLine[i] = word;
@@ -166,10 +176,10 @@ void seedFill8Iteration(BinaryImage& seed, const BinaryImage& mask) {
     for (; i > 0; --i) {
       const uint32_t mask = maskLine[i];
       uint32_t word = prevLine[i];
-      word |= (word << 1) | (word >> 1);
+      word |= (word << 1U) | (word >> 1U);
       word |= seedLine[i];
-      word |= prevLine[i - 1] << 31;
-      word |= prevWord >> 31;
+      word |= prevLine[i - 1] << kBitsPerWordMask;
+      word |= prevWord >> kBitsPerWordMask;
       word &= mask;
       word = fillWordHorizontally(word, mask);
       seedLine[i] = word;
@@ -179,9 +189,9 @@ void seedFill8Iteration(BinaryImage& seed, const BinaryImage& mask) {
     // Last word.
     const uint32_t mask = maskLine[i];
     uint32_t word = prevLine[i];
-    word |= (word << 1) | (word >> 1);
+    word |= (word << 1U) | (word >> 1U);
     word |= seedLine[i];
-    word |= prevWord >> 31;
+    word |= prevWord >> kBitsPerWordMask;
     word &= mask;
     word = fillWordHorizontally(word, mask);
     seedLine[i] = word;
@@ -253,7 +263,7 @@ void seedFillGrayVertLine(uint8_t* seed,
 /**
  * \return non-zero if more iterations are required, zero otherwise.
  */
-uint8_t seedFillGray4SlowIteration(GrayImage& seed, const GrayImage& mask) {
+unsigned int seedFillGray4SlowIteration(GrayImage& seed, const GrayImage& mask) {
   const int w = seed.width();
   const int h = seed.height();
 
@@ -264,15 +274,15 @@ uint8_t seedFillGray4SlowIteration(GrayImage& seed, const GrayImage& mask) {
   const int seedStride = seed.stride();
   const int maskStride = mask.stride();
 
-  uint8_t modified = 0;
+  unsigned int modified = 0;
 
   // Top to bottom.
   for (int y = 0; y < h; ++y) {
-    uint8_t prevPixel = 0xff;
+    uint8_t prevPixel = kWhiteGray;
     // Left to right.
     for (int x = 0; x < w; ++x) {
       const uint8_t pixel = lightest(maskLine[x], darkest(prevPixel, darkest(seedLine[x], prevLine[x])));
-      modified |= seedLine[x] ^ pixel;
+      modified |= static_cast<unsigned int>(seedLine[x]) ^ static_cast<unsigned int>(pixel);
       seedLine[x] = pixel;
       prevPixel = pixel;
     }
@@ -288,11 +298,11 @@ uint8_t seedFillGray4SlowIteration(GrayImage& seed, const GrayImage& mask) {
 
   // Bottom to top.
   for (int y = h - 1; y >= 0; --y) {
-    uint8_t prevPixel = 0xff;
+    uint8_t prevPixel = kWhiteGray;
     // Right to left.
     for (int x = w - 1; x >= 0; --x) {
       const uint8_t pixel = lightest(maskLine[x], darkest(prevPixel, darkest(seedLine[x], prevLine[x])));
-      modified |= seedLine[x] ^ pixel;
+      modified |= static_cast<unsigned int>(seedLine[x]) ^ static_cast<unsigned int>(pixel);
       seedLine[x] = pixel;
       prevPixel = pixel;
     }
@@ -307,7 +317,7 @@ uint8_t seedFillGray4SlowIteration(GrayImage& seed, const GrayImage& mask) {
 /**
  * \return non-zero if more iterations are required, zero otherwise.
  */
-uint8_t seedFillGray8SlowIteration(GrayImage& seed, const GrayImage& mask) {
+unsigned int seedFillGray8SlowIteration(GrayImage& seed, const GrayImage& mask) {
   const int w = seed.width();
   const int h = seed.height();
 
@@ -318,7 +328,7 @@ uint8_t seedFillGray8SlowIteration(GrayImage& seed, const GrayImage& mask) {
   const int seedStride = seed.stride();
   const int maskStride = mask.stride();
 
-  uint8_t modified = 0;
+  unsigned int modified = 0;
 
   // Some code below doesn't handle such cases.
   if (w == 1) {
@@ -342,20 +352,20 @@ uint8_t seedFillGray8SlowIteration(GrayImage& seed, const GrayImage& mask) {
     int x = 0;
     // Leftmost pixel.
     uint8_t pixel = lightest(maskLine[x], darkest(seedLine[x], darkest(prevLine[x], prevLine[x + 1])));
-    modified |= seedLine[x] ^ pixel;
+    modified |= static_cast<unsigned int>(seedLine[x]) ^ static_cast<unsigned int>(pixel);
     seedLine[x] = pixel;
     // Left to right.
     while (++x < w - 1) {
       pixel = lightest(maskLine[x],
                        darkest(darkest(darkest(seedLine[x], seedLine[x - 1]), darkest(prevLine[x], prevLine[x - 1])),
                                prevLine[x + 1]));
-      modified |= seedLine[x] ^ pixel;
+      modified |= static_cast<unsigned int>(seedLine[x]) ^ static_cast<unsigned int>(pixel);
       seedLine[x] = pixel;
     }
     // Rightmost pixel.
     pixel
         = lightest(maskLine[x], darkest(darkest(seedLine[x], seedLine[x - 1]), darkest(prevLine[x], prevLine[x - 1])));
-    modified |= seedLine[x] ^ pixel;
+    modified |= static_cast<unsigned int>(seedLine[x]) ^ static_cast<unsigned int>(pixel);
     seedLine[x] = pixel;
 
     prevLine = seedLine;
@@ -372,20 +382,20 @@ uint8_t seedFillGray8SlowIteration(GrayImage& seed, const GrayImage& mask) {
     int x = w - 1;
     // Rightmost pixel.
     uint8_t pixel = lightest(maskLine[x], darkest(seedLine[x], darkest(prevLine[x], prevLine[x - 1])));
-    modified |= seedLine[x] ^ pixel;
+    modified |= static_cast<unsigned int>(seedLine[x]) ^ static_cast<unsigned int>(pixel);
     seedLine[x] = pixel;
     // Right to left.
     while (--x > 0) {
       pixel = lightest(maskLine[x],
                        darkest(darkest(darkest(seedLine[x], seedLine[x + 1]), darkest(prevLine[x], prevLine[x + 1])),
                                prevLine[x - 1]));
-      modified |= seedLine[x] ^ pixel;
+      modified |= static_cast<unsigned int>(seedLine[x]) ^ static_cast<unsigned int>(pixel);
       seedLine[x] = pixel;
     }
     // Leftmost pixel.
     pixel
         = lightest(maskLine[x], darkest(darkest(seedLine[x], seedLine[x + 1]), darkest(prevLine[x], prevLine[x + 1])));
-    modified |= seedLine[x] ^ pixel;
+    modified |= static_cast<unsigned int>(seedLine[x]) ^ static_cast<unsigned int>(pixel);
     seedLine[x] = pixel;
 
     prevLine = seedLine;
@@ -404,14 +414,17 @@ BinaryImage seedFill(const BinaryImage& seed, const BinaryImage& mask, const Con
   BinaryImage prev;
   BinaryImage img(seed);
 
-  do {
+  while (true) {
     prev = img;
     if (connectivity == Connectivity::CONN4) {
       seedFill4Iteration(img, mask);
     } else {
       seedFill8Iteration(img, mask);
     }
-  } while (img != prev);
+    if (img == prev) {
+      break;
+    }
+  }
   return img;
 }
 

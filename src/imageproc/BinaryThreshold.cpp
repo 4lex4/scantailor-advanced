@@ -3,21 +3,40 @@
 
 #include "BinaryThreshold.h"
 
-#include <QDebug>
-#include <cassert>
-#include <iostream>
+#include <QImage>
+#include <QSize>
 
+#include <array>
+#include <cassert>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <stdexcept>
+#ifdef DEBUG
+#include <iostream>
+#endif
+
+#include "GrayImage.h"
 #include "Grayscale.h"
 #include "Morphology.h"
 
 namespace imageproc {
+namespace {
+constexpr std::size_t kGrayLevels = 256;
+constexpr int kMaxGray = 255;
+constexpr int kDefaultThreshold = 128;
+constexpr double kPeakDropFactor = 0.66;
+constexpr double kPeakWeight = 0.75;
+constexpr double kHalf = 0.5;
+}  // namespace
+
 BinaryThreshold BinaryThreshold::otsuThreshold(const QImage& image) {
   return otsuThreshold(GrayscaleHistogram(image));
 }
 
 BinaryThreshold BinaryThreshold::otsuThreshold(const GrayscaleHistogram& pixelsByColor) {
-  int32_t pixels_by_threshold[256];
-  int64_t moment_by_threshold[256];
+  std::array<std::int32_t, kGrayLevels> pixels_by_threshold{};
+  std::array<std::int64_t, kGrayLevels> moment_by_threshold{};
 
   // Note that although BinaryThreshold is defined in such a way
   // that everything below the threshold is considered black,
@@ -28,32 +47,33 @@ BinaryThreshold BinaryThreshold::otsuThreshold(const GrayscaleHistogram& pixelsB
 
   pixels_by_threshold[0] = pixelsByColor[0];
   moment_by_threshold[0] = 0;
-  for (int i = 1; i < 256; ++i) {
-    pixels_by_threshold[i] = pixels_by_threshold[i - 1] + pixelsByColor[i];
-    moment_by_threshold[i] = moment_by_threshold[i - 1] + int64_t(pixelsByColor[i]) * i;
+  for (std::size_t i = 1; i < kGrayLevels; ++i) {
+    pixels_by_threshold[i] = pixels_by_threshold[i - 1] + pixelsByColor[static_cast<int>(i)];
+    moment_by_threshold[i]
+        = moment_by_threshold[i - 1] + static_cast<std::int64_t>(pixelsByColor[static_cast<int>(i)]) * static_cast<std::int64_t>(i);
   }
 
-  const int totalPixels = pixels_by_threshold[255];
-  const int64_t totalMoment = moment_by_threshold[255];
+  const int totalPixels = pixels_by_threshold[kMaxGray];
+  const std::int64_t totalMoment = moment_by_threshold[kMaxGray];
   double maxVariance = 0.0;
   int firstBestThreshold = -1;
   int lastBestThreshold = -1;
-  for (int i = 0; i < 256; ++i) {
+  for (std::size_t i = 0; i < kGrayLevels; ++i) {
     const int pixelsBelow = pixels_by_threshold[i];
     const int pixelsAbove = totalPixels - pixelsBelow;
     if ((pixelsBelow > 0) && (pixelsAbove > 0)) {  // prevent division by zero
-      const int64_t momentBelow = moment_by_threshold[i];
-      const int64_t momentAbove = totalMoment - momentBelow;
-      const double meanBelow = (double) momentBelow / pixelsBelow;
-      const double meanAbove = (double) momentAbove / pixelsAbove;
+      const std::int64_t momentBelow = moment_by_threshold[i];
+      const std::int64_t momentAbove = totalMoment - momentBelow;
+      const double meanBelow = static_cast<double>(momentBelow) / pixelsBelow;
+      const double meanAbove = static_cast<double>(momentAbove) / pixelsAbove;
       const double meanDiff = meanBelow - meanAbove;
       const double variance = meanDiff * meanDiff * pixelsBelow * pixelsAbove;
       if (variance > maxVariance) {
         maxVariance = variance;
-        firstBestThreshold = i;
-        lastBestThreshold = i;
+        firstBestThreshold = static_cast<int>(i);
+        lastBestThreshold = static_cast<int>(i);
       } else if (variance == maxVariance) {
-        lastBestThreshold = i;
+        lastBestThreshold = static_cast<int>(i);
       }
     }
   }
@@ -63,7 +83,7 @@ BinaryThreshold BinaryThreshold::otsuThreshold(const GrayscaleHistogram& pixelsB
   ++lastBestThreshold;
 
   // The middle between the two.
-  return BinaryThreshold((firstBestThreshold + lastBestThreshold) >> 1);
+  return BinaryThreshold((firstBestThreshold + lastBestThreshold) / 2);
 }  // BinaryThreshold::otsuThreshold
 
 BinaryThreshold BinaryThreshold::peakThreshold(const QImage& image) {
@@ -71,13 +91,14 @@ BinaryThreshold BinaryThreshold::peakThreshold(const QImage& image) {
 }
 
 BinaryThreshold BinaryThreshold::peakThreshold(const GrayscaleHistogram& pixelsByColor) {
-  int ri = 255, li = 0;
+  int ri = kMaxGray;
+  int li = 0;
   int rightPeak = pixelsByColor[ri];
   int leftPeak = pixelsByColor[li];
 
-  for (int i = 254; i >= 0; --i) {
+  for (int i = kMaxGray - 1; i >= 0; --i) {
     if (pixelsByColor[i] <= rightPeak) {
-      if (double(pixelsByColor[i]) < (double(rightPeak) * 0.66)) {
+      if (static_cast<double>(pixelsByColor[i]) < (static_cast<double>(rightPeak) * kPeakDropFactor)) {
         break;
       }
       continue;
@@ -88,9 +109,9 @@ BinaryThreshold BinaryThreshold::peakThreshold(const GrayscaleHistogram& pixelsB
     }
   }
 
-  for (int i = 1; i <= 255; ++i) {
+  for (int i = 1; i <= kMaxGray; ++i) {
     if (pixelsByColor[i] <= leftPeak) {
-      if (double(pixelsByColor[i]) < (double(leftPeak) * 0.66)) {
+      if (static_cast<double>(pixelsByColor[i]) < (static_cast<double>(leftPeak) * kPeakDropFactor)) {
         break;
       }
       continue;
@@ -101,10 +122,10 @@ BinaryThreshold BinaryThreshold::peakThreshold(const GrayscaleHistogram& pixelsB
     }
   }
 
-  auto threshold = static_cast<int>(li + (ri - li) * 0.75);
+  const auto threshold = static_cast<int>(li + (ri - li) * kPeakWeight);
 
 #ifdef DEBUG
-  int otsuThreshold = BinaryThreshold::otsuThreshold(pixelsByColor);
+  const int otsuThreshold = static_cast<int>(BinaryThreshold::otsuThreshold(pixelsByColor));
   std::cout << "li: " << li << " leftPeak: " << leftPeak << std::endl;
   std::cout << "ri: " << ri << " rightPeak: " << rightPeak << std::endl;
   std::cout << "threshold: " << threshold << std::endl;
@@ -125,11 +146,10 @@ BinaryThreshold BinaryThreshold::mokjiThreshold(const QImage& image,
 
   const GrayImage gray(image);
 
-  const int dilateSize = (maxEdgeWidth + 1) * 2 - 1;
-  GrayImage dilated(dilateGray(gray, Brick(QSize(dilateSize, dilateSize))));
+  const int dilateSize = static_cast<int>((maxEdgeWidth + 1U) * 2U - 1U);
+  const GrayImage dilated(dilateGray(gray, Brick(QSize(dilateSize, dilateSize))));
 
-  unsigned matrix[256][256];
-  memset(matrix, 0, sizeof(matrix));
+  std::array<std::array<unsigned, kGrayLevels>, kGrayLevels> matrix{};
 
   const int w = image.width();
   const int h = image.height();
@@ -138,10 +158,11 @@ BinaryThreshold BinaryThreshold::mokjiThreshold(const QImage& image,
   const unsigned char* dilatedLine = dilated.data();
   const int dilatedStride = dilated.stride();
 
-  srcLine += maxEdgeWidth * srcStride;
-  dilatedLine += maxEdgeWidth * dilatedStride;
-  for (int y = maxEdgeWidth; y < h - (int) maxEdgeWidth; ++y) {
-    for (int x = maxEdgeWidth; x < w - (int) maxEdgeWidth; ++x) {
+  srcLine += static_cast<std::ptrdiff_t>(maxEdgeWidth) * srcStride;
+  dilatedLine += static_cast<std::ptrdiff_t>(maxEdgeWidth) * dilatedStride;
+  const int edgeWidthInt = static_cast<int>(maxEdgeWidth);
+  for (int y = edgeWidthInt; y < h - edgeWidthInt; ++y) {
+    for (int x = edgeWidthInt; x < w - edgeWidthInt; ++x) {
       const unsigned pixel = srcLine[x];
       const unsigned darkestNeighbor = dilatedLine[x];
       assert(darkestNeighbor <= pixel);
@@ -154,8 +175,9 @@ BinaryThreshold BinaryThreshold::mokjiThreshold(const QImage& image,
 
   unsigned nominator = 0;
   unsigned denominator = 0;
-  for (unsigned m = 0; m < 256 - minEdgeMagnitude; ++m) {
-    for (unsigned n = m + minEdgeMagnitude; n < 256; ++n) {
+  constexpr auto kGrayLevelsU = static_cast<unsigned>(kGrayLevels);
+  for (unsigned m = 0; m < kGrayLevelsU - minEdgeMagnitude; ++m) {
+    for (unsigned n = m + minEdgeMagnitude; n < kGrayLevelsU; ++n) {
       assert(n >= m);
 
       const unsigned val = matrix[m][n];
@@ -165,10 +187,10 @@ BinaryThreshold BinaryThreshold::mokjiThreshold(const QImage& image,
   }
 
   if (denominator == 0) {
-    return BinaryThreshold(128);
+    return BinaryThreshold(kDefaultThreshold);
   }
 
-  const double threshold = 0.5 * nominator / denominator;
-  return BinaryThreshold((int) (threshold + 0.5));
+  const double threshold = kHalf * nominator / denominator;
+  return BinaryThreshold(static_cast<int>(std::lround(threshold)));
 }  // BinaryThreshold::mokjiThreshold
 }  // namespace imageproc

@@ -45,9 +45,9 @@ set(sources
     ColorMixer.h
     ColorForId.h
     BackgroundColorCalculator.cpp BackgroundColorCalculator.h
-    BadAllocIfNull.cpp BadAllocIfNull.h
     ColorSegmenter.cpp ColorSegmenter.h
     Posterizer.cpp Posterizer.h
+    ImageBits.h
     ImageCombination.h ImageCombination.cpp
     Dpi.cpp Dpi.h
     Dpm.cpp Dpm.h

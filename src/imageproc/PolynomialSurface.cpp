@@ -3,23 +3,32 @@
 
 #include "PolynomialSurface.h"
 
-#include <QDebug>
+#include <QSize>
+
 #include <algorithm>
 #include <cassert>
-#include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <stdexcept>
 
 #include "AlignedArray.h"
 #include "BinaryImage.h"
-#include "BitOps.h"
 #include "GrayImage.h"
-#include "Grayscale.h"
 #include "MatT.h"
 #include "MatrixCalc.h"
 #include "VecT.h"
 
 namespace imageproc {
+namespace {
+constexpr double kMaxGrayD{255.0};
+constexpr float kMaxGrayF{255.0F};
+constexpr float kRoundingOffset{0.5F};
+constexpr int kMaxGrayInt{255};
+constexpr double kDiagonalRegularization{1e-5};
+constexpr unsigned kWordShift{5U};
+constexpr unsigned kWordMask{31U};
+constexpr unsigned kMsbShift{31U};
+}  // namespace
 PolynomialSurface::PolynomialSurface(const int horDegree, const int vertDegree, const GrayImage& src)
     : m_horDegree(horDegree), m_vertDegree(vertDegree) {
   // Note: m_horDegree and m_vertDegree may still change!
@@ -57,6 +66,8 @@ PolynomialSurface::PolynomialSurface(const int horDegree, const int vertDegree, 
     DynamicMatrixCalc<double> mc;
     mc(AtA).solve(mc(Atb)).write(m_coeffs.data());
   } catch (const std::runtime_error&) {
+    // Singular matrix: leave coefficients at their default zero values.
+    (void)0;
   }
 }
 
@@ -103,6 +114,8 @@ PolynomialSurface::PolynomialSurface(const int horDegree,
     DynamicMatrixCalc<double> mc;
     mc(AtA).solve(mc(Atb)).write(m_coeffs.data());
   } catch (const std::runtime_error&) {
+    // Singular matrix: leave coefficients at their default zero values.
+    (void)0;
   }
 }
 
@@ -123,7 +136,7 @@ GrayImage PolynomialSurface::render(const QSize& size) const {
   const double xscale = calcScale(width);
   const double yscale = calcScale(height);
 
-  AlignedArray<float, 4> vertMatrix(numCoeffs * height);
+  AlignedArray<float, 4> vertMatrix(static_cast<std::size_t>(numCoeffs) * static_cast<std::size_t>(height));
   float* out = &vertMatrix[0];
   for (int y = 0; y < height; ++y) {
     const double yAdjusted = y * yscale;
@@ -137,7 +150,7 @@ GrayImage PolynomialSurface::render(const QSize& size) const {
     }
   }
 
-  AlignedArray<float, 4> horMatrix(numCoeffs * width);
+  AlignedArray<float, 4> horMatrix(static_cast<std::size_t>(numCoeffs) * static_cast<std::size_t>(width));
   out = &horMatrix[0];
   for (int x = 0; x < width; ++x) {
     const double xAdjusted = x * xscale;
@@ -154,12 +167,12 @@ GrayImage PolynomialSurface::render(const QSize& size) const {
   for (int y = 0; y < height; ++y, line += bpl, vertLine += numCoeffs) {
     const float* horLine = &horMatrix[0];
     for (int x = 0; x < width; ++x, horLine += numCoeffs) {
-      float sum = 0.5f / 255.0f;  // for rounding purposes.
+      float sum{kRoundingOffset / kMaxGrayF};  // for rounding purposes.
       for (int i = 0; i < numCoeffs; ++i) {
         sum += horLine[i] * vertLine[i];
       }
-      const auto isum = (int) (sum * 255.0);
-      line[x] = static_cast<unsigned char>(qBound(0, isum, 255));
+      const auto isum = static_cast<int>(sum * kMaxGrayD);
+      line[x] = static_cast<unsigned char>(std::clamp(isum, 0, kMaxGrayInt));
     }
   }
   return image;
@@ -210,7 +223,7 @@ void PolynomialSurface::prepareDataForLeastSquares(const GrayImage& image,
   const double yscale = calcScale(height);
 
   // To force data samples into [0, 1] range.
-  const double dataScale = 1.0 / 255.0;
+  const double dataScale{1.0 / kMaxGrayD};
 
   // 1, y, y^2, y^3, ...
   VecT<double> yPowers(vDegree + 1);  // Initialized to 0.
@@ -288,7 +301,7 @@ void PolynomialSurface::prepareDataForLeastSquares(const GrayImage& image,
   const double yscale = calcScale(height);
 
   // To force data samples into [0, 1] range.
-  const double dataScale = 1.0 / 255.0;
+  const double dataScale{1.0 / kMaxGrayD};
 
   // 1, y, y^2, y^3, ...
   VecT<double> yPowers(vDegree + 1);  // Initialized to 0.
@@ -307,7 +320,7 @@ void PolynomialSurface::prepareDataForLeastSquares(const GrayImage& image,
 
   VecT<double> fullPowers(numTerms);
 
-  const uint32_t msb = uint32_t{1} << 31;
+  const std::uint32_t msb{std::uint32_t{1} << kMsbShift};
   for (int y = 0; y < height; ++y) {
     const double yAdjusted = yscale * y;
 
@@ -318,7 +331,8 @@ void PolynomialSurface::prepareDataForLeastSquares(const GrayImage& image,
     }
 
     for (int x = 0; x < width; ++x) {
-      if (!(maskLine[x >> 5] & (msb >> (x & 31)))) {
+      const auto ux = static_cast<unsigned>(x);
+      if ((maskLine[ux >> kWordShift] & (msb >> (ux & kWordMask))) == 0U) {
         continue;
       }
 
@@ -354,7 +368,7 @@ void PolynomialSurface::fixSquareMatrixRankDeficiency(MatT<double>& mat) {
 
   const auto dim = static_cast<int>(mat.cols());
   for (int i = 0; i < dim; ++i) {
-    mat(i, i) += 1e-5;  // Add a small value to the diagonal.
+    mat(i, i) += kDiagonalRegularization;  // Add a small value to the diagonal.
   }
 }
 }  // namespace imageproc

@@ -42,18 +42,20 @@ class OutsidePixels {
    */
   static OutsidePixels assumeWeakColor(const QColor& color) { return {Flags::COLOR_WEAK, color.rgba()}; }
 
+  static constexpr QRgb kOpaqueBlack{0xff000000U};
+
   /**
    * \brief An outside pixel is assumed to be the same as the nearest inside pixel.
    *
    * Outside pixels won't participate in blending operations.
    */
-  static OutsidePixels assumeWeakNearest() { return {Flags::NEAREST_WEAK, 0xff000000}; }
+  static OutsidePixels assumeWeakNearest() { return {Flags::NEAREST_WEAK, kOpaqueBlack}; }
 
   [[nodiscard]] Flags flags() const { return m_flags; }
 
   [[nodiscard]] QRgb rgba() const { return m_rgba; }
 
-  [[nodiscard]] QRgb rgb() const { return m_rgba | 0xff000000; }
+  [[nodiscard]] QRgb rgb() const { return m_rgba | kOpaqueBlack; }
 
   [[nodiscard]] uint8_t grayLevel() const { return static_cast<uint8_t>(qGray(m_rgba)); }
 
@@ -87,11 +89,13 @@ class OutsidePixels {
  *         be transformed to Format_RGB32, if the source image
  *         contains colors other than shades of gray.
  */
+inline constexpr double kDefaultMinMappingArea{0.9};
+
 QImage transform(const QImage& src,
                  const QTransform& xform,
                  const QRect& dstRect,
                  OutsidePixels outsidePixels,
-                 const QSizeF& minMappingArea = QSizeF(0.9, 0.9));
+                 const QSizeF& minMappingArea = QSizeF(kDefaultMinMappingArea, kDefaultMinMappingArea));
 
 /**
  * \brief Apply an affine transformation to the image.
@@ -103,5 +107,5 @@ GrayImage transformToGray(const QImage& src,
                           const QTransform& xform,
                           const QRect& dstRect,
                           OutsidePixels outsidePixels,
-                          const QSizeF& minMappingArea = QSizeF(0.9, 0.9));
+                          const QSizeF& minMappingArea = QSizeF(kDefaultMinMappingArea, kDefaultMinMappingArea));
 }  // namespace imageproc

@@ -3,13 +3,21 @@
 
 #include "HoughLineDetector.h"
 
-#include <QDebug>
 #include <QPainter>
+#include <QPointF>
+#include <QRgb>
+#include <algorithm>
+#include <array>
 #include <cassert>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
 
+#include "BWColor.h"
 #include "BinaryImage.h"
 #include "ConnCompEraser.h"
+#include "Connectivity.h"
 #include "Constants.h"
 #include "Grayscale.h"
 #include "Morphology.h"
@@ -32,10 +40,7 @@ HoughLineDetector::HoughLineDetector(const QSize& inputDimensions,
   const int maxX = inputDimensions.width() - 1;
   const int maxY = inputDimensions.height() - 1;
 
-  QPoint checkpoints[3];
-  checkpoints[0] = QPoint(maxX, maxY);
-  checkpoints[1] = QPoint(maxX, 0);
-  checkpoints[2] = QPoint(0, maxY);
+  const std::array<QPoint, 3> checkpoints = {QPoint(maxX, maxY), QPoint(maxX, 0), QPoint(0, maxY)};
 
   double maxDistance = 0.0;
   double minDistance = 0.0;
@@ -58,11 +63,11 @@ HoughLineDetector::HoughLineDetector(const QSize& inputDimensions,
   m_distanceBias = -minDistance;
 
   const double maxBiasedDistance = maxDistance + m_distanceBias;
-  const auto maxBin = int(maxBiasedDistance * m_recipDistanceResolution + 0.5);
+  const auto maxBin = static_cast<int>(std::lround(maxBiasedDistance * m_recipDistanceResolution));
 
   m_histWidth = maxBin + 1;
   m_histHeight = numAngles;
-  m_histogram.resize(m_histWidth * m_histHeight, 0);
+  m_histogram.resize(static_cast<std::size_t>(m_histWidth) * static_cast<std::size_t>(m_histHeight), 0);
 }
 
 void HoughLineDetector::process(int x, int y, unsigned weight) {
@@ -72,7 +77,7 @@ void HoughLineDetector::process(int x, int y, unsigned weight) {
     const double distance = uv.x() * x + uv.y() * y;
     const double biasedDistance = distance + m_distanceBias;
 
-    const auto bin = (int) (biasedDistance * m_recipDistanceResolution + 0.5);
+    const auto bin = static_cast<int>(std::lround(biasedDistance * m_recipDistanceResolution));
     assert(bin >= 0 && bin < m_histWidth);
     histLine[bin] += weight;
 
@@ -101,13 +106,15 @@ QImage HoughLineDetector::visualizeHoughSpace(const unsigned lowerBound) const {
     return intensity;
   }
 
+  constexpr double kMaxGray{255.0};
+  constexpr double kHalf{0.5};
   unsigned char* intensityLine = intensity.bits();
   const int intensityBpl = intensity.bytesPerLine();
   histLine = &m_histogram[0];
   for (int y = 0; y < m_histHeight; ++y) {
     for (int x = 0; x < m_histWidth; ++x) {
-      const auto intensity = (unsigned) std::floor(histLine[x] * 255.0 / maxValue + 0.5);
-      intensityLine[x] = (unsigned char) intensity;
+      const auto pixelIntensity = static_cast<unsigned>(std::floor(histLine[x] * kMaxGray / maxValue + kHalf));
+      intensityLine[x] = static_cast<unsigned char>(pixelIntensity);
     }
     intensityLine += intensityBpl;
     histLine += m_histWidth;
@@ -115,15 +122,17 @@ QImage HoughLineDetector::visualizeHoughSpace(const unsigned lowerBound) const {
 
   const BinaryImage peaks(findHistogramPeaks(m_histogram, m_histWidth, m_histHeight, lowerBound));
 
+  constexpr int kMaxChannel{0xff};
+  constexpr int kHalfAlpha{0x80};
   QImage peaksVisual(intensity.size(), QImage::Format_ARGB32_Premultiplied);
-  peaksVisual.fill(qRgb(0xff, 0x00, 0x00));
+  peaksVisual.fill(qRgb(kMaxChannel, 0x00, 0x00));
   QImage alphaChannel(peaks.toQImage());
   if (qGray(alphaChannel.color(0)) < qGray(alphaChannel.color(1))) {
-    alphaChannel.setColor(0, qRgb(0x80, 0x80, 0x80));
+    alphaChannel.setColor(0, qRgb(kHalfAlpha, kHalfAlpha, kHalfAlpha));
     alphaChannel.setColor(1, 0);
   } else {
     alphaChannel.setColor(0, 0);
-    alphaChannel.setColor(1, qRgb(0x80, 0x80, 0x80));
+    alphaChannel.setColor(1, qRgb(kHalfAlpha, kHalfAlpha, kHalfAlpha));
   }
   peaksVisual.setAlphaChannel(alphaChannel);
 
@@ -152,7 +161,7 @@ std::vector<HoughLine> HoughLineDetector::findLines(const unsigned qualityLowerB
     lines.emplace_back(normUv, distance, level);
   }
 
-  std::sort(lines.begin(), lines.end(), GreaterQualityFirst());
+  std::ranges::sort(lines, GreaterQualityFirst());
   return lines;
 }
 
@@ -167,7 +176,8 @@ BinaryImage HoughLineDetector::findHistogramPeaks(const std::vector<unsigned>& h
   // To check if a peak candidate is really a peak, we have to check
   // that every bin in its neighborhood has a lower value than that
   // candidate.  The are working with 5x5 neighborhoods.
-  BinaryImage neighborhoodMask(dilateBrick(peakCandidates, Brick(QSize(5, 5))));
+  constexpr int kNeighborhoodSize{5};
+  BinaryImage neighborhoodMask(dilateBrick(peakCandidates, Brick(QSize(kNeighborhoodSize, kNeighborhoodSize))));
   rasterOp<RopXor<RopSrc, RopDst>>(neighborhoodMask, peakCandidates);
 
   // Bins in the neighborhood of a peak candidate fall into two categories:
@@ -223,11 +233,14 @@ void HoughLineDetector::incrementBinsMasked(std::vector<unsigned>& hist,
   const uint32_t* maskLine = mask.data();
   const int maskWpl = mask.wordsPerLine();
   unsigned* histLine = &hist[0];
-  const uint32_t msb = uint32_t{1} << 31;
+  constexpr unsigned int kBitsPerWordShift{5U};
+  constexpr unsigned int kBitsPerWordMask{31U};
+  const uint32_t msb = uint32_t{1} << kBitsPerWordMask;
 
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
-      if (maskLine[x >> 5] & (msb >> (x & 31))) {
+      const auto ux = static_cast<unsigned int>(x);
+      if (maskLine[ux >> kBitsPerWordShift] & (msb >> (ux & kBitsPerWordMask))) {
         ++histLine[x];
       }
     }
@@ -276,7 +289,7 @@ void HoughLineDetector::max3x1(const std::vector<unsigned>& src,
       const unsigned prev = srcLine[x - 1];
       const unsigned cur = srcLine[x];
       const unsigned next = srcLine[x + 1];
-      dstLine[x] = std::max(prev, std::max(cur, next));
+      dstLine[x] = std::max({prev, cur, next});
     }
     // Last column (no right neighbors).
     dstLine[x] = std::max(srcLine[x], srcLine[x - 1]);
@@ -312,7 +325,7 @@ void HoughLineDetector::max1x3(const std::vector<unsigned>& src,
       const unsigned prev = pSrc[x - width];
       const unsigned cur = pSrc[x];
       const unsigned next = pSrc[x + width];
-      pDst[x] = std::max(prev, std::max(cur, next));
+      pDst[x] = std::max({prev, cur, next});
     }
 
     pSrc += width;
@@ -341,12 +354,15 @@ BinaryImage HoughLineDetector::buildEqualMap(const std::vector<unsigned>& src1,
   const int dstWpl = dst.wordsPerLine();
   const unsigned* src1Line = &src1[0];
   const unsigned* src2Line = &src2[0];
-  const uint32_t msb = uint32_t{1} << 31;
+  constexpr unsigned int kBitsPerWordShift{5U};
+  constexpr unsigned int kBitsPerWordMask{31U};
+  const uint32_t msb = uint32_t{1} << kBitsPerWordMask;
 
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
       if ((src1Line[x] >= lowerBound) && (src1Line[x] == src2Line[x])) {
-        dstLine[x >> 5] |= msb >> (x & 31);
+        const auto ux = static_cast<unsigned int>(x);
+        dstLine[ux >> kBitsPerWordShift] |= msb >> (ux & kBitsPerWordMask);
       }
     }
     dstLine += dstWpl;
@@ -359,18 +375,18 @@ BinaryImage HoughLineDetector::buildEqualMap(const std::vector<unsigned>& src1,
 /*=============================== HoughLine ================================*/
 
 QPointF HoughLine::pointAtY(const double y) const {
-  double x = (m_distance - y * m_normUnitVector.y()) / m_normUnitVector.x();
-  return QPointF(x, y);
+  const double x = (m_distance - y * m_normUnitVector.y()) / m_normUnitVector.x();
+  return {x, y};
 }
 
 QPointF HoughLine::pointAtX(const double x) const {
-  double y = (m_distance - x * m_normUnitVector.x()) / m_normUnitVector.y();
-  return QPointF(x, y);
+  const double y = (m_distance - x * m_normUnitVector.x()) / m_normUnitVector.y();
+  return {x, y};
 }
 
 QLineF HoughLine::unitSegment() const {
   const QPointF linePoint(m_normUnitVector * m_distance);
   const QPointF lineVector(m_normUnitVector.y(), -m_normUnitVector.x());
-  return QLineF(linePoint, linePoint + lineVector);
+  return {linePoint, linePoint + lineVector};
 }
 }  // namespace imageproc

@@ -3,9 +3,14 @@
 
 #include "RastLineFinder.h"
 
+#include <QLineF>
+#include <QPointF>
 #include <cassert>
 #include <cmath>
 #include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
 
 #include "Constants.h"
 #include "VecNT.h"
@@ -13,13 +18,7 @@
 namespace imageproc {
 /*========================= RastLineFinderParams ===========================*/
 
-RastLineFinderParams::RastLineFinderParams()
-    : m_origin(0, 0),
-      m_minAngleDeg(0),
-      m_maxAngleDeg(180),
-      m_angleToleranceDeg(0.1),
-      m_maxDistFromLine(1.0),
-      m_minSupportPoints(3) {}
+RastLineFinderParams::RastLineFinderParams() = default;
 
 bool RastLineFinderParams::validate(std::string* error) const {
   if (m_angleToleranceDeg <= 0) {
@@ -29,7 +28,8 @@ bool RastLineFinderParams::validate(std::string* error) const {
     return false;
   }
 
-  if (m_angleToleranceDeg >= 180) {
+  constexpr double kHalfCircleDeg{180.0};
+  if (m_angleToleranceDeg >= kHalfCircleDeg) {
     if (error) {
       *error = "RastLineFinder: angle tolerance must be below 180 degrees";
     }
@@ -56,9 +56,7 @@ RastLineFinder::RastLineFinder(const std::vector<QPointF>& points, const RastLin
     : m_origin(params.origin()),
       m_angleToleranceRad(params.angleToleranceDeg() * constants::DEG2RAD),
       m_maxDistFromLine(params.maxDistFromLine()),
-      m_minSupportPoints(params.minSupportPoints()),
-      m_orderedSearchSpaces(),
-      m_firstLine(true) {
+      m_minSupportPoints(params.minSupportPoints()) {
   std::string error;
   if (!params.validate(&error)) {
     throw std::invalid_argument(error);
@@ -82,11 +80,12 @@ RastLineFinder::RastLineFinder(const std::vector<QPointF>& points, const RastLin
 
   const auto maxDist = static_cast<float>(std::sqrt(maxSqdist) + 1.0);  // + 1.0 to combant rounding issues
 
-  double deltaDeg = std::fmod(params.maxAngleDeg() - params.minAngleDeg(), 360.0);
+  constexpr double kFullCircleDeg{360.0};
+  double deltaDeg = std::fmod(params.maxAngleDeg() - params.minAngleDeg(), kFullCircleDeg);
   if (deltaDeg < 0) {
-    deltaDeg += 360;
+    deltaDeg += kFullCircleDeg;
   }
-  const double minAngleDeg = std::fmod(params.minAngleDeg(), 360.0);
+  const double minAngleDeg = std::fmod(params.minAngleDeg(), kFullCircleDeg);
   const double maxAngleDeg = minAngleDeg + deltaDeg;
 
   SearchSpace ssp(*this, -maxDist, maxDist, static_cast<float>(minAngleDeg * constants::DEG2RAD),
@@ -143,7 +142,7 @@ QLineF RastLineFinder::findNext(std::vector<unsigned>* pointIdxs) {
       }
     }
   }
-  return QLineF();
+  return {};
 }  // RastLineFinder::findNext
 
 void RastLineFinder::pushIfGoodEnough(SearchSpace& ssp) {
@@ -153,7 +152,7 @@ void RastLineFinder::pushIfGoodEnough(SearchSpace& ssp) {
 }
 
 void RastLineFinder::markPointsUnavailable(const std::vector<unsigned>& pointIdxs) {
-  for (unsigned idx : pointIdxs) {
+  for (const unsigned idx : pointIdxs) {
     m_points[idx].available = false;
   }
 }
@@ -161,7 +160,7 @@ void RastLineFinder::markPointsUnavailable(const std::vector<unsigned>& pointIdx
 void RastLineFinder::pruneUnavailablePoints() {
   OrderedSearchSpaces newSearchSpaces;
   SearchSpace ssp;
-  PointUnavailablePred pred(&m_points);
+  const PointUnavailablePred pred(&m_points);
 
   while (!m_orderedSearchSpaces.empty()) {
     m_orderedSearchSpaces.retrieveFront(ssp);
@@ -189,8 +188,8 @@ RastLineFinder::SearchSpace::SearchSpace(const RastLineFinder& owner,
 
   const QPointF origin(owner.m_origin);
 
-  const double minSqdist = double(m_minDist) * double(m_minDist);
-  const double maxSqdist = double(m_maxDist) * double(m_maxDist);
+  const double minSqdist = static_cast<double>(m_minDist) * static_cast<double>(m_minDist);
+  const double maxSqdist = static_cast<double>(m_maxDist) * static_cast<double>(m_maxDist);
 
   const QPointF minAngleUnitVec(std::cos(m_minAngleRad), std::sin(m_minAngleRad));
   const QPointF maxAngleUnitVec(std::cos(m_maxAngleRad), std::sin(m_maxAngleRad));
@@ -212,17 +211,14 @@ RastLineFinder::SearchSpace::SearchSpace(const RastLineFinder& owner,
 
     const Vec2d relPt(pnt.pt - origin);
 
-    if ((Vec2d(pnt.pt - minAngleInnerPt).dot(Vec2d(minAngleUnitVec)) >= 0)
-        && (Vec2d(pnt.pt - maxAngleOuterPt).dot(Vec2d(maxAngleUnitVec)) <= 0)) {
-      // Accepted.
-    } else if ((Vec2d(pnt.pt - maxAngleInnerPt).dot(Vec2d(maxAngleUnitVec)) >= 0)
-               && (Vec2d(pnt.pt - minAngleOuterPt).dot(Vec2d(minAngleUnitVec)) <= 0)) {
-      // Accepted.
-    } else if ((minTowardsMaxAngleVec.dot(relPt) >= 0) && (maxTowardsMinAngleVec.dot(relPt) >= 0)
-               && (relPt.squaredNorm() >= minSqdist) && (relPt.squaredNorm() <= maxSqdist)) {
-      // Accepted.
-    } else {
-      // Rejected.
+    const bool accepted =
+        ((Vec2d(pnt.pt - minAngleInnerPt).dot(Vec2d(minAngleUnitVec)) >= 0)
+         && (Vec2d(pnt.pt - maxAngleOuterPt).dot(Vec2d(maxAngleUnitVec)) <= 0))
+        || ((Vec2d(pnt.pt - maxAngleInnerPt).dot(Vec2d(maxAngleUnitVec)) >= 0)
+            && (Vec2d(pnt.pt - minAngleOuterPt).dot(Vec2d(minAngleUnitVec)) <= 0))
+        || ((minTowardsMaxAngleVec.dot(relPt) >= 0) && (maxTowardsMinAngleVec.dot(relPt) >= 0)
+            && (relPt.squaredNorm() >= minSqdist) && (relPt.squaredNorm() <= maxSqdist));
+    if (!accepted) {
       continue;
     }
 
@@ -241,7 +237,7 @@ QLineF RastLineFinder::SearchSpace::representativeLine(const RastLineFinder& own
   const QPointF angleNormVec(-angleUnitVec.y(), angleUnitVec.x());
   const QPointF p1(owner.m_origin + angleUnitVec * dist);
   const QPointF p2(p1 + angleNormVec);
-  return QLineF(p1, p2);
+  return {p1, p2};
 }
 
 bool RastLineFinder::SearchSpace::subdivideDist(const RastLineFinder& owner,
@@ -249,7 +245,8 @@ bool RastLineFinder::SearchSpace::subdivideDist(const RastLineFinder& owner,
                                                 SearchSpace& subspace2) const {
   assert(m_maxDist >= m_minDist);
 
-  if ((m_maxDist - m_minDist <= owner.m_maxDistFromLine * 2.0001) || (m_pointIdxs.size() < 2)) {
+  constexpr double kMinDistSubdivisionFactor{2.0001};
+  if ((m_maxDist - m_minDist <= owner.m_maxDistFromLine * kMinDistSubdivisionFactor) || (m_pointIdxs.size() < 2)) {
     return false;
   }
 
@@ -293,7 +290,7 @@ bool RastLineFinder::SearchSpace::subdivideAngle(const RastLineFinder& owner,
 }
 
 void RastLineFinder::SearchSpace::pruneUnavailablePoints(PointUnavailablePred pred) {
-  m_pointIdxs.resize(std::remove_if(m_pointIdxs.begin(), m_pointIdxs.end(), pred) - m_pointIdxs.begin());
+  std::erase_if(m_pointIdxs, pred);
 }
 
 void RastLineFinder::SearchSpace::swap(SearchSpace& other) noexcept {

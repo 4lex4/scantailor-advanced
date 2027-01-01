@@ -3,7 +3,6 @@
 
 #pragma once
 
-// NOLINTBEGIN(cppcoreguidelines-avoid-magic-numbers)
 #include <QSize>
 #include <cassert>
 #include <cstdint>
@@ -120,10 +119,12 @@ void rasterOpGeneric(const BinaryImage& image1, T2* data2, int stride2, Op opera
   const auto stride1 = static_cast<uint32_t>(image1.wordsPerLine());
   const uint32_t* data1 = image1.data();
 
+  constexpr uint32_t kBitsPerWordShift{5U};
+  constexpr uint32_t kBitsPerWordMask{31U};
   for (uint32_t y = 0; y < h; ++y) {
     for (uint32_t x = 0; x < w; ++x) {
-      const uint32_t shift = 31 - (x & 31u);
-      operation((data1[x >> 5u] >> shift) & uint32_t{1}, data2[x]);
+      const uint32_t shift = kBitsPerWordMask - (x & kBitsPerWordMask);
+      operation((data1[x >> kBitsPerWordShift] >> shift) & uint32_t{1}, data2[x]);
     }
     data1 += stride1;
     data2 += stride2;
@@ -133,7 +134,7 @@ void rasterOpGeneric(const BinaryImage& image1, T2* data2, int stride2, Op opera
 namespace rop_generic_impl {
 class BitProxy {
  public:
-  BitProxy(uint32_t& word, int shift) : m_word(word), m_shift(shift) {}
+  BitProxy(uint32_t& word, uint32_t shift) : m_word(word), m_shift(shift) {}
 
   ~BitProxy() = default;
 
@@ -173,9 +174,11 @@ void rasterOpGeneric(BinaryImage& image1, T2* data2, int stride2, Op operation) 
   const auto stride1 = static_cast<uint32_t>(image1.wordsPerLine());
   uint32_t* data1 = image1.data();
 
+  constexpr uint32_t kBitsPerWordShift{5U};
+  constexpr uint32_t kBitsPerWordMask{31U};
   for (uint32_t y = 0; y < h; ++y) {
     for (uint32_t x = 0; x < w; ++x) {
-      BitProxy bit1(data1[x >> 5u], 31 - (x & 31u));
+      BitProxy bit1(data1[x >> kBitsPerWordShift], kBitsPerWordMask - (x & kBitsPerWordMask));
       operation(bit1, data2[x]);
     }
     data1 += stride1;
@@ -183,4 +186,3 @@ void rasterOpGeneric(BinaryImage& image1, T2* data2, int stride2, Op operation) 
   }
 }
 }  // namespace imageproc
-// NOLINTEND(cppcoreguidelines-avoid-magic-numbers)

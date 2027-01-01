@@ -31,6 +31,7 @@
 #include "Grayscale.h"
 #include "Grid.h"
 #include "GridLineTraverser.h"
+#include "ImageBits.h"
 #include "LineBoundedByRect.h"
 #include "Morphology.h"
 #include "NumericTraits.h"
@@ -547,8 +548,7 @@ QImage TextLineTracer::visualizeGradient(const QImage& background, const Grid<fl
   }
 
   QImage overlay(width, height, QImage::Format_ARGB32_Premultiplied);
-  // NOLINTNEXTLINE(bugprone-casting-through-void,cppcoreguidelines-pro-type-reinterpret-cast)
-  auto* overlayLine = reinterpret_cast<uint32_t*>(overlay.bits());
+  auto* overlayLine = pixelData<uint32_t>(overlay);
   const int overlayStride = overlay.bytesPerLine() / 4;
 
   gradLine = grad.data();

@@ -21,6 +21,11 @@ class InteractionHandler
  public:
   InteractionHandler();
 
+  InteractionHandler(const InteractionHandler&) = delete;
+  InteractionHandler& operator=(const InteractionHandler&) = delete;
+  InteractionHandler(InteractionHandler&&) = delete;
+  InteractionHandler& operator=(InteractionHandler&&) = delete;
+
   virtual ~InteractionHandler();
 
   void paint(QPainter& painter, const InteractionState& interaction);

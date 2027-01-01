@@ -3,7 +3,13 @@
 
 #include "DraggablePoint.h"
 
-DraggablePoint::DraggablePoint() : m_hitAreaRadius(), m_proximityPriority(1) {}
+#include <QPointF>
+#include <Qt>
+
+#include "InteractionState.h"
+#include "Proximity.h"
+
+DraggablePoint::DraggablePoint() = default;
 
 Proximity DraggablePoint::proximityThreshold(const InteractionState& state) const {
   if (m_hitAreaRadius == 0.0) {
@@ -18,7 +24,7 @@ int DraggablePoint::proximityPriority() const {
 }
 
 Proximity DraggablePoint::proximity(const QPointF& mousePos) {
-  return Proximity(pointPosition(), mousePos);
+  return {pointPosition(), mousePos};
 }
 
 void DraggablePoint::dragInitiated(const QPointF& mousePos) {

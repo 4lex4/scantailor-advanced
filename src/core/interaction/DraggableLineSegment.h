@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_INTERACTION_DRAGGABLELINESEGMENT_H_
-#define SCANTAILOR_INTERACTION_DRAGGABLELINESEGMENT_H_
+#pragma once
 
 #include <QLineF>
 #include <QPointF>
@@ -22,7 +21,7 @@ class DraggableLineSegment : public DraggableObject {
 
   void setProximityPriority(int priority) { m_proximityPriority = priority; }
 
-  int proximityPriority() const override;
+  [[nodiscard]] int proximityPriority() const override;
 
   Proximity proximity(const QPointF& mousePos) override;
 
@@ -35,7 +34,7 @@ class DraggableLineSegment : public DraggableObject {
   void setMoveRequestCallback(const MoveRequestCallback& callback) { m_moveRequestCallback = callback; }
 
  protected:
-  virtual QLineF lineSegmentPosition() const { return m_positionCallback(); }
+  [[nodiscard]] virtual QLineF lineSegmentPosition() const { return m_positionCallback(); }
 
   virtual void lineSegmentMoveRequest(const QLineF& line, Qt::KeyboardModifiers mask) {
     m_moveRequestCallback(line, mask);
@@ -46,8 +45,5 @@ class DraggableLineSegment : public DraggableObject {
   MoveRequestCallback m_moveRequestCallback;
   QPointF m_initialMousePos;
   QLineF m_initialLinePos;
-  int m_proximityPriority;
+  int m_proximityPriority{0};
 };
-
-
-#endif  // ifndef SCANTAILOR_INTERACTION_DRAGGABLELINESEGMENT_H_

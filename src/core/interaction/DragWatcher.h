@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_INTERACTION_DRAGWATCHER_H_
-#define SCANTAILOR_INTERACTION_DRAGWATCHER_H_
+#pragma once
 
 #include <QDateTime>
 #include <QPoint>
@@ -23,7 +22,7 @@ class DragWatcher : public InteractionHandler {
  public:
   explicit DragWatcher(DragHandler& dragHandler);
 
-  bool haveSignificantDrag() const;
+  [[nodiscard]] bool haveSignificantDrag() const;
 
  protected:
   void onMousePressEvent(QMouseEvent* event, InteractionState& interaction) override;
@@ -36,9 +35,6 @@ class DragWatcher : public InteractionHandler {
   DragHandler& m_dragHandler;
   QDateTime m_dragStartTime;
   QPoint m_dragStartPos;
-  int m_dragMaxSqDist;
-  bool m_dragInProgress;
+  int m_dragMaxSqDist{0};
+  bool m_dragInProgress{false};
 };
-
-
-#endif  // ifndef SCANTAILOR_INTERACTION_DRAGWATCHER_H_

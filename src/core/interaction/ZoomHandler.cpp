@@ -3,11 +3,22 @@
 
 #include "ZoomHandler.h"
 
+#include <QObject>
+#include <QPointF>
 #include <QWheelEvent>
+#include <Qt>
 #include <QtGui/QShortcut>
 #include <cmath>
+#include <functional>
+#include <memory>
 
 #include "ImageViewBase.h"
+#include "InteractionHandler.h"
+#include "InteractionState.h"
+
+namespace {
+constexpr double kPixelCenterOffset{0.5};
+}
 
 ZoomHandler::ZoomHandler(ImageViewBase& imageView)
     : ZoomHandler(imageView, &InteractionHandler::defaultInteractionPermitter) {}
@@ -15,12 +26,17 @@ ZoomHandler::ZoomHandler(ImageViewBase& imageView)
 ZoomHandler::ZoomHandler(ImageViewBase& imageView,
                          const std::function<bool(const InteractionState&)>& explicitInteractionPermitter)
     : m_imageView(imageView), m_interactionPermitter(explicitInteractionPermitter) {
+  constexpr double kZoomBase{2.0};
+  constexpr double kStepsPerDoubling{6.0};
+  const double magnifyFactor = std::pow(kZoomBase, 1.0 / kStepsPerDoubling);
+  const double diminishFactor = std::pow(kZoomBase, -1.0 / kStepsPerDoubling);
+
   m_magnifyShortcut = std::make_unique<QShortcut>(Qt::Key_Plus, &m_imageView);
   m_diminishShortcut = std::make_unique<QShortcut>(Qt::Key_Minus, &m_imageView);
   QObject::connect(m_magnifyShortcut.get(), &QShortcut::activated, &m_imageView,
-                   std::bind(&ZoomHandler::zoom, this, std::pow(2, 1.0 / 6)));
+                   [this, magnifyFactor]() { zoom(magnifyFactor); });
   QObject::connect(m_diminishShortcut.get(), &QShortcut::activated, &m_imageView,
-                   std::bind(&ZoomHandler::zoom, this, std::pow(2, -1.0 / 6)));
+                   [this, diminishFactor]() { zoom(diminishFactor); });
 }
 
 ZoomHandler::~ZoomHandler() = default;
@@ -40,13 +56,17 @@ void ZoomHandler::onWheelEvent(QWheelEvent* event, InteractionState& interaction
   if ((zoom == 1.0) && (event->angleDelta().y() < 0)) {
     // Already zoomed out and trying to zoom out more.
     // Scroll amount in terms of typical mouse wheel "clicks".
-    const double deltaClicks = event->angleDelta().y()  / 120;
-    const double dist = -deltaClicks * 30;  // 30px per "click"
+    constexpr double kWheelUnitsPerClick{120.0};
+    constexpr double kPixelsPerClick{30.0};
+    const double deltaClicks = static_cast<double>(event->angleDelta().y()) / kWheelUnitsPerClick;
+    const double dist = -deltaClicks * kPixelsPerClick;  // 30px per "click"
     m_imageView.moveTowardsIdealPosition(dist);
     return;
   }
-  const double degrees = event->angleDelta().y()  / 8.0;
-  zoom *= std::pow(2.0, degrees / 60.0);  // 2 times zoom for every 60 degrees
+  constexpr double kZoomBase{2.0};
+  constexpr double kDegreesPerDoubling{60.0};
+  const double degrees = event->angleDelta().y() / 8.0;
+  zoom *= std::pow(kZoomBase, degrees / kDegreesPerDoubling);  // 2 times zoom for every 60 degrees
   if (zoom < 1.0) {
     zoom = 1.0;
   }
@@ -57,7 +77,7 @@ void ZoomHandler::onWheelEvent(QWheelEvent* event, InteractionState& interaction
       focusPoint = QRectF(m_imageView.rect()).center();
       break;
     case Focus::CURSOR:
-      focusPoint = event->position() + QPointF(0.5, 0.5);
+      focusPoint = event->position() + QPointF(kPixelCenterOffset, kPixelCenterOffset);
       break;
   }
   m_imageView.setWidgetFocalPointWithoutMoving(focusPoint);
@@ -72,7 +92,8 @@ void ZoomHandler::zoom(double factor) {
   double zoom = m_imageView.zoomLevel();
   if ((zoom == 1.0) && (factor < 1)) {
     // Already zoomed out and trying to zoom out more.
-    m_imageView.moveTowardsIdealPosition(20);
+    constexpr double kShortcutZoomOutStepPx{20.0};
+    m_imageView.moveTowardsIdealPosition(kShortcutZoomOutStepPx);
     return;
   }
   zoom *= factor;
@@ -93,5 +114,5 @@ void ZoomHandler::zoom(double factor) {
 }
 
 void ZoomHandler::onMouseMoveEvent(QMouseEvent* event, InteractionState&) {
-  m_virtualMousePos = event->pos() + QPointF(0.5, 0.5);
+  m_virtualMousePos = event->pos() + QPointF(kPixelCenterOffset, kPixelCenterOffset);
 }

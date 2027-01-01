@@ -29,7 +29,7 @@ class InteractiveXSpline : public InteractionHandler {
 
   void setSpline(const XSpline& spline);
 
-  const XSpline& spline() const { return m_spline; }
+  [[nodiscard]] const XSpline& spline() const { return m_spline; }
 
   void setStorageTransform(const Transform& fromStorage, const Transform& toStorage);
 
@@ -66,11 +66,9 @@ class InteractiveXSpline : public InteractionHandler {
   struct ControlPoint {
     DraggablePoint point;
     ObjectDragHandler handler;
-
-    ControlPoint() = default;
   };
 
-  QPointF controlPointPosition(int idx) const;
+  [[nodiscard]] QPointF controlPointPosition(int idx) const;
 
   void controlPointMoveRequest(int idx, const QPointF& pos, Qt::KeyboardModifiers mask);
 
@@ -88,6 +86,6 @@ class InteractiveXSpline : public InteractionHandler {
   InteractionState::Captor m_curveProximity;
   QPointF m_curveProximityPointStorage;
   QPointF m_curveProximityPointScreen;
-  double m_curveProximityT;
-  bool m_lastProximity;
+  double m_curveProximityT{0.0};
+  bool m_lastProximity{false};
 };

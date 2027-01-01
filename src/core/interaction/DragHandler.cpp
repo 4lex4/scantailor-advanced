@@ -4,8 +4,13 @@
 #include "DragHandler.h"
 
 #include <QMouseEvent>
+#include <QPointF>
+#include <Qt>
+#include <functional>
 
 #include "ImageViewBase.h"
+#include "InteractionHandler.h"
+#include "InteractionState.h"
 
 DragHandler::DragHandler(ImageViewBase& imageView)
     : m_imageView(imageView), m_interactionPermitter(&InteractionHandler::defaultInteractionPermitter) {

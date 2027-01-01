@@ -5,12 +5,30 @@
 
 #include <core/ImageViewBase.h>
 
-#include <QDebug>
+#include <QFlags>
 #include <QMouseEvent>
+#include <Qt>
+#include <cmath>
+#include <numbers>
+#include <vector>
 
+#include "InteractionState.h"
 #include "MatrixCalc.h"
 #include "Proximity.h"
 #include "VecNT.h"
+#include "XSpline.h"
+
+namespace {
+double findAngle(QPointF p1, QPointF p2) {  // return angle between vector (0,0)(1,0) and this
+  // move p1 to 0,0
+  p2 -= p1;
+
+  // get angle with (1,0)
+  constexpr double kHalfCircleDeg{180.0};
+  const double a = p2.x() / std::sqrt(p2.x() * p2.x() + p2.y() * p2.y());
+  return std::acos(a) * kHalfCircleDeg / std::numbers::pi;
+}
+}  // namespace
 
 struct InteractiveXSpline::NoOp {
   void operator()() const {}
@@ -25,9 +43,7 @@ InteractiveXSpline::InteractiveXSpline(ImageViewBase& imageView)
       m_modifiedCallback(NoOp()),
       m_dragFinishedCallback(NoOp()),
       m_fromStorage(IdentTransform()),
-      m_toStorage(IdentTransform()),
-      m_curveProximityT(),
-      m_lastProximity(false) {
+      m_toStorage(IdentTransform()) {
   m_curveProximity.setProximityCursor(Qt::PointingHandCursor);
   m_curveProximity.setProximityStatusTip(tr("Click to create a new control point."));
 }
@@ -119,7 +135,7 @@ void InteractiveXSpline::onMousePressEvent(QMouseEvent* event, InteractionState&
   }
 
   if (interaction.proximityLeader(m_curveProximity)) {
-    const auto segment = int(m_curveProximityT * m_spline.numSegments());
+    const auto segment = static_cast<int>(m_curveProximityT * m_spline.numSegments());
     const int pntIdx = segment + 1;
 
     m_spline.insertControlPoint(pntIdx, m_curveProximityPointStorage, 1);
@@ -155,23 +171,16 @@ QPointF InteractiveXSpline::controlPointPosition(int idx) const {
   return m_fromStorage(m_spline.controlPointPosition(idx));
 }
 
-double findAngle(QPointF p1, QPointF p2) {  // return angle between vector (0,0)(1,0) and this
-  // move p1 to 0,0
-  p2 -= p1;
-
-  // get angle with (1,0)
-  double a = p2.x() / std::sqrt(p2.x() * p2.x() + p2.y() * p2.y());
-  return std::acos(a) * 180.0 / 3.14159265;
-}
-
 void InteractiveXSpline::controlPointMoveRequest(int idx, const QPointF& pos, Qt::KeyboardModifiers mask) {
   const QPointF storagePt(m_toStorage(pos));
   bool swapSides = false;
-  bool modified = mask.testFlag(Qt::ControlModifier) || mask.testFlag(Qt::ShiftModifier);
+  const bool modified = mask.testFlag(Qt::ControlModifier) || mask.testFlag(Qt::ShiftModifier);
 
   if (modified) {
-    double ang = findAngle(m_toStorage(QPointF(0, 0)), m_toStorage(QPointF(1, 0)));
-    swapSides = (ang >= 45 && ang <= 135);  // page has been rotated
+    constexpr double kMinRotatedAngleDeg{45.0};
+    constexpr double kMaxRotatedAngleDeg{135.0};
+    const double ang = findAngle(m_toStorage(QPointF(0, 0)), m_toStorage(QPointF(1, 0)));
+    swapSides = (ang >= kMinRotatedAngleDeg && ang <= kMaxRotatedAngleDeg);  // page has been rotated
 
     if (mask.testFlag(Qt::ShiftModifier)) {
       swapSides = !swapSides;
@@ -200,7 +209,7 @@ void InteractiveXSpline::controlPointMoveRequest(int idx, const QPointF& pos, Qt
         if (!modified) {  // default behavior
           m_spline.moveControlPoint(i, QPointF(pt) + origin);
         } else {  // Ctrl or Shift is pressed
-          QPointF shift = storagePt - oldPos;
+          const QPointF shift = storagePt - oldPos;
           QPointF newPosition = m_spline.controlPointPosition(i) + shift;
 
           if (!swapSides) {
@@ -236,7 +245,7 @@ Vec4d InteractiveXSpline::rotationAndScale(const QPointF& from, const QPointF& t
   A[2] = from.y();
   A[3] = -from.x();
 
-  Vec2d B(to.x(), to.y());
+  const Vec2d B(to.x(), to.y());
 
   Vec2d x;
   MatrixCalc<double> mc;

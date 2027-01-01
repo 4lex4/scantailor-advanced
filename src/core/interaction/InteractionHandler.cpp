@@ -3,31 +3,24 @@
 
 #include "InteractionHandler.h"
 
+#include <QEvent>
 #include <QKeyEvent>
 #include <QPainter>
+#include <cassert>
+#include <memory>
 
 #include "InteractionState.h"
-
-#define DISPATCH(list, call)                      \
-  {                                               \
-    HandlerList::iterator it(list->begin());      \
-    const HandlerList::iterator end(list->end()); \
-    while (it != end) {                           \
-      (it++)->call;                               \
-    }                                             \
-  }
-
-#define RETURN_IF_ACCEPTED(event) \
-  {                               \
-    if (event->isAccepted()) {    \
-      return;                     \
-    }                             \
-  }
+#include "NonCopyable.h"
 
 namespace {
 class ScopedClearAcceptance : private NonCopyable {
  public:
   explicit ScopedClearAcceptance(QEvent* event);
+
+  ScopedClearAcceptance(const ScopedClearAcceptance&) = delete;
+  ScopedClearAcceptance& operator=(const ScopedClearAcceptance&) = delete;
+  ScopedClearAcceptance(ScopedClearAcceptance&&) = delete;
+  ScopedClearAcceptance& operator=(ScopedClearAcceptance&&) = delete;
 
   ~ScopedClearAcceptance();
 
@@ -46,153 +39,200 @@ ScopedClearAcceptance::~ScopedClearAcceptance() {
     m_event->setAccepted(true);
   }
 }
+
+template <typename HandlerList, typename Func>
+// NOLINTNEXTLINE(misc-no-recursion)
+void dispatchToHandlers(const std::shared_ptr<HandlerList>& handlers, const Func& func) {
+  auto it = handlers->begin();
+  const auto end = handlers->end();
+  while (it != end) {
+    auto& handler = *it++;
+    func(handler);
+  }
+}
 }  // anonymous namespace
 
 InteractionHandler::InteractionHandler()
     : m_preceeders(std::make_shared<HandlerList>()), m_followers(std::make_shared<HandlerList>()) {}
 
 InteractionHandler::~InteractionHandler() {
-  auto deleter = [](InteractionHandler* ptr) { delete ptr; };
-
   if (m_preceeders) {
-    m_preceeders->clear_and_dispose(deleter);
+    m_preceeders->clear_and_dispose(std::default_delete<InteractionHandler>{});
   }
 
   if (m_followers) {
-    m_followers->clear_and_dispose(deleter);
+    m_followers->clear_and_dispose(std::default_delete<InteractionHandler>{});
   }
 }
 
+// NOLINTBEGIN(misc-no-recursion)
 void InteractionHandler::paint(QPainter& painter, const InteractionState& interaction) {
   // Keep them alive in case this object gets destroyed.
-  std::shared_ptr<HandlerList> preceeders(m_preceeders);
-  std::shared_ptr<HandlerList> followers(m_followers);
+  const std::shared_ptr<HandlerList> preceeders(m_preceeders);
+  const std::shared_ptr<HandlerList> followers(m_followers);
 
-  DISPATCH(preceeders, paint(painter, interaction));
+  dispatchToHandlers(preceeders, [&](InteractionHandler& handler) { handler.paint(painter, interaction); });
   painter.save();
   onPaint(painter, interaction);
   painter.restore();
-  DISPATCH(followers, paint(painter, interaction));
+  dispatchToHandlers(followers, [&](InteractionHandler& handler) { handler.paint(painter, interaction); });
 }
 
 void InteractionHandler::proximityUpdate(const QPointF& screenMousePos, InteractionState& interaction) {
   // Keep them alive in case this object gets destroyed.
-  std::shared_ptr<HandlerList> preceeders(m_preceeders);
-  std::shared_ptr<HandlerList> followers(m_followers);
+  const std::shared_ptr<HandlerList> preceeders(m_preceeders);
+  const std::shared_ptr<HandlerList> followers(m_followers);
 
-  DISPATCH(preceeders, proximityUpdate(screenMousePos, interaction));
+  dispatchToHandlers(preceeders,
+                     [&](InteractionHandler& handler) { handler.proximityUpdate(screenMousePos, interaction); });
   onProximityUpdate(screenMousePos, interaction);
   assert(!interaction.captured() && "onProximityUpdate() must not capture interaction");
-  DISPATCH(followers, proximityUpdate(screenMousePos, interaction));
+  dispatchToHandlers(followers,
+                     [&](InteractionHandler& handler) { handler.proximityUpdate(screenMousePos, interaction); });
 }
 
 void InteractionHandler::keyPressEvent(QKeyEvent* event, InteractionState& interaction) {
-  RETURN_IF_ACCEPTED(event);
+  if (event->isAccepted()) {
+    return;
+  }
 
   // Keep them alive in case this object gets destroyed.
-  std::shared_ptr<HandlerList> preceeders(m_preceeders);
-  std::shared_ptr<HandlerList> followers(m_followers);
+  const std::shared_ptr<HandlerList> preceeders(m_preceeders);
+  const std::shared_ptr<HandlerList> followers(m_followers);
 
-  DISPATCH(preceeders, keyPressEvent(event, interaction));
-  RETURN_IF_ACCEPTED(event);
+  dispatchToHandlers(preceeders, [&](InteractionHandler& handler) { handler.keyPressEvent(event, interaction); });
+  if (event->isAccepted()) {
+    return;
+  }
   onKeyPressEvent(event, interaction);
-  ScopedClearAcceptance guard(event);
-  DISPATCH(followers, keyPressEvent(event, interaction));
+  const ScopedClearAcceptance guard(event);
+  dispatchToHandlers(followers, [&](InteractionHandler& handler) { handler.keyPressEvent(event, interaction); });
 }
 
 void InteractionHandler::keyReleaseEvent(QKeyEvent* event, InteractionState& interaction) {
-  RETURN_IF_ACCEPTED(event);
+  if (event->isAccepted()) {
+    return;
+  }
   // Keep them alive in case this object gets destroyed.
-  std::shared_ptr<HandlerList> preceeders(m_preceeders);
-  std::shared_ptr<HandlerList> followers(m_followers);
+  const std::shared_ptr<HandlerList> preceeders(m_preceeders);
+  const std::shared_ptr<HandlerList> followers(m_followers);
 
-  DISPATCH(preceeders, keyReleaseEvent(event, interaction));
-  RETURN_IF_ACCEPTED(event);
+  dispatchToHandlers(preceeders, [&](InteractionHandler& handler) { handler.keyReleaseEvent(event, interaction); });
+  if (event->isAccepted()) {
+    return;
+  }
   onKeyReleaseEvent(event, interaction);
-  ScopedClearAcceptance guard(event);
-  DISPATCH(followers, keyReleaseEvent(event, interaction));
+  const ScopedClearAcceptance guard(event);
+  dispatchToHandlers(followers, [&](InteractionHandler& handler) { handler.keyReleaseEvent(event, interaction); });
 }
 
 void InteractionHandler::mousePressEvent(QMouseEvent* event, InteractionState& interaction) {
-  RETURN_IF_ACCEPTED(event);
+  if (event->isAccepted()) {
+    return;
+  }
 
   // Keep them alive in case this object gets destroyed.
-  std::shared_ptr<HandlerList> preceeders(m_preceeders);
-  std::shared_ptr<HandlerList> followers(m_followers);
+  const std::shared_ptr<HandlerList> preceeders(m_preceeders);
+  const std::shared_ptr<HandlerList> followers(m_followers);
 
-  DISPATCH(preceeders, mousePressEvent(event, interaction));
-  RETURN_IF_ACCEPTED(event);
+  dispatchToHandlers(preceeders, [&](InteractionHandler& handler) { handler.mousePressEvent(event, interaction); });
+  if (event->isAccepted()) {
+    return;
+  }
   onMousePressEvent(event, interaction);
-  ScopedClearAcceptance guard(event);
-  DISPATCH(followers, mousePressEvent(event, interaction));
+  const ScopedClearAcceptance guard(event);
+  dispatchToHandlers(followers, [&](InteractionHandler& handler) { handler.mousePressEvent(event, interaction); });
 }
 
 void InteractionHandler::mouseReleaseEvent(QMouseEvent* event, InteractionState& interaction) {
-  RETURN_IF_ACCEPTED(event);
+  if (event->isAccepted()) {
+    return;
+  }
   // Keep them alive in case this object gets destroyed.
-  std::shared_ptr<HandlerList> preceeders(m_preceeders);
-  std::shared_ptr<HandlerList> followers(m_followers);
+  const std::shared_ptr<HandlerList> preceeders(m_preceeders);
+  const std::shared_ptr<HandlerList> followers(m_followers);
 
-  DISPATCH(preceeders, mouseReleaseEvent(event, interaction));
-  RETURN_IF_ACCEPTED(event);
+  dispatchToHandlers(preceeders, [&](InteractionHandler& handler) { handler.mouseReleaseEvent(event, interaction); });
+  if (event->isAccepted()) {
+    return;
+  }
   onMouseReleaseEvent(event, interaction);
-  ScopedClearAcceptance guard(event);
-  DISPATCH(followers, mouseReleaseEvent(event, interaction));
+  const ScopedClearAcceptance guard(event);
+  dispatchToHandlers(followers, [&](InteractionHandler& handler) { handler.mouseReleaseEvent(event, interaction); });
 }
 
 void InteractionHandler::mouseDoubleClickEvent(QMouseEvent* event, InteractionState& interaction) {
-  RETURN_IF_ACCEPTED(event);
+  if (event->isAccepted()) {
+    return;
+  }
   // Keep them alive in case this object gets destroyed.
-  std::shared_ptr<HandlerList> preceeders(m_preceeders);
-  std::shared_ptr<HandlerList> followers(m_followers);
+  const std::shared_ptr<HandlerList> preceeders(m_preceeders);
+  const std::shared_ptr<HandlerList> followers(m_followers);
 
-  DISPATCH(preceeders, mouseDoubleClickEvent(event, interaction));
-  RETURN_IF_ACCEPTED(event);
+  dispatchToHandlers(preceeders,
+                     [&](InteractionHandler& handler) { handler.mouseDoubleClickEvent(event, interaction); });
+  if (event->isAccepted()) {
+    return;
+  }
   onMouseDoubleClickEvent(event, interaction);
-  ScopedClearAcceptance guard(event);
-  DISPATCH(followers, mouseDoubleClickEvent(event, interaction));
+  const ScopedClearAcceptance guard(event);
+  dispatchToHandlers(followers,
+                     [&](InteractionHandler& handler) { handler.mouseDoubleClickEvent(event, interaction); });
 }
 
 void InteractionHandler::mouseMoveEvent(QMouseEvent* event, InteractionState& interaction) {
-  RETURN_IF_ACCEPTED(event);
+  if (event->isAccepted()) {
+    return;
+  }
 
   // Keep them alive in case this object gets destroyed.
-  std::shared_ptr<HandlerList> preceeders(m_preceeders);
-  std::shared_ptr<HandlerList> followers(m_followers);
+  const std::shared_ptr<HandlerList> preceeders(m_preceeders);
+  const std::shared_ptr<HandlerList> followers(m_followers);
 
-  DISPATCH(preceeders, mouseMoveEvent(event, interaction));
-  RETURN_IF_ACCEPTED(event);
+  dispatchToHandlers(preceeders, [&](InteractionHandler& handler) { handler.mouseMoveEvent(event, interaction); });
+  if (event->isAccepted()) {
+    return;
+  }
   onMouseMoveEvent(event, interaction);
-  ScopedClearAcceptance guard(event);
-  DISPATCH(followers, mouseMoveEvent(event, interaction));
+  const ScopedClearAcceptance guard(event);
+  dispatchToHandlers(followers, [&](InteractionHandler& handler) { handler.mouseMoveEvent(event, interaction); });
 }
 
 void InteractionHandler::wheelEvent(QWheelEvent* event, InteractionState& interaction) {
-  RETURN_IF_ACCEPTED(event);
+  if (event->isAccepted()) {
+    return;
+  }
 
   // Keep them alive in case this object gets destroyed.
-  std::shared_ptr<HandlerList> preceeders(m_preceeders);
-  std::shared_ptr<HandlerList> followers(m_followers);
+  const std::shared_ptr<HandlerList> preceeders(m_preceeders);
+  const std::shared_ptr<HandlerList> followers(m_followers);
 
-  DISPATCH(preceeders, wheelEvent(event, interaction));
-  RETURN_IF_ACCEPTED(event);
+  dispatchToHandlers(preceeders, [&](InteractionHandler& handler) { handler.wheelEvent(event, interaction); });
+  if (event->isAccepted()) {
+    return;
+  }
   onWheelEvent(event, interaction);
-  ScopedClearAcceptance guard(event);
-  DISPATCH(followers, wheelEvent(event, interaction));
+  const ScopedClearAcceptance guard(event);
+  dispatchToHandlers(followers, [&](InteractionHandler& handler) { handler.wheelEvent(event, interaction); });
 }
 
 void InteractionHandler::contextMenuEvent(QContextMenuEvent* event, InteractionState& interaction) {
-  RETURN_IF_ACCEPTED(event);
+  if (event->isAccepted()) {
+    return;
+  }
   // Keep them alive in case this object gets destroyed.
-  std::shared_ptr<HandlerList> preceeders(m_preceeders);
-  std::shared_ptr<HandlerList> followers(m_followers);
+  const std::shared_ptr<HandlerList> preceeders(m_preceeders);
+  const std::shared_ptr<HandlerList> followers(m_followers);
 
-  DISPATCH(preceeders, contextMenuEvent(event, interaction));
-  RETURN_IF_ACCEPTED(event);
+  dispatchToHandlers(preceeders, [&](InteractionHandler& handler) { handler.contextMenuEvent(event, interaction); });
+  if (event->isAccepted()) {
+    return;
+  }
   onContextMenuEvent(event, interaction);
-  ScopedClearAcceptance guard(event);
-  DISPATCH(followers, contextMenuEvent(event, interaction));
+  const ScopedClearAcceptance guard(event);
+  dispatchToHandlers(followers, [&](InteractionHandler& handler) { handler.contextMenuEvent(event, interaction); });
 }
+// NOLINTEND(misc-no-recursion)
 
 void InteractionHandler::makePeerPreceeder(InteractionHandler& handler) {
   handler.unlink();

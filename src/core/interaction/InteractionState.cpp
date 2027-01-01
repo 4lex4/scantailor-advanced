@@ -3,6 +3,15 @@
 
 #include "InteractionState.h"
 
+#include <QCursor>
+#include <QString>
+#include <limits>
+
+namespace {
+constexpr double kDefaultProximityThresholdPx{10.0};
+}
+
+// NOLINTNEXTLINE(cppcoreguidelines-c-copy-assignment-signature, misc-unconventional-assign-operator)
 InteractionState::Captor& InteractionState::Captor::operator=(Captor& other) {
   swap_nodes(other);
   other.unlink();
@@ -14,9 +23,8 @@ InteractionState::Captor& InteractionState::Captor::operator=(CopyHelper other) 
 }
 
 InteractionState::InteractionState()
-    : m_proximityThreshold(Proximity::fromDist(10.0)),
-      m_bestProximityPriority(std::numeric_limits<int>::min()),
-      m_redrawRequested(false) {}
+    : m_proximityThreshold(Proximity::fromDist(kDefaultProximityThresholdPx)),
+      m_bestProximityPriority(std::numeric_limits<int>::min()) {}
 
 void InteractionState::capture(Captor& captor) {
   captor.unlink();
@@ -72,7 +80,7 @@ QCursor InteractionState::cursor() const {
   } else if (!m_proximityLeader.empty()) {
     return m_proximityLeader.front().proximityCursor();
   } else {
-    return QCursor();
+    return {};
   }
 }
 

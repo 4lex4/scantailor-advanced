@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_INTERACTION_DRAGGABLEOBJECT_H_
-#define SCANTAILOR_INTERACTION_DRAGGABLEOBJECT_H_
+#pragma once
 
 #include <functional>
 
@@ -49,7 +48,7 @@ class DraggableObject {
    * \return The maximum distance from the object (in widget coordinates) that
    *         still allows to initiate a dragging operation.
    */
-  virtual Proximity proximityThreshold(const InteractionState& interaction) const {
+  [[nodiscard]] virtual Proximity proximityThreshold(const InteractionState& interaction) const {
     return m_proximityThresholdCallback(interaction);
   }
 
@@ -62,7 +61,7 @@ class DraggableObject {
    * a closer one.  Consider for example a line segment with handles at its endpoints.
    * In this example, you would assign higher priority to those handles.
    */
-  virtual int proximityPriority() const { return m_proximityPriorityCallback(); }
+  [[nodiscard]] virtual int proximityPriority() const { return m_proximityPriorityCallback(); }
 
   void setProximityPriorityCallback(const ProximityPriorityCallback& callback) {
     m_proximityPriorityCallback = callback;
@@ -118,6 +117,3 @@ class DraggableObject {
   DragContinuationCallback m_dragContinuationCallback;
   DragFinishedCallback m_dragFinishedCallback;
 };
-
-
-#endif  // ifndef SCANTAILOR_INTERACTION_DRAGGABLEOBJECT_H_

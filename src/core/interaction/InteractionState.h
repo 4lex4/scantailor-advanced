@@ -118,6 +118,6 @@ class InteractionState : private NonCopyable {
   Proximity m_bestProximity;
   Proximity m_proximityThreshold;
   int m_bestProximityPriority;
-  bool m_redrawRequested;
+  bool m_redrawRequested{false};
 };
 // NOLINTEND(cppcoreguidelines-special-member-functions, misc-non-private-member-variables-in-classes, cppcoreguidelines-c-copy-assignment-signature, misc-unconventional-assign-operator)

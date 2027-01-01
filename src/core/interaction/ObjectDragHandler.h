@@ -29,9 +29,9 @@ class ObjectDragHandler : public InteractionHandler {
 
   void setInteractionStatusTip(const QString& tip);
 
-  bool interactionInProgress(const InteractionState& interaction) const;
+  [[nodiscard]] bool interactionInProgress(const InteractionState& interaction) const;
 
-  bool proximityLeader(const InteractionState& interaction) const;
+  [[nodiscard]] bool proximityLeader(const InteractionState& interaction) const;
 
   void forceEnterDragState(InteractionState& interaction, QPoint widgetMousePos);
 

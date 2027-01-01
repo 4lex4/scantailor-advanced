@@ -4,6 +4,16 @@
 #include "ObjectDragHandler.h"
 
 #include <QMouseEvent>
+#include <QPoint>
+#include <Qt>
+#include <set>
+
+#include "DraggableObject.h"
+#include "InteractionState.h"
+
+namespace {
+constexpr double kPixelCenterOffset{0.5};
+}
 
 ObjectDragHandler::ObjectDragHandler(DraggableObject* obj)
     : m_obj(obj), m_keyboardModifiersSet({Qt::NoModifier}), m_activeKeyboardModifiers(Qt::NoModifier) {
@@ -37,7 +47,7 @@ bool ObjectDragHandler::proximityLeader(const InteractionState& interaction) con
 
 void ObjectDragHandler::forceEnterDragState(InteractionState& interaction, QPoint widgetMousePos) {
   interaction.capture(m_interaction);
-  m_obj->dragInitiated(QPointF(0.5, 0.5) + widgetMousePos);
+  m_obj->dragInitiated(QPointF(kPixelCenterOffset, kPixelCenterOffset) + widgetMousePos);
 }
 
 void ObjectDragHandler::onPaint(QPainter& painter, const InteractionState& interaction) {
@@ -61,20 +71,20 @@ void ObjectDragHandler::onMousePressEvent(QMouseEvent* event, InteractionState& 
 
   if (interaction.proximityLeader(m_interaction)) {
     interaction.capture(m_interaction);
-    m_obj->dragInitiated(QPointF(0.5, 0.5) + event->pos());
+    m_obj->dragInitiated(QPointF(kPixelCenterOffset, kPixelCenterOffset) + event->pos());
   }
 }
 
 void ObjectDragHandler::onMouseReleaseEvent(QMouseEvent* event, InteractionState& interaction) {
   if ((event->button() == Qt::LeftButton) && interaction.capturedBy(m_interaction)) {
     m_interaction.release();
-    m_obj->dragFinished(QPointF(0.5, 0.5) + event->pos());
+    m_obj->dragFinished(QPointF(kPixelCenterOffset, kPixelCenterOffset) + event->pos());
   }
 }
 
 void ObjectDragHandler::onMouseMoveEvent(QMouseEvent* event, InteractionState& interaction) {
   if (interaction.capturedBy(m_interaction)) {
-    m_obj->dragContinuation(QPointF(0.5, 0.5) + event->pos(), event->modifiers());
+    m_obj->dragContinuation(QPointF(kPixelCenterOffset, kPixelCenterOffset) + event->pos(), event->modifiers());
   }
 }
 

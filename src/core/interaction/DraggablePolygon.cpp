@@ -3,16 +3,20 @@
 
 #include "DraggablePolygon.h"
 
-#include <QPainter>
+#include <QPointF>
+#include <Qt>
+#include <limits>
 
-DraggablePolygon::DraggablePolygon() : m_proximityPriority(0) {}
+#include "Proximity.h"
+
+DraggablePolygon::DraggablePolygon() = default;
 
 int DraggablePolygon::proximityPriority() const {
   return m_proximityPriority;
 }
 
 Proximity DraggablePolygon::proximity(const QPointF& mousePos) {
-  double value = polygonPosition().containsPoint(mousePos, Qt::WindingFill) ? 0 : std::numeric_limits<double>::max();
+  const double value = polygonPosition().containsPoint(mousePos, Qt::WindingFill) ? 0 : std::numeric_limits<double>::max();
   return Proximity::fromSqDist(value);
 }
 

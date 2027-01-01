@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_INTERACTION_DRAGGABLEPOLYGON_H_
-#define SCANTAILOR_INTERACTION_DRAGGABLEPOLYGON_H_
+#pragma once
 
 #include <QPointF>
 #include <QPolygonF>
@@ -20,7 +19,7 @@ class DraggablePolygon : public DraggableObject {
 
   DraggablePolygon();
 
-  int proximityPriority() const override;
+  [[nodiscard]] int proximityPriority() const override;
 
   Proximity proximity(const QPointF& mousePos) override;
 
@@ -35,7 +34,7 @@ class DraggablePolygon : public DraggableObject {
   void setMoveRequestCallback(const MoveRequestCallback& callback) { m_moveRequestCallback = callback; }
 
  protected:
-  virtual QPolygonF polygonPosition() const { return m_positionCallback(); }
+  [[nodiscard]] virtual QPolygonF polygonPosition() const { return m_positionCallback(); }
 
   virtual void polygonMoveRequest(const QPolygonF& polygon) { m_moveRequestCallback(polygon); }
 
@@ -44,8 +43,5 @@ class DraggablePolygon : public DraggableObject {
   MoveRequestCallback m_moveRequestCallback;
   QPointF m_initialMousePos;
   QPolygonF m_initialPolygonPos;
-  int m_proximityPriority;
+  int m_proximityPriority{0};
 };
-
-
-#endif  // SCANTAILOR_INTERACTION_DRAGGABLEPOLYGON_H_

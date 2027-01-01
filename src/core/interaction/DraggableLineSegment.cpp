@@ -3,9 +3,12 @@
 
 #include "DraggableLineSegment.h"
 
-#include <QPainter>
+#include <QPointF>
+#include <Qt>
 
-DraggableLineSegment::DraggableLineSegment() : m_proximityPriority(0) {}
+#include "Proximity.h"
+
+DraggableLineSegment::DraggableLineSegment() = default;
 
 int DraggableLineSegment::proximityPriority() const {
   return m_proximityPriority;

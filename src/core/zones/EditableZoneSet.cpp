@@ -3,6 +3,12 @@
 
 #include "EditableZoneSet.h"
 
+#include <qtmetamacros.h>
+#include <memory>
+
+#include "EditableSpline.h"
+#include "PropertySet.h"
+
 EditableZoneSet::EditableZoneSet() : m_zoneItems(), m_zoneItemsInOrder(m_zoneItems.get<ZoneItemOrderedTag>()) {}
 
 void EditableZoneSet::setDefaultProperties(const PropertySet& props) {
@@ -10,12 +16,12 @@ void EditableZoneSet::setDefaultProperties(const PropertySet& props) {
 }
 
 void EditableZoneSet::addZone(const EditableSpline::Ptr& spline) {
-  auto newProps = std::make_shared<PropertySet>(m_defaultProps);
+  const auto newProps = std::make_shared<PropertySet>(m_defaultProps);
   m_zoneItems.insert(ZoneItem(spline, newProps));
 }
 
 void EditableZoneSet::addZone(const EditableSpline::Ptr& spline, const PropertySet& props) {
-  auto newProps = std::make_shared<PropertySet>(props);
+  const auto newProps = std::make_shared<PropertySet>(props);
   m_zoneItems.insert(ZoneItem(spline, newProps));
 }
 
@@ -28,7 +34,7 @@ void EditableZoneSet::commit() {
 }
 
 std::shared_ptr<PropertySet> EditableZoneSet::propertiesFor(const EditableSpline::Ptr& spline) {
-  auto it(m_zoneItems.find(spline));
+  const auto it(m_zoneItems.find(spline));
   if (it != m_zoneItems.end()) {
     return it->second;
   } else {
@@ -37,7 +43,7 @@ std::shared_ptr<PropertySet> EditableZoneSet::propertiesFor(const EditableSpline
 }
 
 std::shared_ptr<const PropertySet> EditableZoneSet::propertiesFor(const EditableSpline::Ptr& spline) const {
-  auto it(m_zoneItems.find(spline));
+  const auto it(m_zoneItems.find(spline));
   if (it != m_zoneItems.end()) {
     return it->second;
   } else {

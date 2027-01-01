@@ -3,17 +3,28 @@
 
 #include "ZoneDragInteraction.h"
 
+#include <QCursor>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPointF>
+#include <QPolygonF>
+#include <Qt>
 
+#include "EditableSpline.h"
 #include "ImageViewBase.h"
+#include "SplineVertex.h"
 #include "ZoneInteractionContext.h"
+
+namespace {
+constexpr double kPixelCenterOffset{ 0.5 };
+}  // namespace
 
 ZoneDragInteraction::ZoneDragInteraction(ZoneInteractionContext& context,
                                          InteractionState& interaction,
                                          const EditableSpline::Ptr& spline)
     : m_context(context), m_spline(spline) {
-  m_initialMousePos = m_context.imageView().mapFromGlobal(QCursor::pos()) + QPointF(0.5, 0.5);
+  m_initialMousePos
+      = m_context.imageView().mapFromGlobal(QCursor::pos()) + QPointF(kPixelCenterOffset, kPixelCenterOffset);
 
   const QTransform toScreen(m_context.imageView().imageToWidget());
   m_initialSplineFirstVertexPos = toScreen.map(spline->firstVertex()->point());
@@ -40,7 +51,7 @@ void ZoneDragInteraction::onPaint(QPainter& painter, [[maybe_unused]] const Inte
     // Draw the solid part of the spline.
     QPolygonF points;
     for (SplineVertex::Ptr vertex(m_spline->firstVertex()); vertex != m_spline->firstVertex();
-         vertex = vertex->next(SplineVertex::LOOP)) {
+         vertex = vertex->next(SplineVertex::Loop::LOOP)) {
       points.push_back(toScreen.map(vertex->point()));
     }
 
@@ -62,13 +73,17 @@ void ZoneDragInteraction::onMouseReleaseEvent(QMouseEvent* event, [[maybe_unused
 void ZoneDragInteraction::onMouseMoveEvent(QMouseEvent* event, [[maybe_unused]] InteractionState& interaction) {
   const QTransform toScreen(m_context.imageView().imageToWidget());
   const QTransform fromScreen(m_context.imageView().widgetToImage());
-  const QPointF shift = (event->pos() + QPointF(0.5, 0.5)) - m_initialMousePos;
+  const QPointF shift = (event->pos() + QPointF(kPixelCenterOffset, kPixelCenterOffset)) - m_initialMousePos;
   const QPointF splineShift = toScreen.map(m_spline->firstVertex()->point()) - m_initialSplineFirstVertexPos;
 
-  SplineVertex::Ptr vertex(m_spline->firstVertex());
-  do {
+  const SplineVertex::Ptr firstVertex = m_spline->firstVertex();
+  for (SplineVertex::Ptr vertex = firstVertex;;) {
     vertex->setPoint(fromScreen.map(toScreen.map(vertex->point()) + shift - splineShift));
-  } while (vertex = vertex->next(SplineVertex::LOOP), vertex != m_spline->firstVertex());
+    vertex = vertex->next(SplineVertex::Loop::LOOP);
+    if (vertex == firstVertex) {
+      break;
+    }
+  }
 
   m_context.imageView().update();
 }

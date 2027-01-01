@@ -4,8 +4,13 @@
 #include "Zone.h"
 
 #include <QDomDocument>
+#include <QPolygonF>
+#include <utility>
 
-Zone::Zone(const SerializableSpline& spline, const PropertySet& props) : m_spline(spline), m_props(props) {}
+#include "PropertySet.h"
+#include "SerializableSpline.h"
+
+Zone::Zone(SerializableSpline spline, PropertySet props) : m_spline(std::move(spline)), m_props(std::move(props)) {}
 
 Zone::Zone(const QDomElement& el, const PropertyFactory& propFactory)
     : m_spline(el.namedItem("spline").toElement()), m_props(el.namedItem("properties").toElement(), propFactory) {}

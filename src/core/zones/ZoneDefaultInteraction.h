@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_ZONES_ZONEDEFAULTINTERACTION_H_
-#define SCANTAILOR_ZONES_ZONEDEFAULTINTERACTION_H_
+#pragma once
 
 #include <QCoreApplication>
 #include <QPointF>
@@ -85,6 +84,3 @@ class ZoneDefaultInteraction : public InteractionHandler {
   std::unique_ptr<QShortcut> m_removeZoneShortcut;
   std::unique_ptr<QShortcut> m_removeVertexShortcut;
 };
-
-
-#endif  // ifndef SCANTAILOR_ZONES_ZONEDEFAULTINTERACTION_H_

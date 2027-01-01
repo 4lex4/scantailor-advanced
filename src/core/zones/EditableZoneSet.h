@@ -38,9 +38,9 @@ class EditableZoneSet : public QObject {
    public:
     Zone() = default;
 
-    const EditableSpline::Ptr& spline() const { return m_iter->first; }
+    [[nodiscard]] const EditableSpline::Ptr& spline() const { return m_iter->first; }
 
-    const std::shared_ptr<PropertySet>& properties() const { return m_iter->second; }
+    [[nodiscard]] const std::shared_ptr<PropertySet>& properties() const { return m_iter->second; }
 
    private:
     explicit Zone(ZoneItemsInOrder::const_iterator it) : m_iter(it) {}
@@ -59,9 +59,9 @@ class EditableZoneSet : public QObject {
 
     void decrement() { --m_zone.m_iter; }
 
-    bool equal(const const_iterator& other) const { return m_zone.m_iter == other.m_zone.m_iter; }
+    [[nodiscard]] bool equal(const const_iterator& other) const { return m_zone.m_iter == other.m_zone.m_iter; }
 
-    const Zone& dereference() const { return m_zone; }
+    [[nodiscard]] const Zone& dereference() const { return m_zone; }
 
    private:
     explicit const_iterator(ZoneItemsInOrder::const_iterator it) : m_zone(it) {}

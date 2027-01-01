@@ -3,15 +3,18 @@
 
 #include "SerializableSpline.h"
 
+#include <QDomNode>
 #include <QTransform>
+#include <functional>
 
 #include "EditableSpline.h"
+#include "SplineVertex.h"
 #include "XmlMarshaller.h"
 #include "XmlUnmarshaller.h"
 
 SerializableSpline::SerializableSpline(const EditableSpline& spline) {
   SplineVertex::Ptr vertex(spline.firstVertex());
-  for (; vertex; vertex = vertex->next(SplineVertex::NO_LOOP)) {
+  for (; vertex; vertex = vertex->next(SplineVertex::Loop::NO_LOOP)) {
     m_points.push_back(vertex->point());
   }
 }

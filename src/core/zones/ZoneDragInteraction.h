@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_ZONES_ZONEDRAGINTERACTION_H_
-#define SCANTAILOR_ZONES_ZONEDRAGINTERACTION_H_
+#pragma once
 
 #include <QCoreApplication>
 #include <QPointF>
@@ -28,6 +27,7 @@ class ZoneDragInteraction : public InteractionHandler {
 
   void onMouseMoveEvent(QMouseEvent* event, InteractionState& interaction) override;
 
+ private:
   ZoneInteractionContext& m_context;
   EditableSpline::Ptr m_spline;
   QPointF m_initialMousePos;
@@ -35,6 +35,3 @@ class ZoneDragInteraction : public InteractionHandler {
   InteractionState::Captor m_interaction;
   BasicSplineVisualizer m_visualizer;
 };
-
-
-#endif  // SCANTAILOR_ZONES_ZONEDRAGINTERACTION_H_

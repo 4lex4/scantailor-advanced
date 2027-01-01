@@ -4,13 +4,17 @@
 #include "BasicSplineVisualizer.h"
 
 #include <QPainter>
+#include <QPointF>
+#include <QRectF>
+#include <Qt>
 
+#include "EditableSpline.h"
 #include "EditableZoneSet.h"
 
-BasicSplineVisualizer::BasicSplineVisualizer()
-    : m_solidColor(0xcc1420), m_highlightBrightColor(0xfffe00), m_highlightDarkColor(0xffa90e), m_pen(m_solidColor) {
+BasicSplineVisualizer::BasicSplineVisualizer() : m_pen(m_solidColor) {
+  constexpr double kDefaultPenWidth{1.5};
   m_pen.setCosmetic(true);
-  m_pen.setWidthF(1.5);
+  m_pen.setWidthF(kDefaultPenWidth);
 }
 
 void BasicSplineVisualizer::drawSplines(QPainter& painter, const QTransform& toScreen, const EditableZoneSet& zones) {

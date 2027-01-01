@@ -3,7 +3,13 @@
 
 #include "EditableSpline.h"
 
+#include <QPointF>
+#include <QPolygonF>
+#include <cassert>
+
 #include "SerializableSpline.h"
+#include "SplineSegment.h"
+#include "SplineVertex.h"
 
 EditableSpline::EditableSpline() {
   m_sentinel->init();
@@ -16,7 +22,7 @@ EditableSpline::EditableSpline(const SerializableSpline& spline) {
     appendVertex(pt);
   }
 
-  SplineVertex::Ptr lastVertex(this->lastVertex());
+  const SplineVertex::Ptr lastVertex(this->lastVertex());
   if (lastVertex && (firstVertex()->point() == lastVertex->point())) {
     lastVertex->remove();
   }
@@ -33,7 +39,7 @@ void EditableSpline::appendVertex(const QPointF& pt) {
 }
 
 bool EditableSpline::hasAtLeastSegments(int num) const {
-  for (SegmentIterator it((EditableSpline&) *this); num > 0 && it.hasNext(); it.next()) {
+  for (SegmentIterator it(*this); num > 0 && it.hasNext(); it.next()) {
     --num;
   }
   return num == 0;
@@ -43,11 +49,11 @@ QPolygonF EditableSpline::toPolygon() const {
   QPolygonF poly;
 
   SplineVertex::Ptr vertex(firstVertex());
-  for (; vertex; vertex = vertex->next(SplineVertex::NO_LOOP)) {
+  for (; vertex; vertex = vertex->next(SplineVertex::Loop::NO_LOOP)) {
     poly.push_back(vertex->point());
   }
 
-  vertex = lastVertex()->next(SplineVertex::LOOP_IF_BRIDGED);
+  vertex = lastVertex()->next(SplineVertex::Loop::LOOP_IF_BRIDGED);
   if (vertex) {
     poly.push_back(vertex->point());
   }
@@ -57,17 +63,17 @@ QPolygonF EditableSpline::toPolygon() const {
 /*======================== Spline::SegmentIterator =======================*/
 
 bool EditableSpline::SegmentIterator::hasNext() const {
-  return m_nextVertex && m_nextVertex->next(SplineVertex::LOOP_IF_BRIDGED);
+  return m_nextVertex && m_nextVertex->next(SplineVertex::Loop::LOOP_IF_BRIDGED);
 }
 
 SplineSegment EditableSpline::SegmentIterator::next() {
   assert(hasNext());
 
-  SplineVertex::Ptr origin(m_nextVertex);
-  m_nextVertex = m_nextVertex->next(SplineVertex::NO_LOOP);
+  const SplineVertex::Ptr origin(m_nextVertex);
+  m_nextVertex = m_nextVertex->next(SplineVertex::Loop::NO_LOOP);
   if (!m_nextVertex) {
-    return SplineSegment(origin, origin->next(SplineVertex::LOOP_IF_BRIDGED));
+    return {origin, origin->next(SplineVertex::Loop::LOOP_IF_BRIDGED)};
   } else {
-    return SplineSegment(origin, m_nextVertex);
+    return {origin, m_nextVertex};
   }
 }

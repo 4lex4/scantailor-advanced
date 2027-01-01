@@ -1,17 +1,19 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_ZONES_SPLINEVERTEX_H_
-#define SCANTAILOR_ZONES_SPLINEVERTEX_H_
+#pragma once
 
 #include <QPointF>
+#include <cstdint>
 #include <memory>
 
 #include "NonCopyable.h"
 
 class SplineVertex : public std::enable_shared_from_this<SplineVertex> {
+  friend class SentinelSplineVertex;
+
  public:
-  enum Loop { LOOP, NO_LOOP, LOOP_IF_BRIDGED };
+  enum class Loop : std::uint8_t { LOOP, NO_LOOP, LOOP_IF_BRIDGED };
 
   using Ptr = std::shared_ptr<SplineVertex>;
 
@@ -61,6 +63,7 @@ class SplineVertex : public std::enable_shared_from_this<SplineVertex> {
    */
   void unlinkWithPrevious();
 
+ private:
   /**
    * m_prev have to be an ordinary pointer or weak_ptr in order
    * to avoid circular dependencies.
@@ -73,6 +76,11 @@ class SplineVertex : public std::enable_shared_from_this<SplineVertex> {
 class SentinelSplineVertex : public SplineVertex, private NonCopyable {
  public:
   SentinelSplineVertex();
+
+  SentinelSplineVertex(const SentinelSplineVertex&) = delete;
+  SentinelSplineVertex& operator=(const SentinelSplineVertex&) = delete;
+  SentinelSplineVertex(SentinelSplineVertex&&) = delete;
+  SentinelSplineVertex& operator=(SentinelSplineVertex&&) = delete;
 
   ~SentinelSplineVertex() override;
 
@@ -109,7 +117,7 @@ class SentinelSplineVertex : public SplineVertex, private NonCopyable {
   void setBridged(bool bridged) { m_bridged = bridged; }
 
  private:
-  bool m_bridged;
+  bool m_bridged{false};
 };
 
 
@@ -128,6 +136,3 @@ class RealSplineVertex : public SplineVertex, private NonCopyable {
  private:
   QPointF m_point;
 };
-
-
-#endif  // ifndef SCANTAILOR_ZONES_SPLINEVERTEX_H_

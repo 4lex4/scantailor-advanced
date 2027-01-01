@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_ZONES_BASICSPLINEVISUALIZER_H_
-#define SCANTAILOR_ZONES_BASICSPLINEVISUALIZER_H_
+#pragma once
 
 #include <QColor>
 #include <QPen>
@@ -15,13 +14,19 @@ class QTransform;
 
 class BasicSplineVisualizer {
  public:
+  static constexpr QRgb kDefaultSolidColor{0xcc1420U};
+  static constexpr QRgb kDefaultHighlightBrightColor{0xfffe00U};
+  static constexpr QRgb kDefaultHighlightDarkColor{0xffa90eU};
+
   BasicSplineVisualizer();
 
-  QRgb solidColor() const { return m_solidColor; }
+  virtual ~BasicSplineVisualizer() = default;
 
-  QRgb highlightBrightColor() const { return m_highlightBrightColor; }
+  [[nodiscard]] QRgb solidColor() const { return m_solidColor; }
 
-  QRgb highlightDarkColor() const { return m_highlightDarkColor; }
+  [[nodiscard]] QRgb highlightBrightColor() const { return m_highlightBrightColor; }
+
+  [[nodiscard]] QRgb highlightDarkColor() const { return m_highlightDarkColor; }
 
   void drawVertex(QPainter& painter, const QPointF& pt, const QColor& color);
 
@@ -31,12 +36,9 @@ class BasicSplineVisualizer {
 
   virtual void prepareForSpline(QPainter& painter, const EditableSpline::Ptr& spline);
 
- protected:
-  QRgb m_solidColor;
-  QRgb m_highlightBrightColor;
-  QRgb m_highlightDarkColor;
+ private:
+  QRgb m_solidColor{kDefaultSolidColor};
+  QRgb m_highlightBrightColor{kDefaultHighlightBrightColor};
+  QRgb m_highlightDarkColor{kDefaultHighlightDarkColor};
   QPen m_pen;
 };
-
-
-#endif  // ifndef SCANTAILOR_ZONES_BASICSPLINEVISUALIZER_H_

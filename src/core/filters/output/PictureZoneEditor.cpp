@@ -262,7 +262,7 @@ void PictureZoneEditor::commitZones() {
   ZoneSet zones;
 
   for (const EditableZoneSet::Zone& zone : this->zones()) {
-    zones.add(Zone(*zone.spline(), *zone.properties()));
+    zones.add(Zone(SerializableSpline(*zone.spline()), *zone.properties()));
   }
 
   m_settings->setPictureZones(m_pageId, zones);

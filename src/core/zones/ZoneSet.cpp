@@ -5,6 +5,8 @@
 
 #include <QDomNode>
 
+#include "Zone.h"
+
 ZoneSet::ZoneSet(const QDomElement& el, const PropertyFactory& propFactory) {
   const QString zoneStr("zone");
 

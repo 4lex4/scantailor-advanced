@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_ZONES_ZONECONTEXTMENUINTERACTION_H_
-#define SCANTAILOR_ZONES_ZONECONTEXTMENUINTERACTION_H_
+#pragma once
 
 #include <QColor>
 #include <QObject>
@@ -24,14 +23,13 @@ class ZoneInteractionContext;
 class QPainter;
 class QMenu;
 
+// NOLINTNEXTLINE(misc-multiple-inheritance)
 class ZoneContextMenuInteraction : public QObject, public InteractionHandler {
   Q_OBJECT
  public:
   struct StandardMenuItems {
     ZoneContextMenuItem propertiesItem;
     ZoneContextMenuItem deleteItem;
-
-    StandardMenuItems(const ZoneContextMenuItem& propertiesItem, const ZoneContextMenuItem& deleteItem);
   };
 
   using MenuCustomizer
@@ -55,9 +53,14 @@ class ZoneContextMenuInteraction : public QObject, public InteractionHandler {
  protected:
   class Zone : public EditableZoneSet::Zone {
    public:
-    QColor color;
-
     explicit Zone(const EditableZoneSet::Zone& zone) : EditableZoneSet::Zone(zone) {}
+
+    [[nodiscard]] const QColor& color() const { return m_color; }
+
+    void setColor(const QColor& color) { m_color = color; }
+
+   private:
+    QColor m_color;
   };
 
 
@@ -70,6 +73,8 @@ class ZoneContextMenuInteraction : public QObject, public InteractionHandler {
 
   ZoneInteractionContext& context() { return m_context; }
 
+  void onPaint(QPainter& painter, const InteractionState& interaction) override;
+
  private slots:
 
   void menuAboutToHide();
@@ -81,6 +86,8 @@ class ZoneContextMenuInteraction : public QObject, public InteractionHandler {
 
   class Visualizer : public BasicSplineVisualizer {
    public:
+    ~Visualizer() override = default;
+
     void switchToFillMode(const QColor& color);
 
     void switchToStrokeMode();
@@ -94,8 +101,6 @@ class ZoneContextMenuInteraction : public QObject, public InteractionHandler {
 
   static std::vector<ZoneContextMenuItem> defaultMenuCustomizer(const EditableZoneSet::Zone& zone,
                                                                 const StandardMenuItems& stdItems);
-
-  void onPaint(QPainter& painter, const InteractionState& interaction) override;
 
   void menuItemTriggered(InteractionState& interaction, const ZoneContextMenuItem::Callback& callback);
 
@@ -112,12 +117,9 @@ class ZoneContextMenuInteraction : public QObject, public InteractionHandler {
   InteractionState::Captor m_interaction;
   Visualizer m_visualizer;
   std::unique_ptr<QMenu> m_menu;
-  int m_highlightedZoneIdx;
-  bool m_menuItemTriggered;
+  int m_highlightedZoneIdx{ -1 };
+  bool m_menuItemTriggered{ false };
 #ifdef Q_OS_MAC
-  int m_extraDelaysDone;
+  int m_extraDelaysDone{ 0 };
 #endif
 };
-
-
-#endif  // ifndef SCANTAILOR_ZONES_ZONECONTEXTMENUINTERACTION_H_

@@ -3,15 +3,20 @@
 
 #include "SplineSegment.h"
 
+#include <QPointF>
 #include <cassert>
+#include <utility>
 
-SplineSegment::SplineSegment(const SplineVertex::Ptr& prev, const SplineVertex::Ptr& next) : prev(prev), next(next) {}
+#include "SplineVertex.h"
+
+SplineSegment::SplineSegment(SplineVertex::Ptr prev, SplineVertex::Ptr next)
+    : m_prev(std::move(prev)), m_next(std::move(next)) {}
 
 SplineVertex::Ptr SplineSegment::splitAt(const QPointF& pt) {
   assert(isValid());
-  return prev->insertAfter(pt);
+  return m_prev->insertAfter(pt);
 }
 
 bool SplineSegment::isValid() const {
-  return prev && next && prev->next(SplineVertex::LOOP_IF_BRIDGED) == next;
+  return m_prev && m_next && m_prev->next(SplineVertex::Loop::LOOP_IF_BRIDGED) == m_next;
 }

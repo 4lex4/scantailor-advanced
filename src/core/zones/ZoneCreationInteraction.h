@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_ZONES_ZONECREATIONINTERACTION_H_
-#define SCANTAILOR_ZONES_ZONECREATIONINTERACTION_H_
+#pragma once
 
 #include <QCoreApplication>
 #include <QDateTime>
@@ -39,9 +38,9 @@ class ZoneCreationInteraction : public InteractionHandler {
  private:
   void updateStatusTip();
 
-  bool isDragHandlerPermitted(const InteractionState& interaction) const;
+  [[nodiscard]] bool isDragHandlerPermitted(const InteractionState& interaction) const;
 
-  ZoneCreationMode currentZoneCreationMode() const;
+  [[nodiscard]] ZoneCreationMode currentZoneCreationMode() const;
 
   void cancel();
 
@@ -79,6 +78,3 @@ class ZoneCreationInteraction : public InteractionHandler {
   Qt::KeyboardModifiers m_mouseButtonModifiers;
   std::unique_ptr<QShortcut> m_cancelShortcut;
 };
-
-
-#endif  // ifndef SCANTAILOR_ZONES_ZONECREATIONINTERACTION_H_

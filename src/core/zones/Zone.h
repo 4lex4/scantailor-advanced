@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_ZONES_ZONE_H_
-#define SCANTAILOR_ZONES_ZONE_H_
+#pragma once
 
 #include <PropertySet.h>
 
@@ -16,7 +15,7 @@ class QString;
 class Zone {
   // Member-wise copying is OK, but that will produce a partly shallow copy.
  public:
-  explicit Zone(const SerializableSpline& spline, const PropertySet& props = PropertySet());
+  explicit Zone(SerializableSpline spline, PropertySet props = PropertySet());
 
   Zone(const QDomElement& el, const PropertyFactory& propFactory);
 
@@ -47,5 +46,3 @@ inline PropertySet& Zone::properties() {
 inline const PropertySet& Zone::properties() const {
   return m_props;
 }
-
-#endif  // ifndef SCANTAILOR_ZONES_ZONE_H_

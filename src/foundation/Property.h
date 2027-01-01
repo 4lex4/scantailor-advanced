@@ -14,7 +14,7 @@ class Property {
  public:
   virtual ~Property() = default;
 
-  virtual std::shared_ptr<Property> clone() const = 0;
+  [[nodiscard]] virtual std::shared_ptr<Property> clone() const = 0;
 
   virtual QDomElement toXml(QDomDocument& doc, const QString& name) const = 0;
 };

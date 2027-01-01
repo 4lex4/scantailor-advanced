@@ -3,7 +3,11 @@
 
 #include "LineIntersectionScalar.h"
 
+#include <QLineF>
+#include <QPointF>
+
 #include <cmath>
+#include <limits>
 
 bool lineIntersectionScalar(const QLineF& line1, const QLineF& line2, double& s1, double& s2) {
   const QPointF p1(line1.p1());

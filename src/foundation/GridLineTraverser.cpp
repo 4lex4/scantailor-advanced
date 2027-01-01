@@ -3,14 +3,22 @@
 
 #include "GridLineTraverser.h"
 
+#include <QLineF>
+#include <QPoint>
+
+#include <cstdlib>
+
 #include "LineIntersectionScalar.h"
 
 GridLineTraverser::GridLineTraverser(const QLineF& line) {
   const QPoint p1(line.p1().toPoint());
   const QPoint p2(line.p2().toPoint());
-  int hSpans, v_spans, num_spans;
-  double s1 = 0.0, s2 = 0.0;
-  if ((hSpans = std::abs(p1.x() - p2.x())) > (v_spans = std::abs(p1.y() - p2.y()))) {
+  const int hSpans = std::abs(p1.x() - p2.x());
+  const int v_spans = std::abs(p1.y() - p2.y());
+  int num_spans = 0;
+  double s1 = 0.0;
+  double s2 = 0.0;
+  if (hSpans > v_spans) {
     // Major direction: horizontal.
     num_spans = hSpans;
     lineIntersectionScalar(line, QLineF(p1, QPoint(p1.x(), p1.y() + 1)), s1);

@@ -25,6 +25,8 @@ class PropertySet {
    */
   PropertySet(const PropertySet& other);
 
+  PropertySet(PropertySet&& other) noexcept = default;
+
   PropertySet(const QDomElement& el, const PropertyFactory& factory);
 
   virtual ~PropertySet() = default;
@@ -34,12 +36,14 @@ class PropertySet {
    */
   PropertySet& operator=(const PropertySet& other);
 
-  void swap(PropertySet& other);
+  PropertySet& operator=(PropertySet&& other) noexcept = default;
+
+  void swap(PropertySet& other) noexcept;
 
   QDomElement toXml(QDomDocument& doc, const QString& name) const;
 
   template <typename T>
-  using is_property = typename std::enable_if<std::is_base_of<Property, T>::value>::type;
+  using is_property = std::enable_if_t<std::is_base_of_v<Property, T>>;
 
   /**
    * Returns a property stored in this set, if one having a suitable
@@ -77,7 +81,7 @@ class PropertySet {
 
 template <typename T, typename>
 std::shared_ptr<T> PropertySet::locate() {
-  auto it(m_props.find(typeid(T)));
+  const auto it(m_props.find(typeid(T)));
   if (it != m_props.end()) {
     return std::static_pointer_cast<T>(it->second);
   } else {
@@ -87,7 +91,12 @@ std::shared_ptr<T> PropertySet::locate() {
 
 template <typename T, typename>
 std::shared_ptr<const T> PropertySet::locate() const {
-  return const_cast<PropertySet*>(this)->locate<T>();
+  const auto it(m_props.find(typeid(T)));
+  if (it != m_props.end()) {
+    return std::static_pointer_cast<const T>(it->second);
+  } else {
+    return nullptr;
+  }
 }
 
 template <typename T, typename>
@@ -101,7 +110,11 @@ std::shared_ptr<T> PropertySet::locateOrDefault() {
 
 template <typename T, typename>
 std::shared_ptr<const T> PropertySet::locateOrDefault() const {
-  return const_cast<PropertySet*>(this)->locateOrDefault<T>();
+  std::shared_ptr<const T> prop = locate<T>();
+  if (!prop) {
+    return std::make_shared<const T>();
+  }
+  return prop;
 }
 
 template <typename T, typename>
@@ -114,11 +127,11 @@ std::shared_ptr<T> PropertySet::locateOrCreate() {
   return prop;
 }
 
-inline void PropertySet::swap(PropertySet& other) {
+inline void PropertySet::swap(PropertySet& other) noexcept {
   m_props.swap(other.m_props);
 }
 
-inline void swap(PropertySet& o1, PropertySet& o2) {
+inline void swap(PropertySet& o1, PropertySet& o2) noexcept {
   o1.swap(o2);
 }
 

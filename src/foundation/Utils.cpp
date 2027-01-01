@@ -5,6 +5,7 @@
 
 namespace foundation {
 QString Utils::doubleToString(double val) {
-  return QString::number(val, 'g', 16);
+  constexpr int kDoublePrecision = 16;
+  return QString::number(val, 'g', kDoublePrecision);
 }
 }  // namespace foundation

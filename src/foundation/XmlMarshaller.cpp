@@ -3,6 +3,7 @@
 
 #include "XmlMarshaller.h"
 
+#include <QDomElement>
 #include <QLineF>
 #include <QPointF>
 #include <QPolygonF>
@@ -21,7 +22,7 @@ QDomElement XmlMarshaller::string(const QString& str, const QString& name) {
 
 QDomElement XmlMarshaller::size(const QSize& size, const QString& name) {
   if (size.isNull()) {
-    return QDomElement();
+    return {};
   }
 
   QDomElement el(m_doc.createElement(name));
@@ -32,7 +33,7 @@ QDomElement XmlMarshaller::size(const QSize& size, const QString& name) {
 
 QDomElement XmlMarshaller::sizeF(const QSizeF& size, const QString& name) {
   if (size.isNull()) {
-    return QDomElement();
+    return {};
   }
 
   QDomElement el(m_doc.createElement(name));

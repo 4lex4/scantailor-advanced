@@ -312,7 +312,7 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
     // OutputGenerator will write a new distortion model
     // there, if dewarping mode is AUTO.
     DistortionModel distortionModel;
-    if (params.dewarpingOptions().dewarpingMode() == MANUAL) {
+    if (params.dewarpingOptions().dewarpingMode() == DewarpingMode::MANUAL) {
       distortionModel = params.distortionModel();
     }
 
@@ -325,8 +325,8 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
 
       params = m_settings->getParams(m_pageId);
 
-      if (((params.dewarpingOptions().dewarpingMode() == AUTO)
-           || (params.dewarpingOptions().dewarpingMode() == MARGINAL))
+      if (((params.dewarpingOptions().dewarpingMode() == DewarpingMode::AUTO)
+           || (params.dewarpingOptions().dewarpingMode() == DewarpingMode::MARGINAL))
           && distortionModel.isValid()) {
         // A new distortion model was generated.
         // We need to save it to be able to modify it manually.
@@ -444,13 +444,13 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
  */
 void Task::deleteMutuallyExclusiveOutputFiles() {
   switch (m_pageId.subPage()) {
-    case PageId::SINGLE_PAGE:
-      QFile::remove(m_outFileNameGen.filePathFor(PageId(m_pageId.imageId(), PageId::LEFT_PAGE)));
-      QFile::remove(m_outFileNameGen.filePathFor(PageId(m_pageId.imageId(), PageId::RIGHT_PAGE)));
+    case PageId::SubPage::SINGLE_PAGE:
+      QFile::remove(m_outFileNameGen.filePathFor(PageId(m_pageId.imageId(), PageId::SubPage::LEFT_PAGE)));
+      QFile::remove(m_outFileNameGen.filePathFor(PageId(m_pageId.imageId(), PageId::SubPage::RIGHT_PAGE)));
       break;
-    case PageId::LEFT_PAGE:
-    case PageId::RIGHT_PAGE:
-      QFile::remove(m_outFileNameGen.filePathFor(PageId(m_pageId.imageId(), PageId::SINGLE_PAGE)));
+    case PageId::SubPage::LEFT_PAGE:
+    case PageId::SubPage::RIGHT_PAGE:
+      QFile::remove(m_outFileNameGen.filePathFor(PageId(m_pageId.imageId(), PageId::SubPage::SINGLE_PAGE)));
       break;
   }
 }
@@ -498,7 +498,7 @@ void Task::UiUpdater::updateUI(FilterUiInterface* ui) {
 
   OptionsWidget* const optWidget = m_filter->optionsWidget();
   optWidget->postUpdateUI();
-  ui->setOptionsWidget(optWidget, ui->KEEP_OWNERSHIP);
+  ui->setOptionsWidget(optWidget, ui->Ownership::KEEP);
 
   auto tabImageRectMap = std::make_unique<std::unordered_map<ImageViewTab, QRectF, std::hash<int>>>();
 
@@ -510,7 +510,7 @@ void Task::UiUpdater::updateUI(FilterUiInterface* ui) {
   std::vector<QPointF> preCropAreaStdVector(preCropArea.constBegin(), preCropArea.constEnd());
 
   auto dewarpingView = std::make_unique<DewarpingView>(
-      m_origImage, m_downscaledOrigImage, m_xform.transform(),
+      m_origImage, ImagePixmapUnion(m_downscaledOrigImage), m_xform.transform(),
       PolygonUtils::convexHull(preCropAreaStdVector), m_virtContentRect, m_pageId,
       m_params.dewarpingOptions(), m_params.distortionModel(), optWidget->depthPerception());
 
@@ -528,7 +528,7 @@ void Task::UiUpdater::updateUI(FilterUiInterface* ui) {
   if (m_pictureMask.isNull()) {
     pictureZoneEditor = std::make_unique<ErrorWidget>(tr("Picture zones are only available in Mixed mode."));
   } else {
-    pictureZoneEditor = std::make_unique<output::PictureZoneEditor>(m_origImage, downscaledOrigPixmap, m_pictureMask,
+    pictureZoneEditor = std::make_unique<output::PictureZoneEditor>(m_origImage, ImagePixmapUnion(downscaledOrigPixmap), m_pictureMask,
                                                                     m_xform.transform(), m_xform.resultingPreCropArea(),
                                                                     m_pageId, m_settings);
     QObject::connect(pictureZoneEditor.get(), SIGNAL(invalidateThumbnail(const PageId&)), optWidget,
@@ -544,7 +544,7 @@ void Task::UiUpdater::updateUI(FilterUiInterface* ui) {
   // anyway when another tab is selected.
   std::function<QPointF(const QPointF&)> origToOutput;
   std::function<QPointF(const QPointF&)> outputToOrig;
-  if ((m_params.dewarpingOptions().dewarpingMode() != OFF) && m_params.distortionModel().isValid()) {
+  if ((m_params.dewarpingOptions().dewarpingMode() != DewarpingMode::OFF) && m_params.distortionModel().isValid()) {
     const QTransform rotateXform
         = Utils::rotate(m_params.dewarpingOptions().getPostDeskewAngle(), m_xform.resultingRect().toRect());
     auto mapper = std::make_shared<DewarpingPointMapper>(m_params.distortionModel(), m_params.depthPerception().value(),
@@ -557,14 +557,14 @@ void Task::UiUpdater::updateUI(FilterUiInterface* ui) {
     outputToOrig = boost::bind((MapPointFunc) &QTransform::map, m_xform.transformBack(), _1);
   }
 
-  auto fillZoneEditor = std::make_unique<FillZoneEditor>(m_outputImage, downscaledOutputPixmap, origToOutput,
+  auto fillZoneEditor = std::make_unique<FillZoneEditor>(m_outputImage, ImagePixmapUnion(downscaledOutputPixmap), origToOutput,
                                                          outputToOrig, m_pageId, m_settings);
   QObject::connect(fillZoneEditor.get(), SIGNAL(invalidateThumbnail(const PageId&)), optWidget,
                    SIGNAL(invalidateThumbnail(const PageId&)));
   tabImageRectMap->insert(std::pair<ImageViewTab, QRectF>(TAB_FILL_ZONES, m_xform.resultingRect()));
 
   std::unique_ptr<QWidget> despeckleView;
-  if (m_params.colorParams().colorMode() == COLOR_GRAYSCALE) {
+  if (m_params.colorParams().colorMode() == ColorMode::COLOR_GRAYSCALE) {
     despeckleView = std::make_unique<ErrorWidget>(tr("Despeckling can't be done in Color / Grayscale mode."));
   } else {
     despeckleView = std::make_unique<output::DespeckleView>(m_despeckleState, m_despeckleVisualization, m_debug);
@@ -586,6 +586,6 @@ void Task::UiUpdater::updateUI(FilterUiInterface* ui) {
 
   QObject::connect(tabWidget.get(), SIGNAL(tabChanged(ImageViewTab)), optWidget, SLOT(tabChanged(ImageViewTab)));
 
-  ui->setImageWidget(tabWidget.release(), ui->TRANSFER_OWNERSHIP, m_dbg.get());
+  ui->setImageWidget(tabWidget.release(), ui->Ownership::TRANSFER, m_dbg.get());
 }  // Task::UiUpdater::updateUI
 }  // namespace output

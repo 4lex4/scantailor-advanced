@@ -22,7 +22,7 @@ ImageView::ImageView(const QImage& image,
                      const ImageId& imageId,
                      bool leftHalfRemoved,
                      bool rightHalfRemoved)
-    : ImageViewBase(image, downscaledImage, ImagePresentation(xform.transform(), xform.resultingPreCropArea())),
+    : ImageViewBase(image, ImagePixmapUnion(downscaledImage), ImagePresentation(xform.transform(), xform.resultingPreCropArea())),
       m_pages(std::move(pages)),
       m_imageId(imageId),
       m_leftUnremoveButton([this]() { return leftPageCenter(); }),
@@ -106,15 +106,15 @@ void ImageView::onPaint(QPainter& painter, [[maybe_unused]] const InteractionSta
   const QRectF virtRect(virtualDisplayRect());
 
   switch (m_virtLayout.type()) {
-    case PageLayout::SINGLE_PAGE_UNCUT:
+    case PageLayout::Type::SINGLE_PAGE_UNCUT:
       painter.setBrush(QColor(0, 0, 255, 50));
       painter.drawRect(virtRect);
       return;  // No Split Line will be drawn.
-    case PageLayout::SINGLE_PAGE_CUT:
+    case PageLayout::Type::SINGLE_PAGE_CUT:
       painter.setBrush(QColor(0, 0, 255, 50));
       painter.drawPolygon(m_virtLayout.singlePageOutline());
       break;
-    case PageLayout::TWO_PAGES:
+    case PageLayout::Type::TWO_PAGES:
       painter.setBrush(m_leftPageRemoved ? QColor(0, 0, 0, 80) : QColor(0, 0, 255, 50));
       painter.drawPolygon(m_virtLayout.leftPageOutline());
       painter.setBrush(m_rightPageRemoved ? QColor(0, 0, 0, 80) : QColor(255, 0, 0, 50));
@@ -351,7 +351,7 @@ QPointF ImageView::rightPageCenter() const {
 }
 
 void ImageView::unremoveLeftPage() {
-  PageInfo pageInfo(m_pages->unremovePage(PageId(m_imageId, PageId::LEFT_PAGE)));
+  PageInfo pageInfo(m_pages->unremovePage(PageId(m_imageId, PageId::SubPage::LEFT_PAGE)));
   m_leftUnremoveButton.unlink();
   m_leftPageRemoved = false;
 
@@ -359,12 +359,12 @@ void ImageView::unremoveLeftPage() {
 
   // We need invalidateThumbnail(PageInfo) rather than (PageId),
   // as we are updating page removal status.
-  pageInfo.setId(PageId(m_imageId, PageId::SINGLE_PAGE));
+  pageInfo.setId(PageId(m_imageId, PageId::SubPage::SINGLE_PAGE));
   emit invalidateThumbnail(pageInfo);
 }
 
 void ImageView::unremoveRightPage() {
-  PageInfo pageInfo(m_pages->unremovePage(PageId(m_imageId, PageId::RIGHT_PAGE)));
+  PageInfo pageInfo(m_pages->unremovePage(PageId(m_imageId, PageId::SubPage::RIGHT_PAGE)));
   m_rightUnremoveButton.unlink();
   m_rightPageRemoved = false;
 
@@ -372,7 +372,7 @@ void ImageView::unremoveRightPage() {
 
   // We need invalidateThumbnail(PageInfo) rather than (PageId),
   // as we are updating page removal status.
-  pageInfo.setId(PageId(m_imageId, PageId::SINGLE_PAGE));
+  pageInfo.setId(PageId(m_imageId, PageId::SubPage::SINGLE_PAGE));
   emit invalidateThumbnail(pageInfo);
 }
 }  // namespace page_split

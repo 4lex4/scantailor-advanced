@@ -151,41 +151,41 @@ MainWindow::MainWindow()
     m_unitsMenuActionGroup->addAction(action);
   }
   switch (unitsFromString(settings.getUnits())) {
-    case PIXELS:
+    case Units::PIXELS:
       actionPixels->setChecked(true);
       break;
-    case MILLIMETRES:
+    case Units::MILLIMETRES:
       actionMilimeters->setChecked(true);
       break;
-    case CENTIMETRES:
+    case Units::CENTIMETRES:
       actionCentimetres->setChecked(true);
       break;
-    case INCHES:
+    case Units::INCHES:
       actionInches->setChecked(true);
       break;
   }
   connect(actionPixels, &QAction::toggled, [this, &settings](bool checked) {
     if (checked) {
-      UnitsProvider::getInstance().setUnits(PIXELS);
-      settings.setUnits(unitsToString(PIXELS));
+      UnitsProvider::getInstance().setUnits(Units::PIXELS);
+      settings.setUnits(unitsToString(Units::PIXELS));
     }
   });
   connect(actionMilimeters, &QAction::toggled, [this, &settings](bool checked) {
     if (checked) {
-      UnitsProvider::getInstance().setUnits(MILLIMETRES);
-      settings.setUnits(unitsToString(MILLIMETRES));
+      UnitsProvider::getInstance().setUnits(Units::MILLIMETRES);
+      settings.setUnits(unitsToString(Units::MILLIMETRES));
     }
   });
   connect(actionCentimetres, &QAction::toggled, [this, &settings](bool checked) {
     if (checked) {
-      UnitsProvider::getInstance().setUnits(CENTIMETRES);
-      settings.setUnits(unitsToString(CENTIMETRES));
+      UnitsProvider::getInstance().setUnits(Units::CENTIMETRES);
+      settings.setUnits(unitsToString(Units::CENTIMETRES));
     }
   });
   connect(actionInches, &QAction::toggled, [this, &settings](bool checked) {
     if (checked) {
-      UnitsProvider::getInstance().setUnits(INCHES);
-      settings.setUnits(unitsToString(INCHES));
+      UnitsProvider::getInstance().setUnits(Units::INCHES);
+      settings.setUnits(unitsToString(Units::INCHES));
     }
   });
 
@@ -379,7 +379,7 @@ void MainWindow::switchToNewProject(const std::shared_ptr<ProjectPages>& pages,
 
   m_outFileNameGen = OutputFileNameGenerator(disambiguator, outDir, pages->layoutDirection());
   // These two need to go in this order.
-  updateDisambiguationRecords(pages->toPageSequence(IMAGE_VIEW));
+  updateDisambiguationRecords(pages->toPageSequence(PageView::IMAGE_VIEW));
 
   // Recreate the stages and load their state.
   m_stages = std::make_shared<StageSequence>(pages, newPageSelectionAccessor());
@@ -446,7 +446,7 @@ void MainWindow::showNewOpenProjectPanel() {
   layout->setColumnStretch(2, 1);
   layout->setRowStretch(0, 1);
   layout->setRowStretch(2, 1);
-  setImageWidget(outerWidget.release(), TRANSFER_OWNERSHIP);
+  setImageWidget(outerWidget.release(), Ownership::TRANSFER);
 
   filterList->setBatchProcessingPossible(false);
 }  // MainWindow::showNewOpenProjectPanel
@@ -642,11 +642,11 @@ void MainWindow::resetThumbSequence(const std::shared_ptr<const PageOrderProvide
     const PageId page(m_selectedPage.get(getCurrentView()));
     if (m_thumbSequence->setSelection(page)) {
       // OK
-    } else if (m_thumbSequence->setSelection(PageId(page.imageId(), PageId::LEFT_PAGE))) {
+    } else if (m_thumbSequence->setSelection(PageId(page.imageId(), PageId::SubPage::LEFT_PAGE))) {
       // OK
-    } else if (m_thumbSequence->setSelection(PageId(page.imageId(), PageId::RIGHT_PAGE))) {
+    } else if (m_thumbSequence->setSelection(PageId(page.imageId(), PageId::SubPage::RIGHT_PAGE))) {
       // OK
-    } else if (m_thumbSequence->setSelection(PageId(page.imageId(), PageId::SINGLE_PAGE))) {
+    } else if (m_thumbSequence->setSelection(PageId(page.imageId(), PageId::SubPage::SINGLE_PAGE))) {
       // OK
     } else {
       // Last resort.
@@ -657,7 +657,7 @@ void MainWindow::resetThumbSequence(const std::shared_ptr<const PageOrderProvide
 
 void MainWindow::setOptionsWidget(FilterOptionsWidget* widget, const Ownership ownership) {
   if (isBatchProcessingInProgress()) {
-    if (ownership == TRANSFER_OWNERSHIP) {
+    if (ownership == Ownership::TRANSFER) {
       delete widget;
     }
     return;
@@ -669,7 +669,7 @@ void MainWindow::setOptionsWidget(FilterOptionsWidget* widget, const Ownership o
   // Delete the old widget we were owning, if any.
   m_optionsWidgetCleanup.clear();
 
-  if (ownership == TRANSFER_OWNERSHIP) {
+  if (ownership == Ownership::TRANSFER) {
     m_optionsWidgetCleanup.add(widget);
   }
 
@@ -709,7 +709,7 @@ void MainWindow::applyImageWidget(QWidget* widget,
                                   bool overlay)
 {
   if (isBatchProcessingInProgress() && (widget != m_batchProcessingWidget.get())) {
-    if (ownership == TRANSFER_OWNERSHIP) {
+    if (ownership == Ownership::TRANSFER) {
       delete widget;
     }
     return;
@@ -719,7 +719,7 @@ void MainWindow::applyImageWidget(QWidget* widget,
     removeImageWidget();
   }
 
-  if (ownership == TRANSFER_OWNERSHIP) {
+  if (ownership == Ownership::TRANSFER) {
     m_imageWidgetCleanup.add(widget);
   }
 
@@ -800,7 +800,7 @@ void MainWindow::showRelinkingDialog() {
   dialog->setWindowModality(Qt::WindowModal);
 
   m_pages->listRelinkablePaths(dialog->pathCollector());
-  dialog->pathCollector()(RelinkablePath(m_outFileNameGen.outDir(), RelinkablePath::Dir));
+  dialog->pathCollector()(RelinkablePath(m_outFileNameGen.outDir(), RelinkablePath::RelinkablePathType::Dir));
 
   connect(dialog, &QDialog::accepted, [this, dialog]() { this->performRelinking(dialog->relinker()); });
 
@@ -964,9 +964,9 @@ void MainWindow::pageContextMenuRequested(const PageInfo& pageInfo_, const QPoin
 
   QAction* action = menu.exec(screenPos);
   if (action == insBefore) {
-    showInsertFileDialog(BEFORE, pageInfo.imageId());
+    showInsertFileDialog(Location::BEFORE, pageInfo.imageId());
   } else if (action == insAfter) {
-    showInsertFileDialog(AFTER, pageInfo.imageId());
+    showInsertFileDialog(Location::AFTER, pageInfo.imageId());
   } else if (action == remove) {
     showRemovePagesDialog(m_thumbSequence->selectedItems());
   }
@@ -981,7 +981,7 @@ void MainWindow::pastLastPageContextMenuRequested(const QPoint& screenPos) {
   menu.addAction(IconProvider::getInstance().getIcon("insert-here"), tr("Insert here ..."));
 
   if (menu.exec(screenPos)) {
-    showInsertFileDialog(BEFORE, ImageId());
+    showInsertFileDialog(Location::BEFORE, ImageId());
   }
 }
 
@@ -1372,7 +1372,7 @@ void MainWindow::newProject() {
 
 
 void MainWindow::newProjectCreated(ProjectCreationContext* context) {
-  auto pages = std::make_shared<ProjectPages>(context->files(), ProjectPages::AUTO_PAGES, context->layoutDirection());
+  auto pages = std::make_shared<ProjectPages>(context->files(), ProjectPages::Pages::AUTO_PAGES, context->layoutDirection());
   switchToNewProject(pages, context->outDir());
 }
 
@@ -1566,7 +1566,7 @@ void MainWindow::updateMainArea() {
     m_statusBarPanel->clear();
   } else if (isBatchProcessingInProgress()) {
     filterList->setBatchProcessingPossible(false);
-    setImageWidget(m_batchProcessingWidget.get(), KEEP_OWNERSHIP);
+    setImageWidget(m_batchProcessingWidget.get(), Ownership::KEEP);
   } else {
     setDockWidgetsVisible(true);
     const PageInfo page(m_thumbSequence->selectionLeader());
@@ -1605,7 +1605,7 @@ void MainWindow::loadPageInteractive(const PageInfo& page) {
            " \"Margins\"."));
 
     removeFilterOptionsWidget();
-    setImageWidget(new ErrorWidget(errText), TRANSFER_OWNERSHIP);
+    setImageWidget(new ErrorWidget(errText), Ownership::TRANSFER);
     return;
   }
 
@@ -1618,7 +1618,7 @@ void MainWindow::loadPageInteractive(const PageInfo& page) {
       m_processingIndicationWidget->processingRestartedEffect();
     }
     bool currentWidgetIsImage = (Utils::castOrFindChild<ImageViewBase*>(m_imageFrameLayout->widget(0)) != nullptr);
-    setImageWidget(m_processingIndicationWidget.get(), KEEP_OWNERSHIP, nullptr, currentWidgetIsImage);
+    setImageWidget(m_processingIndicationWidget.get(), Ownership::KEEP, nullptr, currentWidgetIsImage);
     m_stages->filterAt(m_curFilter)->preUpdateUI(this, page);
   }
 
@@ -1637,8 +1637,7 @@ void MainWindow::updateWindowTitle() {
   } else {
     projectName = QFileInfo(m_projectFile).completeBaseName();
   }
-  const QString version(QString::fromUtf8(VERSION));
-  setWindowTitle(tr("%2 - ScanTailor Advanced [%1bit]").arg(sizeof(void*) * 8).arg(projectName));
+  setWindowTitle(tr("%2 - ScanTailor Advanced").arg(projectName));
 }
 
 /**
@@ -1728,9 +1727,9 @@ bool MainWindow::saveProjectWithFeedback(const QString& projectFile) {
 }
 
 /**
- * Note: showInsertFileDialog(BEFORE, ImageId()) is legal and means inserting at the end.
+ * Note: showInsertFileDialog(Location::BEFORE, ImageId()) is legal and means inserting at the end.
  */
-void MainWindow::showInsertFileDialog(BeforeOrAfter beforeOrAfter, const ImageId& existing) {
+void MainWindow::showInsertFileDialog(Location beforeOrAfter, const ImageId& existing) {
   if (isBatchProcessingInProgress() || !isProjectLoaded()) {
     return;
   }
@@ -1740,7 +1739,7 @@ void MainWindow::showInsertFileDialog(BeforeOrAfter beforeOrAfter, const ImageId
     explicit ProxyModel(const ProjectPages& pages) {
       setDynamicSortFilter(true);
 
-      const PageSequence sequence(pages.toPageSequence(IMAGE_VIEW));
+      const PageSequence sequence(pages.toPageSequence(PageView::IMAGE_VIEW));
       for (const PageInfo& page : sequence) {
         m_inProjectFiles.push_back(QFileInfo(page.imageId().filePath()));
       }
@@ -1780,7 +1779,7 @@ void MainWindow::showInsertFileDialog(BeforeOrAfter beforeOrAfter, const ImageId
   }
 
   std::vector<QFileInfo> files;
-  files.reserve(fileNames.size());
+  files.reserve(static_cast<size_t>(fileNames.size()));
 
   std::ranges::transform(fileNames, std::back_inserter(files),
                          [](const auto& name) {
@@ -1795,13 +1794,14 @@ void MainWindow::showInsertFileDialog(BeforeOrAfter beforeOrAfter, const ImageId
   std::vector<QString> loadedFiles;
   std::vector<QString> failedFiles;  // Those we failed to read metadata from.
   // dialog->selectedFiles() returns file list in reverse order.
-  for (int i = files.size() - 1; i >= 0; --i) {
-    const QFileInfo fileInfo(files[i]);
+
+  for (const auto& file : files | std::views::reverse)  {
+    const QFileInfo fileInfo(file);
     ImageFileInfo imageFileInfo(fileInfo, std::vector<ImageMetadata>());
 
     const ImageMetadataLoader::Status status =
         ImageMetadataLoader::load(
-            files.at(i).absoluteFilePath(),
+            file.absoluteFilePath(),
             [&](const ImageMetadata& metadata) {
               imageFileInfo.imageInfo().push_back(metadata);
             });
@@ -1868,12 +1868,12 @@ void MainWindow::showRemovePagesDialog(const std::set<PageId>& pages) {
 }
 
 /**
- * Note: insertImage(..., BEFORE, ImageId()) is legal and means inserting at the end.
+ * Note: insertImage(..., Location::BEFORE, ImageId()) is legal and means inserting at the end.
  */
-void MainWindow::insertImage(const ImageInfo& newImage, BeforeOrAfter beforeOrAfter, ImageId existing) {
+void MainWindow::insertImage(const ImageInfo& newImage, Location beforeOrAfter, ImageId existing) {
   std::vector<PageInfo> pages(m_pages->insertImage(newImage, beforeOrAfter, existing, getCurrentView()));
 
-  if (beforeOrAfter == BEFORE) {
+  if (beforeOrAfter == Location::BEFORE) {
     // The second one will be inserted first, then the first
     // one will be inserted BEFORE the second one.
     std::reverse(pages.begin(), pages.end());
@@ -1944,22 +1944,22 @@ void MainWindow::eraseOutputFiles(const std::set<PageId>& pages) {
   for (const PageId& pageId : pages) {
     eraseVariations.clear();
     switch (pageId.subPage()) {
-      case PageId::SINGLE_PAGE:
-        eraseVariations.push_back(PageId::SINGLE_PAGE);
-        eraseVariations.push_back(PageId::LEFT_PAGE);
-        eraseVariations.push_back(PageId::RIGHT_PAGE);
+      case PageId::SubPage::SINGLE_PAGE:
+        eraseVariations.push_back(PageId::SubPage::SINGLE_PAGE);
+        eraseVariations.push_back(PageId::SubPage::LEFT_PAGE);
+        eraseVariations.push_back(PageId::SubPage::RIGHT_PAGE);
         break;
-      case PageId::LEFT_PAGE:
-        eraseVariations.push_back(PageId::SINGLE_PAGE);
-        eraseVariations.push_back(PageId::LEFT_PAGE);
+      case PageId::SubPage::LEFT_PAGE:
+        eraseVariations.push_back(PageId::SubPage::SINGLE_PAGE);
+        eraseVariations.push_back(PageId::SubPage::LEFT_PAGE);
         break;
-      case PageId::RIGHT_PAGE:
-        eraseVariations.push_back(PageId::SINGLE_PAGE);
-        eraseVariations.push_back(PageId::RIGHT_PAGE);
+      case PageId::SubPage::RIGHT_PAGE:
+        eraseVariations.push_back(PageId::SubPage::SINGLE_PAGE);
+        eraseVariations.push_back(PageId::SubPage::RIGHT_PAGE);
         break;
     }
 
-    for (PageId::SubPage subpage : eraseVariations) {
+    for (const PageId::SubPage& subpage : eraseVariations) {
       QFile::remove(m_outFileNameGen.filePathFor(PageId(pageId.imageId(), subpage)));
     }
   }

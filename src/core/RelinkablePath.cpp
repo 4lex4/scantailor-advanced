@@ -5,7 +5,7 @@
 
 #include <QStringList>
 
-RelinkablePath::RelinkablePath(const QString& path, Type type) : m_normalizedPath(normalize(path)), m_type(type) {}
+RelinkablePath::RelinkablePath(const QString& path, RelinkablePathType type) : m_normalizedPath(normalize(path)), m_type(type) {}
 
 QString RelinkablePath::normalize(const QString& path) {
   QString frontSlashes(path);
@@ -14,11 +14,7 @@ QString RelinkablePath::normalize(const QString& path) {
   QStringList newComponents;
   for (const QString& comp : frontSlashes.split(QChar('/'), Qt::KeepEmptyParts)) {
     if (comp.isEmpty()) {
-      if (newComponents.isEmpty()
-#if _WIN32
-          || (newComponents.size() == 1 && newComponents.front().isEmpty())
-#endif
-      ) {
+      if (newComponents.isEmpty()) {
         newComponents.push_back(comp);
       } else {
         // This will get rid of redundant slashes, including the trailing slash.

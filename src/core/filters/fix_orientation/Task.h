@@ -24,7 +24,7 @@ class Settings;
 
 class Task : private NonCopyable {
  public:
-  Task(const PageId& pageId,
+  Task(PageId pageId,
        std::shared_ptr<Filter> filter,
        std::shared_ptr<Settings> settings,
        std::shared_ptr<ImageSettings> imageSettings,

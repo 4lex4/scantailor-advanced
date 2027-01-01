@@ -92,7 +92,7 @@ FilterResultPtr Task::process(const TaskStatus& status, FilterData data) {
 
   if (params) {
     if ((!deps.matches(params->dependencies()) || (params->deskewAngle() != uiData.effectiveDeskewAngle()))
-        && (params->mode() == MODE_AUTO)) {
+        && (params->mode() == AutoManualMode::MODE_AUTO)) {
       params.reset();
     } else {
       uiData.setEffectiveDeskewAngle(params->deskewAngle());
@@ -135,7 +135,7 @@ FilterResultPtr Task::process(const TaskStatus& status, FilterData data) {
       } else {
         uiData.setEffectiveDeskewAngle(0);
       }
-      uiData.setMode(MODE_AUTO);
+      uiData.setMode(AutoManualMode::MODE_AUTO);
 
       Params newParams(uiData.effectiveDeskewAngle(), deps, uiData.mode());
       m_settings->setPageParams(m_pageId, newParams);
@@ -253,10 +253,10 @@ void Task::UiUpdater::updateUI(FilterUiInterface* ui) {
 
   OptionsWidget* const optWidget = m_filter->optionsWidget();
   optWidget->postUpdateUI(m_uiData);
-  ui->setOptionsWidget(optWidget, ui->KEEP_OWNERSHIP);
+  ui->setOptionsWidget(optWidget, ui->Ownership::KEEP);
 
   auto* view = new ImageView(m_image, m_downscaledImage, m_xform);
-  ui->setImageWidget(view, ui->TRANSFER_OWNERSHIP, m_dbg.get());
+  ui->setImageWidget(view, ui->Ownership::TRANSFER, m_dbg.get());
 
   QObject::connect(view, SIGNAL(manualDeskewAngleSet(double)), optWidget, SLOT(manualDeskewAngleSetExternally(double)));
   QObject::connect(optWidget, SIGNAL(manualDeskewAngleSet(double)), view, SLOT(manualDeskewAngleSetExternally(double)));

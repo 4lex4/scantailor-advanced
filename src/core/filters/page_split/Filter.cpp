@@ -37,7 +37,7 @@ QString Filter::getName() const {
 }
 
 PageView Filter::getView() const {
-  return IMAGE_VIEW;
+  return PageView::IMAGE_VIEW;
 }
 
 void Filter::performRelinking(const AbstractRelinker& relinker) {
@@ -46,7 +46,7 @@ void Filter::performRelinking(const AbstractRelinker& relinker) {
 
 void Filter::preUpdateUI(FilterUiInterface* ui, const PageInfo& pageInfo) {
   m_optionsWidget->preUpdateUI(pageInfo.id());
-  ui->setOptionsWidget(m_optionsWidget.get(), ui->KEEP_OWNERSHIP);
+  ui->setOptionsWidget(m_optionsWidget.get(), ui->Ownership::KEEP);
 }
 
 QDomElement Filter::saveSettings(const ProjectWriter& writer, QDomDocument& doc) const {
@@ -107,7 +107,7 @@ void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filter
 void Filter::pageOrientationUpdate(const ImageId& imageId, const OrthogonalRotation& orientation) {
   const Settings::Record record(m_settings->getPageRecord(imageId));
 
-  if (record.layoutType() && (*record.layoutType() != AUTO_LAYOUT_TYPE)) {
+  if (record.layoutType() && (*record.layoutType() != LayoutType::AUTO_LAYOUT_TYPE)) {
     // The layout type was set manually, so we don't care about orientation.
     return;
   }

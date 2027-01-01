@@ -4,6 +4,7 @@
 #pragma once
 
 #include <QPointF>
+#include <utility>
 #include <vector>
 
 #include "FlagOps.h"
@@ -99,6 +100,6 @@ class FittableSpline {
 };
 constexpr FittableSpline::SampleFlags operator|(FittableSpline::SampleFlags a, FittableSpline::SampleFlags b) noexcept {
   // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
-  return static_cast<FittableSpline::SampleFlags>(static_cast<std::uint8_t>(a) | static_cast<std::uint8_t>(b));
+  return static_cast<FittableSpline::SampleFlags>(std::to_underlying(a) | std::to_underlying(b));
 }
 }  // namespace spfit

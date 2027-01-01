@@ -742,7 +742,7 @@ QPointF XSpline::pointClosestTo(const QPointF to, double accuracy) const {
 std::vector<QPointF> XSpline::toPolyline(const SamplingParams& params, double fromT, double toT) const {
   std::vector<QPointF> polyline;
 
-  auto sink = [&polyline](const QPointF& pt, double, SampleFlags) { polyline.push_back(pt); };
+  const auto sink = [&polyline](const QPointF& pt, double, SampleFlags) { polyline.push_back(pt); };
   sample(ProxyFunction<decltype(sink), void, const QPointF&, double, SampleFlags>(sink), params, fromT, toT);
   return polyline;
 }
@@ -789,7 +789,7 @@ XSpline::TensionDerivedParams::TensionDerivedParams(const double tension1, const
   q[2] = s1_;
   q[3] = s2_;
   // Formula 17 in [1]:
-  auto square = [](double v) {
+  const auto square = [](double v) {
     return v * v;
   };
 

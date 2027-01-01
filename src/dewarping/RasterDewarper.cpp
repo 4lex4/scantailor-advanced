@@ -18,6 +18,7 @@
 #include "ColorMixer.h"
 #include "GrayImage.h"
 #include "HomographicTransform.h"
+#include "ImageBits.h"
 #include "VecNT.h"
 
 #define INTERP_NONE 0
@@ -477,18 +478,16 @@ QImage dewarpRgb(const QImage& src,
                  const QColor& bgColor) {
   QImage dst(dstSize, QImage::Format_RGB32);
   dst.fill(bgColor.rgb());
-  // NOLINTBEGIN(bugprone-casting-through-void,cppcoreguidelines-pro-type-reinterpret-cast)
   dewarpGeneric<RgbColorMixer<MixingWeight>, uint32_t>(
-      reinterpret_cast<const uint32_t*>(src.bits()),
+      pixelData<uint32_t>(src),
       src.size(),
       src.bytesPerLine() / 4,
-      reinterpret_cast<uint32_t*>(dst.bits()),
+      pixelData<uint32_t>(dst),
       dstSize,
       dst.bytesPerLine() / 4,
       distortionModel,
       modelDomain,
       bgColor.rgb());
-  // NOLINTEND(bugprone-casting-through-void,cppcoreguidelines-pro-type-reinterpret-cast)
   return dst;
 }
 
@@ -499,18 +498,16 @@ QImage dewarpArgb(const QImage& src,
                   const QColor& bgColor) {
   QImage dst(dstSize, QImage::Format_ARGB32);
   dst.fill(bgColor.rgba());
-  // NOLINTBEGIN(bugprone-casting-through-void,cppcoreguidelines-pro-type-reinterpret-cast)
   dewarpGeneric<ArgbColorMixer<MixingWeight>, uint32_t>(
-      reinterpret_cast<const uint32_t*>(src.bits()),
+      pixelData<uint32_t>(src),
       src.size(),
       src.bytesPerLine() / 4,
-      reinterpret_cast<uint32_t*>(dst.bits()),
+      pixelData<uint32_t>(dst),
       dstSize,
       dst.bytesPerLine() / 4,
       distortionModel,
       modelDomain,
       bgColor.rgba());
-  // NOLINTEND(bugprone-casting-through-void,cppcoreguidelines-pro-type-reinterpret-cast)
   return dst;
 }
 }  // namespace

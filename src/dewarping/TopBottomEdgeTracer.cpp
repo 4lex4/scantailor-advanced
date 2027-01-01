@@ -28,6 +28,7 @@
 #include "GrayImage.h"
 #include "Grid.h"
 #include "GridLineTraverser.h"
+#include "ImageBits.h"
 #include "LineBoundedByRect.h"
 #include "NumericTraits.h"
 #include "PriorityQueue.h"
@@ -1011,8 +1012,7 @@ QImage TopBottomEdgeTracer::visualizeGradient(const Grid<GridNode>& grid, const 
   }
 
   QImage overlay(width, height, QImage::Format_ARGB32_Premultiplied);
-  // NOLINTNEXTLINE(bugprone-casting-through-void,cppcoreguidelines-pro-type-reinterpret-cast)
-  auto* overlayLine = reinterpret_cast<uint32_t*>(overlay.bits());
+  auto* overlayLine = pixelData<uint32_t>(overlay);
 
   const int overlayStride = overlay.bytesPerLine() / 4;
 
@@ -1072,8 +1072,7 @@ QImage TopBottomEdgeTracer::visualizeBlurredGradient(const Grid<GridNode>& grid)
   }
 
   QImage overlay(width, height, QImage::Format_ARGB32_Premultiplied);
-  // NOLINTNEXTLINE(bugprone-casting-through-void,cppcoreguidelines-pro-type-reinterpret-cast)
-  auto* overlayLine = reinterpret_cast<uint32_t*>(overlay.bits());
+  auto* overlayLine = pixelData<uint32_t>(overlay);
   const int overlayStride = overlay.bytesPerLine() / 4;
 
   gridLine = grid.data();
@@ -1099,8 +1098,7 @@ QImage TopBottomEdgeTracer::visualizePaths(const QImage& background,
                                            const std::pair<QLineF, QLineF>& bounds,
                                            const std::vector<QPoint>& pathEndpoints) {
   QImage canvas(background.convertToFormat(QImage::Format_RGB32));
-  // NOLINTNEXTLINE(bugprone-casting-through-void,cppcoreguidelines-pro-type-reinterpret-cast)
-  auto* const canvasData = reinterpret_cast<uint32_t*>(canvas.bits());
+  auto* const canvasData = pixelData<uint32_t>(canvas);
   const int canvasStride = canvas.bytesPerLine() / 4;
 
   const int gridStride = grid.stride();
@@ -1141,8 +1139,7 @@ QImage TopBottomEdgeTracer::visualizePaths(const QImage& background,
                                            const std::vector<std::vector<QPoint>>& paths,
                                            const std::pair<QLineF, QLineF>& bounds) {
   QImage canvas(background.convertToFormat(QImage::Format_RGB32));
-  // NOLINTNEXTLINE(bugprone-casting-through-void,cppcoreguidelines-pro-type-reinterpret-cast)
-  auto* const canvasData = reinterpret_cast<uint32_t*>(canvas.bits());
+  auto* const canvasData = pixelData<uint32_t>(canvas);
   const int canvasStride = canvas.bytesPerLine() / 4;
 
   for (const std::vector<QPoint>& path : paths) {

@@ -26,6 +26,7 @@
 #include "DebugImages.h"
 #include "GaussBlur.h"
 #include "Grid.h"
+#include "ImageBits.h"
 #include "NumericTraits.h"
 #include "Sobel.h"
 #include "VecNT.h"
@@ -344,8 +345,7 @@ QImage TextLineRefiner::visualizeGradient(const Grid<float>& gradient) const {
   }
 
   QImage overlay(width, height, QImage::Format_ARGB32_Premultiplied);
-  // NOLINTNEXTLINE(bugprone-casting-through-void,cppcoreguidelines-pro-type-reinterpret-cast)
-  auto* overlayLine = reinterpret_cast<uint32_t*>(overlay.bits());
+  auto* overlayLine = pixelData<uint32_t>(overlay);
   const int overlayStride = overlay.bytesPerLine() / 4;
 
   gradientLine = gradient.data();

@@ -102,7 +102,7 @@ void SplineFitter::addAttractionForce(const std::vector<FittableSpline::LinearCo
 }  // SplineFitter::addAttractionForce
 
 void SplineFitter::addAttractionForces(const ModelShape& modelShape, double fromT, double toT) {
-  auto sampleProcessor = [this, &modelShape](const QPointF& pt, double t, FittableSpline::SampleFlags flags) {
+  const auto sampleProcessor = [this, &modelShape](const QPointF& pt, double t, FittableSpline::SampleFlags flags) {
     m_spline->linearCombinationAt(t, m_tempCoeffs);
     const SqDistApproximant approx(modelShape.localSqDistApproximant(pt, flags));
     addAttractionForce(m_tempCoeffs, approx);

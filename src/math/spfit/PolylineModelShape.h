@@ -4,6 +4,7 @@
 #pragma once
 
 #include <QPointF>
+#include <utility>
 #include <vector>
 
 #include "FlagOps.h"
@@ -43,7 +44,7 @@ class PolylineModelShape : public ModelShape, private NonCopyable {
 
 constexpr PolylineModelShape::Flags operator|(PolylineModelShape::Flags a, PolylineModelShape::Flags b) noexcept {
   // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
-  return static_cast<PolylineModelShape::Flags>(static_cast<std::uint8_t>(a) | static_cast<std::uint8_t>(b));
+  return static_cast<PolylineModelShape::Flags>(std::to_underlying(a) | std::to_underlying(b));
 }
 }  // namespace spfit
 

@@ -2,7 +2,8 @@
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
 #pragma once
-#include <utility>
+
+#include <type_traits>
 
 template <typename Res, typename... ArgTypes>
 class VirtualFunction {
@@ -21,5 +22,5 @@ class ProxyFunction : public VirtualFunction<Res, ArgTypes...> {
   Res operator()(ArgTypes... args) const override { return m_delegate(args...); }
 
  private:
-  Delegate m_delegate;
+  std::remove_const_t<Delegate> m_delegate;
 };

@@ -203,11 +203,11 @@ HomographicTransform<2, double> CylindricalSurfaceDewarper::fourPoint2DHomograph
   VecNT<64, double> A{};
   VecNT<8, double>  B{};
 
-  auto Aat = [&](std::size_t row, std::size_t col) -> double& {
+  const auto Aat = [&](std::size_t row, std::size_t col) -> double& {
     return A.data()[row * 8 + col];
   };
 
-  auto Bat = [&](std::size_t row) -> double& {
+  const auto Bat = [&](std::size_t row) -> double& {
     return B.data()[row];
   };
 
@@ -262,11 +262,11 @@ HomographicTransform<1, double> CylindricalSurfaceDewarper::threePoint1DHomograp
   VecNT<9, double> A{};
   VecNT<3, double> B{};
 
-  auto Aat = [&](std::size_t row, std::size_t col) -> double& {
+  const auto Aat = [&](std::size_t row, std::size_t col) -> double& {
     return A.data()[row * 3 + col];
   };
 
-  auto Bat = [&](std::size_t row) -> double& {
+  const auto Bat = [&](std::size_t row) -> double& {
     return B.data()[row];
   };
 

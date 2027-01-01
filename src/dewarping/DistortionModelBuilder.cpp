@@ -462,7 +462,7 @@ void DistortionModelBuilder::RansacAlgo::buildAndAssessModel(const TracedCurve* 
 
       // errvec = B - A * (At*A)-1 * At * B
       // ab = (At*A)-1 * At * B
-      auto polylineSizeInt = static_cast<int>(polylineSize);
+      const auto polylineSizeInt = static_cast<int>(polylineSize);
       (mc(&B[0], polylineSizeInt, 1)
        - mc(&A[0], polylineSizeInt, 2)
              * ((mc(&At[0], 2, polylineSizeInt) * mc(&A[0], polylineSizeInt, 2)).inv()

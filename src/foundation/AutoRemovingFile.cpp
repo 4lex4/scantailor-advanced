@@ -5,6 +5,8 @@
 
 #include <QFile>
 
+#include <utility>
+
 AutoRemovingFile::AutoRemovingFile(QString filePath) : m_file(std::move(filePath)) {}
 
 AutoRemovingFile::~AutoRemovingFile() {

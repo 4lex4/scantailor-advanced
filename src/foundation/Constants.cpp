@@ -3,10 +3,12 @@
 
 #include "Constants.h"
 
-namespace constants {
-const double SQRT_2 = 1.4142135623730950488016887242097;
+#include <numbers>
 
-const double PI = 3.141592653589793238462643383279502884;
+namespace constants {
+const double SQRT_2 = std::numbers::sqrt2;
+
+const double PI = std::numbers::pi;
 
 const double DEG2RAD = PI / 180.0;
 

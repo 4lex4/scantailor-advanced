@@ -13,7 +13,7 @@ class PerformanceTimer {
   void print(const char* prefix = "");
 
  private:
-  const clock_t m_start;
+  clock_t m_start;
 };
 
 

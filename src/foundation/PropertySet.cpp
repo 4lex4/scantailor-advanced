@@ -5,6 +5,9 @@
 
 #include <QDomDocument>
 
+#include <memory>
+
+#include "Property.h"
 #include "PropertyFactory.h"
 
 PropertySet::PropertySet(const QDomElement& el, const PropertyFactory& factory) {
@@ -19,10 +22,11 @@ PropertySet::PropertySet(const QDomElement& el, const PropertyFactory& factory) 
       continue;
     }
 
-    QDomElement propEl(node.toElement());
-    std::shared_ptr<Property> prop = factory.construct(propEl);
+    const QDomElement propEl(node.toElement());
+    const std::shared_ptr<Property> prop = factory.construct(propEl);
     if (prop) {
-      m_props[typeid(*prop)] = prop;
+      const Property& propRef = *prop;
+      m_props[typeid(propRef)] = prop;
     }
   }
 }

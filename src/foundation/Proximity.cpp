@@ -6,6 +6,10 @@
 #include <QLineF>
 #include <QPointF>
 
+#include <algorithm>
+#include <array>
+#include <cstddef>
+
 Proximity::Proximity(const QPointF& p1, const QPointF& p2) {
   const double dx = p1.x() - p2.x();
   const double dy = p1.y() - p2.y();
@@ -18,7 +22,7 @@ Proximity Proximity::pointAndLineSegment(const QPointF& pt, const QLineF& segmen
     if (pointOnSegment) {
       *pointOnSegment = segment.p1();
     }
-    return Proximity(pt, segment.p1());
+    return {pt, segment.p1()};
   }
 
   QLineF perpendicular(segment.normalVector());
@@ -41,20 +45,15 @@ Proximity Proximity::pointAndLineSegment(const QPointF& pt, const QLineF& segmen
     if (pointOnSegment) {
       *pointOnSegment = intersection;
     }
-    return Proximity(intersection, pt);
+    return {intersection, pt};
   }
 
-  Proximity prx[2];
-  QPointF pts[2];
+  const std::array<Proximity, 2> prx = {Proximity(segment.p1(), pt), Proximity(segment.p2(), pt)};
+  const std::array<QPointF, 2> pts = {segment.p1(), segment.p2()};
 
-  prx[0] = Proximity(segment.p1(), pt);
-  prx[1] = Proximity(segment.p2(), pt);
-  pts[0] = segment.p1();
-  pts[1] = segment.p2();
-
-  const Proximity* minPrx = std::min_element(prx, prx + 2);
+  const auto* const minPrx = std::ranges::min_element(prx);
   if (pointOnSegment) {
-    *pointOnSegment = pts[minPrx - prx];
+    *pointOnSegment = pts[static_cast<std::size_t>(minPrx - prx.begin())];
   }
   return *minPrx;
 }  // Proximity::pointAndLineSegment

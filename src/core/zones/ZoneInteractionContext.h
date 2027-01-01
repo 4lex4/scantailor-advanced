@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_ZONES_ZONEINTERACTIONCONTEXT_H_
-#define SCANTAILOR_ZONES_ZONEINTERACTIONCONTEXT_H_
+#pragma once
 
 #include <functional>
 
@@ -35,11 +34,16 @@ class ZoneInteractionContext {
 
   ZoneInteractionContext(ImageViewBase& imageView, EditableZoneSet& zones);
 
+  ZoneInteractionContext(const ZoneInteractionContext&) = delete;
+  ZoneInteractionContext& operator=(const ZoneInteractionContext&) = delete;
+  ZoneInteractionContext(ZoneInteractionContext&&) = delete;
+  ZoneInteractionContext& operator=(ZoneInteractionContext&&) = delete;
+
   virtual ~ZoneInteractionContext();
 
-  ImageViewBase& imageView() { return m_imageView; }
+  ImageViewBase& imageView() { return *m_imageView; }
 
-  EditableZoneSet& zones() { return m_zones; }
+  EditableZoneSet& zones() { return *m_zones; }
 
   virtual InteractionHandler* createDefaultInteraction() { return m_defaultInteractionCreator(); }
 
@@ -87,7 +91,7 @@ class ZoneInteractionContext {
 
   void setShowPropertiesCommand(const ShowPropertiesCommand& command) { m_showPropertiesCommand = command; }
 
-  ZoneCreationMode getZoneCreationMode() const { return m_zoneCreationMode; }
+  [[nodiscard]] ZoneCreationMode getZoneCreationMode() const { return m_zoneCreationMode; }
 
   void setZoneCreationMode(ZoneCreationMode zoneCreationMode) { m_zoneCreationMode = zoneCreationMode; }
 
@@ -121,16 +125,13 @@ class ZoneInteractionContext {
 
   static void showPropertiesStub(const EditableZoneSet::Zone&) {}
 
-  ImageViewBase& m_imageView;
-  EditableZoneSet& m_zones;
+  ImageViewBase* m_imageView;
+  EditableZoneSet* m_zones;
   DefaultInteractionCreator m_defaultInteractionCreator;
   ZoneCreationInteractionCreator m_zoneCreationInteractionCreator;
   VertexDragInteractionCreator m_vertexDragInteractionCreator;
   ZoneDragInteractionCreator m_zoneDragInteractionCreator;
   ContextMenuInteractionCreator m_contextMenuInteractionCreator;
   ShowPropertiesCommand m_showPropertiesCommand;
-  ZoneCreationMode m_zoneCreationMode;
+  ZoneCreationMode m_zoneCreationMode{ ZoneCreationMode::POLYGONAL };
 };
-
-
-#endif  // ifndef SCANTAILOR_ZONES_ZONEINTERACTIONCONTEXT_H_

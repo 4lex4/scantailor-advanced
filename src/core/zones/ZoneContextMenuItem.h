@@ -1,11 +1,11 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_ZONES_ZONECONTEXTMENUITEM_H_
-#define SCANTAILOR_ZONES_ZONECONTEXTMENUITEM_H_
+#pragma once
 
 #include <QString>
 #include <functional>
+#include <utility>
 
 class InteractionState;
 class InteractionHandler;
@@ -24,16 +24,13 @@ class ZoneContextMenuItem {
    */
   using Callback = std::function<InteractionHandler*(InteractionState&)>;
 
-  ZoneContextMenuItem(const QString& label, const Callback& callback) : m_label(label), m_callback(callback) {}
+  ZoneContextMenuItem(QString label, Callback callback) : m_label(std::move(label)), m_callback(std::move(callback)) {}
 
-  const QString& label() const { return m_label; }
+  [[nodiscard]] const QString& label() const { return m_label; }
 
-  const Callback& callback() const { return m_callback; }
+  [[nodiscard]] const Callback& callback() const { return m_callback; }
 
  private:
   QString m_label;
   Callback m_callback;
 };
-
-
-#endif  // ifndef SCANTAILOR_ZONES_ZONECONTEXTMENUITEM_H_

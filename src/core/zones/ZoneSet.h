@@ -23,15 +23,15 @@ class ZoneSet {
 
   QDomElement toXml(QDomDocument& doc, const QString& name) const;
 
-  bool empty() const { return m_zones.empty(); }
+  [[nodiscard]] bool empty() const { return m_zones.empty(); }
 
   void add(const Zone& zone) { m_zones.push_back(zone); }
 
   const_iterator erase(const_iterator position) { return m_zones.erase(position); }
 
-  const_iterator begin() const { return m_zones.begin(); }
+  [[nodiscard]] const_iterator begin() const { return m_zones.begin(); }
 
-  const_iterator end() const { return m_zones.end(); }
+  [[nodiscard]] const_iterator end() const { return m_zones.end(); }
 
  private:
   std::list<Zone> m_zones;

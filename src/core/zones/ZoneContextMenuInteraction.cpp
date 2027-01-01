@@ -3,14 +3,41 @@
 
 #include "ZoneContextMenuInteraction.h"
 
+#include <QAction>
+#include <QColor>
+#include <QCursor>
 #include <QDebug>
 #include <QMenu>
 #include <QMessageBox>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPixmap>
+#include <QPointF>
+#include <QRectF>
+#include <Qt>
+#include <QtTypes>
+#include <algorithm>
+#include <memory>
+#include <vector>
 
+#include "BasicSplineVisualizer.h"
+#include "EditableSpline.h"
 #include "ImageViewBase.h"
+#include "ZoneContextMenuItem.h"
 #include "ZoneInteractionContext.h"
+
+namespace {
+constexpr int kInitialHue{ 20 };
+constexpr int kHueStep{ 65 };
+constexpr int kMaxHueDegrees{ 360 };
+constexpr int kMaxColorChannel{ 255 };
+constexpr int kSaturationPercent{ 64 };
+constexpr int kValuePercent{ 96 };
+constexpr int kColorPercentBase{ 100 };
+constexpr int kZoneFillAlpha{ 150 };
+constexpr int kColorSwatchSize{ 16 };
+constexpr double kPixelCenterOffset{ 0.5 };
+}  // namespace
 
 class ZoneContextMenuInteraction::OrderByArea {
  public:
@@ -26,10 +53,7 @@ class ZoneContextMenuInteraction::OrderByArea {
 
 ZoneContextMenuInteraction* ZoneContextMenuInteraction::create(ZoneInteractionContext& context,
                                                                InteractionState& interaction) {
-    return create(context, interaction, [](auto&& arg1, auto&& arg2) {
-    return ZoneContextMenuInteraction::defaultMenuCustomizer(std::forward<decltype(arg1)>(arg1), std::forward<decltype(arg2)>(arg2));
-  });
-
+  return create(context, interaction, &ZoneContextMenuInteraction::defaultMenuCustomizer);
 }
 
 ZoneContextMenuInteraction* ZoneContextMenuInteraction::create(ZoneInteractionContext& context,
@@ -40,6 +64,7 @@ ZoneContextMenuInteraction* ZoneContextMenuInteraction::create(ZoneInteractionCo
   if (selectableZones.empty()) {
     return nullptr;
   } else {
+    // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
     return new ZoneContextMenuInteraction(context, interaction, menuCustomizer, selectableZones);
   }
 }
@@ -47,7 +72,8 @@ ZoneContextMenuInteraction* ZoneContextMenuInteraction::create(ZoneInteractionCo
 std::vector<ZoneContextMenuInteraction::Zone> ZoneContextMenuInteraction::zonesUnderMouse(
     ZoneInteractionContext& context) {
   const QTransform fromScreen(context.imageView().widgetToImage());
-  const QPointF imageMousePos(fromScreen.map(context.imageView().mapFromGlobal(QCursor::pos()) + QPointF(0.5, 0.5)));
+  const QPointF imageMousePos(
+      fromScreen.map(context.imageView().mapFromGlobal(QCursor::pos()) + QPointF(kPixelCenterOffset, kPixelCenterOffset)));
 
   // Find zones containing the mouse position.
   std::vector<Zone> selectableZones;
@@ -66,53 +92,44 @@ ZoneContextMenuInteraction::ZoneContextMenuInteraction(ZoneInteractionContext& c
                                                        InteractionState& interaction,
                                                        const MenuCustomizer& menuCustomizer,
                                                        std::vector<Zone>& selectableZones)
-    : m_context(context),
-      m_menu(std::make_unique<QMenu>(&context.imageView())),
-      m_highlightedZoneIdx(-1),
-      m_menuItemTriggered(false) {
-#ifdef Q_OS_MAC
-  m_extraDelaysDone = 0;
-#endif
-
+    : m_context(context), m_menu(std::make_unique<QMenu>(&context.imageView())) {
   m_selectableZones.swap(selectableZones);
-  std::sort(m_selectableZones.begin(), m_selectableZones.end(), OrderByArea());
+  std::ranges::sort(m_selectableZones, OrderByArea());
 
   interaction.capture(m_interaction);
 
-  int h = 20;
-  const int hStep = 65;
-  const int s = 255 * 64 / 100;
-  const int v = 255 * 96 / 100;
-  const int alpha = 150;
+  int hue{ kInitialHue };
+  const int saturation{ kMaxColorChannel * kSaturationPercent / kColorPercentBase };
+  const int value{ kMaxColorChannel * kValuePercent / kColorPercentBase };
   QColor color;
   QPixmap pixmap;
   auto it(m_selectableZones.begin());
   const auto end(m_selectableZones.end());
-  for (int i = 0; it != end; ++it, ++i, h = (h + hStep) % 360) {
-    color.setHsv(h, s, v, alpha);
-    it->color = color.toRgb();
+  for (int i = 0; it != end; ++it, ++i, hue = (hue + kHueStep) % kMaxHueDegrees) {
+    color.setHsv(hue, saturation, value, kZoneFillAlpha);
+    it->setColor(color.toRgb());
 
     if (m_selectableZones.size() > 1) {
-      pixmap = QPixmap(16, 16);
-      color.setAlpha(255);
+      pixmap = QPixmap(kColorSwatchSize, kColorSwatchSize);
+      color.setAlpha(kMaxColorChannel);
       pixmap.fill(color);
     }
 
-    const StandardMenuItems stdItems(propertiesMenuItemFor(*it), deleteMenuItemFor(*it));
+    const StandardMenuItems stdItems{ .propertiesItem = propertiesMenuItemFor(*it),
+                                      .deleteItem = deleteMenuItemFor(*it) };
 
     for (const ZoneContextMenuItem& item : menuCustomizer(*it, stdItems)) {
-      QAction* action = m_menu->addAction(pixmap, item.label());
-      connect(
-          action, &QAction::triggered,
-          boost::bind(&ZoneContextMenuInteraction::menuItemTriggered, this, boost::ref(interaction), item.callback()));
-      connect(action, &QAction::hovered, this, boost::bind(&ZoneContextMenuInteraction::highlightItem, this, i));
+      const QAction* action = m_menu->addAction(pixmap, item.label());
+      connect(action, &QAction::triggered, this,
+              [this, &interaction, callback = item.callback()]() { menuItemTriggered(interaction, callback); });
+      connect(action, &QAction::hovered, this, [this, i]() { highlightItem(i); });
     }
 
     m_menu->addSeparator();
   }
   // The queued connection is used to ensure it gets called *after*
   // QAction::triggered().
-  connect(m_menu.get(), SIGNAL(aboutToHide()), SLOT(menuAboutToHide()), Qt::QueuedConnection);
+  connect(m_menu.get(), &QMenu::aboutToHide, this, &ZoneContextMenuInteraction::menuAboutToHide, Qt::QueuedConnection);
 
   highlightItem(0);
   m_menu->popup(QCursor::pos());
@@ -184,16 +201,16 @@ InteractionHandler* ZoneContextMenuInteraction::deleteRequest(const EditableZone
 }
 
 ZoneContextMenuItem ZoneContextMenuInteraction::deleteMenuItemFor(const EditableZoneSet::Zone& zone) {
-  return ZoneContextMenuItem(tr("Delete"), boost::bind(&ZoneContextMenuInteraction::deleteRequest, this, zone));
+  return { tr("Delete"), [this, zone](InteractionState&) { return deleteRequest(zone); } };
 }
 
 ZoneContextMenuItem ZoneContextMenuInteraction::propertiesMenuItemFor(const EditableZoneSet::Zone& zone) {
-  return ZoneContextMenuItem(tr("Properties"), boost::bind(&ZoneContextMenuInteraction::propertiesRequest, this, zone));
+  return { tr("Properties"), [this, zone](InteractionState&) { return propertiesRequest(zone); } };
 }
 
 void ZoneContextMenuInteraction::highlightItem(const int zoneIdx) {
   if (m_selectableZones.size() > 1) {
-    m_visualizer.switchToFillMode(m_selectableZones[zoneIdx].color);
+    m_visualizer.switchToFillMode(m_selectableZones[zoneIdx].color());
   } else {
     m_visualizer.switchToStrokeMode();
   }
@@ -209,12 +226,6 @@ std::vector<ZoneContextMenuItem> ZoneContextMenuInteraction::defaultMenuCustomiz
   items.push_back(stdItems.deleteItem);
   return items;
 }
-
-/*========================== StandardMenuItem =========================*/
-
-ZoneContextMenuInteraction::StandardMenuItems::StandardMenuItems(const ZoneContextMenuItem& propertiesItem,
-                                                                 const ZoneContextMenuItem& deleteItem)
-    : propertiesItem(propertiesItem), deleteItem(deleteItem) {}
 
 /*============================= Visualizer ============================*/
 

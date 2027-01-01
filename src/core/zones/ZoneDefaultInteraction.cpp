@@ -3,13 +3,29 @@
 
 #include "ZoneDefaultInteraction.h"
 
+#include <QLineF>
+#include <QLinearGradient>
 #include <QMouseEvent>
+#include <QObject>
 #include <QPainter>
+#include <QPen>
+#include <QPointF>
+#include <QPolygonF>
+#include <Qt>
 #include <QtGui/QShortcut>
+#include <algorithm>
+#include <memory>
 
 #include "ImageViewBase.h"
+#include "Proximity.h"
 #include "SerializableSpline.h"
+#include "SplineVertex.h"
+#include "ZoneCreationMode.h"
 #include "ZoneInteractionContext.h"
+
+namespace {
+constexpr double kPixelCenterOffset{ 0.5 };
+}  // namespace
 
 ZoneDefaultInteraction::ZoneDefaultInteraction(ZoneInteractionContext& context)
     : m_context(context), m_dragHandler(context.imageView()), m_dragWatcher(m_dragHandler) {
@@ -33,9 +49,9 @@ ZoneDefaultInteraction::ZoneDefaultInteraction(ZoneInteractionContext& context)
   m_removeZoneShortcut = std::make_unique<QShortcut>(Qt::Key_Delete, &m_context.imageView());
   m_removeVertexShortcut = std::make_unique<QShortcut>(Qt::Key_D, &m_context.imageView());
   QObject::connect(m_removeZoneShortcut.get(), &QShortcut::activated, &m_context.imageView(),
-                   std::bind(&ZoneDefaultInteraction::removeZoneUnderMouse, this));
+                   [this]() { removeZoneUnderMouse(); });
   QObject::connect(m_removeVertexShortcut.get(), &QShortcut::activated, &m_context.imageView(),
-                   std::bind(&ZoneDefaultInteraction::removeVertexUnderMouse, this));
+                   [this]() { removeVertexUnderMouse(); });
 }
 
 void ZoneDefaultInteraction::onPaint(QPainter& painter, const InteractionState& interaction) {
@@ -51,18 +67,21 @@ void ZoneDefaultInteraction::onPaint(QPainter& painter, const InteractionState& 
 
     if (!interaction.captured() && interaction.proximityLeader(m_vertexProximity)
         && (spline == m_nearestVertexSpline)) {
-      SplineVertex::Ptr vertex(m_nearestVertex->next(SplineVertex::LOOP));
-      for (; vertex != m_nearestVertex; vertex = vertex->next(SplineVertex::LOOP)) {
+      SplineVertex::Ptr vertex(m_nearestVertex->next(SplineVertex::Loop::LOOP));
+      for (; vertex != m_nearestVertex; vertex = vertex->next(SplineVertex::Loop::LOOP)) {
         points.push_back(toScreen.map(vertex->point()));
       }
       painter.drawPolyline(points);
     } else if (!interaction.captured() && interaction.proximityLeader(m_segmentProximity)
                && (spline == m_nearestSegmentSpline)) {
-      SplineVertex::Ptr vertex(m_nearestSegment.prev);
-      do {
-        vertex = vertex->next(SplineVertex::LOOP);
+      const SplineVertex::Ptr startVertex = m_nearestSegment.prev();
+      for (SplineVertex::Ptr vertex = startVertex->next(SplineVertex::Loop::LOOP);;
+           vertex = vertex->next(SplineVertex::Loop::LOOP)) {
         points.push_back(toScreen.map(vertex->point()));
-      } while (vertex != m_nearestSegment.prev);
+        if (vertex == startVertex) {
+          break;
+        }
+      }
       painter.drawPolyline(points);
     } else {
       m_visualizer.drawSpline(painter, toScreen, spline);
@@ -77,9 +96,9 @@ void ZoneDefaultInteraction::onPaint(QPainter& painter, const InteractionState& 
 
     QPen pen(painter.pen());
 
-    const QPointF prev(toScreen.map(m_nearestVertex->prev(SplineVertex::LOOP)->point()));
+    const QPointF prev(toScreen.map(m_nearestVertex->prev(SplineVertex::Loop::LOOP)->point()));
     const QPointF pt(toScreen.map(m_nearestVertex->point()));
-    const QPointF next(toScreen.map(m_nearestVertex->next(SplineVertex::LOOP)->point()));
+    const QPointF next(toScreen.map(m_nearestVertex->next(SplineVertex::Loop::LOOP)->point()));
 
     gradient.setStart(prev);
     gradient.setFinalStop(pt);
@@ -133,7 +152,7 @@ void ZoneDefaultInteraction::onProximityUpdate(const QPointF& mousePos, Interact
     }
 
     // Process vertices.
-    for (SplineVertex::Ptr vert(spline->firstVertex()); vert; vert = vert->next(SplineVertex::NO_LOOP)) {
+    for (SplineVertex::Ptr vert(spline->firstVertex()); vert; vert = vert->next(SplineVertex::Loop::NO_LOOP)) {
       const Proximity proximity(mousePos, toScreen.map(vert->point()));
       if (proximity < bestVertexProximity) {
         m_nearestVertex = vert;
@@ -184,7 +203,7 @@ void ZoneDefaultInteraction::onMousePressEvent(QMouseEvent* event, InteractionSt
     event->accept();
   } else if (interaction.proximityLeader(m_segmentProximity)) {
     const QTransform fromScreen(m_context.imageView().widgetToImage());
-    SplineVertex::Ptr vertex(m_nearestSegment.splitAt(fromScreen.map(m_screenPointOnSegment)));
+    const SplineVertex::Ptr vertex(m_nearestSegment.splitAt(fromScreen.map(m_screenPointOnSegment)));
     makePeerPreceeder(*m_context.createVertexDragInteraction(interaction, m_nearestSegmentSpline, vertex));
     delete this;
     event->accept();
@@ -193,7 +212,7 @@ void ZoneDefaultInteraction::onMousePressEvent(QMouseEvent* event, InteractionSt
     delete this;
     event->accept();
   } else if (interaction.proximityLeader(m_zoneAreaDragCopyProximity)) {
-    auto newSpline = std::make_shared<EditableSpline>(SerializableSpline(*m_splineUnderMouse));
+    const auto newSpline = std::make_shared<EditableSpline>(SerializableSpline(*m_splineUnderMouse));
     m_context.zones().addZone(newSpline, *m_context.zones().propertiesFor(m_splineUnderMouse));
     makePeerPreceeder(*m_context.createZoneDragInteraction(interaction, newSpline));
     delete this;
@@ -220,17 +239,17 @@ void ZoneDefaultInteraction::onMouseReleaseEvent(QMouseEvent* event, Interaction
   if (m_activeKeyboardModifiers == (Qt::ControlModifier | Qt::AltModifier)) {
     const QTransform fromScreen(m_context.imageView().widgetToImage());
 
-    EditableZoneSet::const_iterator latestZone = --m_context.zones().end();
+    const EditableZoneSet::const_iterator latestZone = --m_context.zones().end();
     if (latestZone != m_context.zones().end()) {
       SerializableSpline serializableSpline(*(*latestZone).spline());
 
       const QPointF oldCenter = serializableSpline.toPolygon().boundingRect().center();
-      const QPointF newCenter = fromScreen.map(event->pos() + QPointF(0.5, 0.5));
+      const QPointF newCenter = fromScreen.map(event->pos() + QPointF(kPixelCenterOffset, kPixelCenterOffset));
       const QPointF shift = newCenter - oldCenter;
 
       serializableSpline = serializableSpline.transformed(QTransform().translate(shift.x(), shift.y()));
 
-      auto newSpline = std::make_shared<EditableSpline>(serializableSpline);
+      const auto newSpline = std::make_shared<EditableSpline>(serializableSpline);
       m_context.zones().addZone(newSpline, *(*latestZone).properties());
       m_context.zones().commit();
     }
@@ -247,7 +266,7 @@ void ZoneDefaultInteraction::onMouseReleaseEvent(QMouseEvent* event, Interaction
 void ZoneDefaultInteraction::onMouseMoveEvent(QMouseEvent* event, [[maybe_unused]] InteractionState& interaction) {
   const QTransform toScreen(m_context.imageView().imageToWidget());
 
-  m_screenMousePos = toScreen.map(event->pos() + QPointF(0.5, 0.5));
+  m_screenMousePos = toScreen.map(event->pos() + QPointF(kPixelCenterOffset, kPixelCenterOffset));
   m_context.imageView().update();
 }
 

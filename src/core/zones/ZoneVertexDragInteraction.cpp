@@ -3,20 +3,39 @@
 
 #include "ZoneVertexDragInteraction.h"
 
+#include <QCursor>
+#include <QLinearGradient>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPen>
+#include <QPointF>
+#include <QPolygonF>
+#include <Qt>
+#include <QtTypes>
+#include <cmath>
+#include <numbers>
+#include <utility>
 
+#include "EditableSpline.h"
 #include "ImageViewBase.h"
+#include "Proximity.h"
+#include "SplineVertex.h"
 #include "ZoneInteractionContext.h"
+
+namespace {
+constexpr qreal kGradientPenWidth{ 1.5 };
+constexpr double kPixelCenterOffset{ 0.5 };
+}  // namespace
 
 ZoneVertexDragInteraction::ZoneVertexDragInteraction(ZoneInteractionContext& context,
                                                      InteractionState& interaction,
-                                                     const EditableSpline::Ptr& spline,
-                                                     const SplineVertex::Ptr& vertex)
-    : m_context(context), m_spline(spline), m_vertex(vertex) {
-  const QPointF screenMousePos(m_context.imageView().mapFromGlobal(QCursor::pos()) + QPointF(0.5, 0.5));
+                                                     EditableSpline::Ptr spline,
+                                                     SplineVertex::Ptr vertex)
+    : m_context(context), m_spline(std::move(spline)), m_vertex(std::move(vertex)) {
+  const QPointF screenMousePos(
+      m_context.imageView().mapFromGlobal(QCursor::pos()) + QPointF(kPixelCenterOffset, kPixelCenterOffset));
   const QTransform toScreen(m_context.imageView().imageToWidget());
-  m_dragOffset = toScreen.map(vertex->point()) - screenMousePos;
+  m_dragOffset = toScreen.map(m_vertex->point()) - screenMousePos;
 
   interaction.capture(m_interaction);
   checkProximity(interaction);
@@ -38,8 +57,8 @@ void ZoneVertexDragInteraction::onPaint(QPainter& painter, [[maybe_unused]] cons
     }
     // Draw the solid part of the spline.
     QPolygonF points;
-    SplineVertex::Ptr vertex(m_vertex->next(SplineVertex::LOOP));
-    for (; vertex != m_vertex; vertex = vertex->next(SplineVertex::LOOP)) {
+    SplineVertex::Ptr vertex(m_vertex->next(SplineVertex::Loop::LOOP));
+    for (; vertex != m_vertex; vertex = vertex->next(SplineVertex::Loop::LOOP)) {
       points.push_back(toScreen.map(vertex->point()));
     }
 
@@ -53,13 +72,13 @@ void ZoneVertexDragInteraction::onPaint(QPainter& painter, [[maybe_unused]] cons
 
   QPen gradientPen;
   gradientPen.setCosmetic(true);
-  gradientPen.setWidthF(1.5);
+  gradientPen.setWidthF(kGradientPenWidth);
 
   painter.setBrush(Qt::NoBrush);
 
   const QPointF pt(toScreen.map(m_vertex->point()));
-  const QPointF prev(toScreen.map(m_vertex->prev(SplineVertex::LOOP)->point()));
-  const QPointF next(toScreen.map(m_vertex->next(SplineVertex::LOOP)->point()));
+  const QPointF prev(toScreen.map(m_vertex->prev(SplineVertex::Loop::LOOP)->point()));
+  const QPointF next(toScreen.map(m_vertex->next(SplineVertex::Loop::LOOP)->point()));
 
   gradient.setStart(prev);
   gradient.setFinalStop(pt);
@@ -77,8 +96,8 @@ void ZoneVertexDragInteraction::onPaint(QPainter& painter, [[maybe_unused]] cons
 
 void ZoneVertexDragInteraction::onMouseReleaseEvent(QMouseEvent* event, [[maybe_unused]] InteractionState& interaction) {
   if (event->button() == Qt::LeftButton) {
-    if ((m_vertex->point() == m_vertex->next(SplineVertex::LOOP)->point())
-        || (m_vertex->point() == m_vertex->prev(SplineVertex::LOOP)->point())) {
+    if ((m_vertex->point() == m_vertex->next(SplineVertex::Loop::LOOP)->point())
+        || (m_vertex->point() == m_vertex->prev(SplineVertex::Loop::LOOP)->point())) {
       if (m_vertex->hasAtLeastSiblings(3)) {
         m_vertex->remove();
       }
@@ -92,7 +111,8 @@ void ZoneVertexDragInteraction::onMouseReleaseEvent(QMouseEvent* event, [[maybe_
 
 void ZoneVertexDragInteraction::onMouseMoveEvent(QMouseEvent* event, InteractionState& interaction) {
   const QTransform fromScreen(m_context.imageView().widgetToImage());
-  m_vertex->setPoint(fromScreen.map(event->pos() + QPointF(0.5, 0.5) + m_dragOffset));
+  m_vertex->setPoint(
+      fromScreen.map(event->pos() + QPointF(kPixelCenterOffset, kPixelCenterOffset) + m_dragOffset));
 
   checkProximity(interaction);
 
@@ -101,20 +121,19 @@ void ZoneVertexDragInteraction::onMouseMoveEvent(QMouseEvent* event, Interaction
     const QTransform toScreen(m_context.imageView().imageToWidget());
 
     const QPointF current = toScreen.map(m_vertex->point());
-    QPointF prev = toScreen.map(m_vertex->prev(SplineVertex::LOOP)->point());
-    QPointF next = toScreen.map(m_vertex->next(SplineVertex::LOOP)->point());
+    QPointF prev = toScreen.map(m_vertex->prev(SplineVertex::Loop::LOOP)->point());
+    QPointF next = toScreen.map(m_vertex->next(SplineVertex::Loop::LOOP)->point());
 
     if (!((current == prev) && (current == next))) {
-      double prevAngleCos
+      const double prevAngleCos
           = std::abs((prev.x() - current.x())
                      / std::sqrt(std::pow((prev.y() - current.y()), 2) + std::pow((prev.x() - current.x()), 2)));
-      double nextAngleCos
+      const double nextAngleCos
           = std::abs((next.x() - current.x())
                      / std::sqrt(std::pow((next.y() - current.y()), 2) + std::pow((next.x() - current.x()), 2)));
 
-
-      if ((prevAngleCos < nextAngleCos) || (std::isnan(prevAngleCos) && (nextAngleCos > (1.0 / std::sqrt(2))))
-          || (std::isnan(nextAngleCos) && (prevAngleCos < (1.0 / std::sqrt(2))))) {
+      if ((prevAngleCos < nextAngleCos) || (std::isnan(prevAngleCos) && (nextAngleCos > (1.0 / std::numbers::sqrt2)))
+          || (std::isnan(nextAngleCos) && (prevAngleCos < (1.0 / std::numbers::sqrt2)))) {
         prev.setX(current.x());
         next.setY(current.y());
       } else {
@@ -122,8 +141,8 @@ void ZoneVertexDragInteraction::onMouseMoveEvent(QMouseEvent* event, Interaction
         prev.setY(current.y());
       }
 
-      m_vertex->prev(SplineVertex::LOOP)->setPoint(fromScreen.map(prev));
-      m_vertex->next(SplineVertex::LOOP)->setPoint(fromScreen.map(next));
+      m_vertex->prev(SplineVertex::Loop::LOOP)->setPoint(fromScreen.map(prev));
+      m_vertex->next(SplineVertex::Loop::LOOP)->setPoint(fromScreen.map(next));
     }
   }
 
@@ -137,10 +156,10 @@ void ZoneVertexDragInteraction::checkProximity(const InteractionState& interacti
     const QTransform toScreen(m_context.imageView().imageToWidget());
     const QPointF origin(toScreen.map(m_vertex->point()));
 
-    const QPointF prev(m_vertex->prev(SplineVertex::LOOP)->point());
+    const QPointF prev(m_vertex->prev(SplineVertex::Loop::LOOP)->point());
     const Proximity proxPrev(origin, toScreen.map(prev));
 
-    const QPointF next(m_vertex->next(SplineVertex::LOOP)->point());
+    const QPointF next(m_vertex->next(SplineVertex::Loop::LOOP)->point());
     const Proximity proxNext(origin, toScreen.map(next));
 
     if ((proxPrev <= interaction.proximityThreshold()) && (proxPrev < proxNext)) {

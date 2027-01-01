@@ -3,30 +3,46 @@
 
 #include "ZoneCreationInteraction.h"
 
+#include <QColor>
+#include <QCursor>
 #include <QDebug>
 #include <QKeyEvent>
+#include <QLineF>
+#include <QLinearGradient>
+#include <QObject>
 #include <QPainter>
+#include <QPen>
+#include <QPointF>
+#include <Qt>
 #include <QtGui/QShortcut>
+#include <QtTypes>
+#include <memory>
 
+#include "EditableSpline.h"
 #include "ImageViewBase.h"
+#include "Proximity.h"
+#include "SplineSegment.h"
+#include "ZoneCreationMode.h"
 #include "ZoneInteractionContext.h"
+
+namespace {
+constexpr qreal kLineWidth{ 1.5 };
+constexpr double kPixelCenterOffset{ 0.5 };
+}  // namespace
 
 ZoneCreationInteraction::ZoneCreationInteraction(ZoneInteractionContext& context, InteractionState& interaction)
     : m_context(context),
-      m_dragHandler(context.imageView(), [this](const auto& imageView) {
-            return this->isDragHandlerPermitted(imageView);}),
+      m_dragHandler(context.imageView(),
+                    [this](const auto& imageView) { return this->isDragHandlerPermitted(imageView); }),
       m_dragWatcher(m_dragHandler),
       m_zoomHandler(context.imageView(), [](const auto&...) { return true; }),
       m_spline(std::make_shared<EditableSpline>()),
+      m_nextVertexImagePos(m_context.imageView().widgetToImage().map(
+          m_context.imageView().mapFromGlobal(QCursor::pos()) + QPointF(kPixelCenterOffset, kPixelCenterOffset))),
+      m_nextVertexImagePos_mid1(m_nextVertexImagePos),
+      m_nextVertexImagePos_mid2(m_nextVertexImagePos),
       m_initialZoneCreationMode(context.getZoneCreationMode()),
       m_leftMouseButtonPressed(m_initialZoneCreationMode == ZoneCreationMode::LASSO) {
-  const QPointF screenMousePos(m_context.imageView().mapFromGlobal(QCursor::pos()) + QPointF(0.5, 0.5));
-  const QTransform fromScreen(m_context.imageView().widgetToImage());
-  m_nextVertexImagePos = fromScreen.map(screenMousePos);
-
-  m_nextVertexImagePos_mid1 = m_nextVertexImagePos;
-  m_nextVertexImagePos_mid2 = m_nextVertexImagePos;
-
   makeLastFollower(m_dragHandler);
   m_dragHandler.makeFirstFollower(m_dragWatcher);
 
@@ -39,8 +55,7 @@ ZoneCreationInteraction::ZoneCreationInteraction(ZoneInteractionContext& context
 
   m_cancelShortcut = std::make_unique<QShortcut>(Qt::Key_Escape, &m_context.imageView());
   m_cancelShortcut->setAutoRepeat(false);
-  QObject::connect(m_cancelShortcut.get(), &QShortcut::activated, &m_context.imageView(),
-                   std::bind(&ZoneCreationInteraction::cancel, this));
+  QObject::connect(m_cancelShortcut.get(), &QShortcut::activated, &m_context.imageView(), [this]() { cancel(); });
 }
 
 void ZoneCreationInteraction::onPaint(QPainter& painter, [[maybe_unused]] const InteractionState& interaction) {
@@ -53,7 +68,7 @@ void ZoneCreationInteraction::onPaint(QPainter& painter, [[maybe_unused]] const 
 
   QPen solidLinePen(m_visualizer.solidColor());
   solidLinePen.setCosmetic(true);
-  solidLinePen.setWidthF(1.5);
+  solidLinePen.setWidthF(kLineWidth);
 
   QLinearGradient gradient;  // From inactive to active point.
   gradient.setColorAt(0.0, m_visualizer.solidColor());
@@ -61,18 +76,18 @@ void ZoneCreationInteraction::onPaint(QPainter& painter, [[maybe_unused]] const 
 
   QPen gradientPen;
   gradientPen.setCosmetic(true);
-  gradientPen.setWidthF(1.5);
+  gradientPen.setWidthF(kLineWidth);
 
   painter.setPen(solidLinePen);
   painter.setBrush(Qt::NoBrush);
 
-  QColor startColor = m_visualizer.solidColor();
-  QColor stopColor = m_visualizer.highlightDarkColor();
+  const QColor startColor = m_visualizer.solidColor();
+  const QColor stopColor = m_visualizer.highlightDarkColor();
   QColor midColor;
 
-  int red = (startColor.red() + stopColor.red()) / 2;
-  int green = (startColor.green() + stopColor.green()) / 2;
-  int blue = (startColor.blue() + stopColor.blue()) / 2;
+  const int red = (startColor.red() + stopColor.red()) / 2;
+  const int green = (startColor.green() + stopColor.green()) / 2;
+  const int blue = (startColor.blue() + stopColor.blue()) / 2;
 
   midColor.setRgb(red, green, blue);
 
@@ -122,7 +137,7 @@ void ZoneCreationInteraction::onPaint(QPainter& painter, [[maybe_unused]] const 
       const SplineSegment segment(it.next());
       const QLineF line(toScreen.map(segment.toLine()));
 
-      if ((segment.prev == m_spline->firstVertex()) && (segment.prev->point() == m_nextVertexImagePos)) {
+      if ((segment.prev() == m_spline->firstVertex()) && (segment.prev()->point() == m_nextVertexImagePos)) {
         gradient.setStart(line.p2());
         gradient.setFinalStop(line.p1());
         gradientPen.setBrush(gradient);
@@ -166,20 +181,20 @@ void ZoneCreationInteraction::onMouseReleaseEvent(QMouseEvent* event, Interactio
   }
   m_leftMouseButtonPressed = false;
 
-  ZoneCreationMode currentCreationMode = currentZoneCreationMode();
+  const ZoneCreationMode currentCreationMode = currentZoneCreationMode();
   if (m_dragWatcher.haveSignificantDrag()) {
     return;
   }
 
   const QTransform fromScreen(m_context.imageView().widgetToImage());
-  const QPointF screenMousePos(event->pos() + QPointF(0.5, 0.5));
+  const QPointF screenMousePos(event->pos() + QPointF(kPixelCenterOffset, kPixelCenterOffset));
   const QPointF imageMousePos(fromScreen.map(screenMousePos));
 
   if (currentCreationMode == ZoneCreationMode::RECTANGULAR) {
     if (m_nextVertexImagePos != m_spline->firstVertex()->point()) {
-      QPointF firstPoint = m_spline->firstVertex()->point();
+      const QPointF firstPoint = m_spline->firstVertex()->point();
 
-      m_spline.reset(new EditableSpline);
+      m_spline = std::make_shared<EditableSpline>();
 
       m_spline->appendVertex(firstPoint);
       m_spline->appendVertex(m_nextVertexImagePos_mid1);
@@ -228,7 +243,7 @@ void ZoneCreationInteraction::onMouseReleaseEvent(QMouseEvent* event, Interactio
 }  // ZoneCreationInteraction::onMouseReleaseEvent
 
 void ZoneCreationInteraction::onMouseMoveEvent(QMouseEvent* event, InteractionState& interaction) {
-  const QPointF screenMousePos(event->pos() + QPointF(0.5, 0.5));
+  const QPointF screenMousePos(event->pos() + QPointF(kPixelCenterOffset, kPixelCenterOffset));
   const QTransform toScreen(m_context.imageView().imageToWidget());
   const QTransform fromScreen(m_context.imageView().widgetToImage());
 
@@ -236,7 +251,7 @@ void ZoneCreationInteraction::onMouseMoveEvent(QMouseEvent* event, InteractionSt
   const QPointF first(toScreen.map(m_spline->firstVertex()->point()));
   const QPointF last(toScreen.map(m_spline->lastVertex()->point()));
 
-  ZoneCreationMode currentCreationMode = currentZoneCreationMode();
+  const ZoneCreationMode currentCreationMode = currentZoneCreationMode();
 
   if (Proximity(last, screenMousePos) <= interaction.proximityThreshold()) {
     m_nextVertexImagePos = m_spline->lastVertex()->point();
@@ -257,8 +272,8 @@ void ZoneCreationInteraction::onMouseMoveEvent(QMouseEvent* event, InteractionSt
     screenMousePosMid2.setX(screenMousePos.x());
     screenMousePosMid2.setY(first.y());
 
-    qreal dx = screenMousePos.x() - first.x();
-    qreal dy = screenMousePos.y() - first.y();
+    const qreal dx = screenMousePos.x() - first.x();
+    const qreal dy = screenMousePos.y() - first.y();
 
     if (((dx > 0) && (dy > 0)) || ((dx < 0) && (dy < 0))) {
       m_nextVertexImagePos_mid1 = fromScreen.map(screenMousePosMid1);
@@ -271,7 +286,7 @@ void ZoneCreationInteraction::onMouseMoveEvent(QMouseEvent* event, InteractionSt
 
   if ((currentCreationMode == ZoneCreationMode::LASSO) && m_leftMouseButtonPressed
       && (m_mouseButtonModifiers == Qt::NoModifier)) {
-    Proximity minDistance = interaction.proximityThreshold();
+    const Proximity minDistance = interaction.proximityThreshold();
     if ((Proximity(last, screenMousePos) > minDistance) && (Proximity(first, screenMousePos) > minDistance)) {
       m_spline->appendVertex(m_nextVertexImagePos);
     } else if (m_spline->hasAtLeastSegments(2) && (m_nextVertexImagePos == m_spline->firstVertex()->point())) {
@@ -293,7 +308,7 @@ void ZoneCreationInteraction::onMouseMoveEvent(QMouseEvent* event, InteractionSt
 void ZoneCreationInteraction::updateStatusTip() {
   QString tip;
 
-  ZoneCreationMode currentCreationMode = currentZoneCreationMode();
+  const ZoneCreationMode currentCreationMode = currentZoneCreationMode();
 
   if (currentCreationMode == ZoneCreationMode::RECTANGULAR) {
     if (m_nextVertexImagePos != m_spline->firstVertex()->point()) {

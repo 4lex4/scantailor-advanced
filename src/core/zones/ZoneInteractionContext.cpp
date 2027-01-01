@@ -3,6 +3,8 @@
 
 #include "ZoneInteractionContext.h"
 
+#include "EditableSpline.h"
+#include "SplineVertex.h"
 #include "ZoneContextMenuInteraction.h"
 #include "ZoneCreationInteraction.h"
 #include "ZoneDefaultInteraction.h"
@@ -10,58 +12,38 @@
 #include "ZoneVertexDragInteraction.h"
 
 ZoneInteractionContext::ZoneInteractionContext(ImageViewBase& imageView, EditableZoneSet& zones)
-    : m_imageView(imageView),
-      m_zones(zones),
-      m_defaultInteractionCreator(boost::bind(&ZoneInteractionContext::createStdDefaultInteraction, this)),
-      /*
-      m_zoneCreationInteractionCreator(
-          boost::bind(&ZoneInteractionContext::createStdZoneCreationInteraction, this, _1)),
+    : m_imageView(&imageView),
+      m_zones(&zones),
+      m_defaultInteractionCreator([this]() { return createStdDefaultInteraction(); }),
+      m_zoneCreationInteractionCreator([this](auto& context) { return createStdZoneCreationInteraction(context); }),
       m_vertexDragInteractionCreator(
-          boost::bind(&ZoneInteractionContext::createStdVertexDragInteraction, this, _1, _2, _3)),
-      m_zoneDragInteractionCreator(boost::bind(&ZoneInteractionContext::createStdZoneDragInteraction, this, _1, _2)),
-      m_contextMenuInteractionCreator(boost::bind(&ZoneInteractionContext::createStdContextMenuInteraction, this, _1)),
-      */
-      m_zoneCreationInteractionCreator(
-          [this](auto& context) {
-            return this->createStdZoneCreationInteraction(context);
-          }
-          ),
-      m_vertexDragInteractionCreator(
-          [this](auto& context, auto& vertex, auto& handle) {
-            return this->createStdVertexDragInteraction(context, vertex, handle);
-          }
-          ),
-      m_zoneDragInteractionCreator(
-          [this](auto& context, auto& zone) {
-            return this->createStdZoneDragInteraction(context, zone);
-          }
-          ),
-      m_contextMenuInteractionCreator(
-          [this](auto& context) {
-            return this->createStdContextMenuInteraction(context);
-          }
-          ),
-      m_showPropertiesCommand(&ZoneInteractionContext::showPropertiesStub),
-      m_zoneCreationMode(ZoneCreationMode::POLYGONAL) {}
+          [this](auto& context, auto& vertex, auto& handle) { return createStdVertexDragInteraction(context, vertex, handle); }),
+      m_zoneDragInteractionCreator([this](auto& context, auto& zone) { return createStdZoneDragInteraction(context, zone); }),
+      m_contextMenuInteractionCreator([this](auto& context) { return createStdContextMenuInteraction(context); }),
+      m_showPropertiesCommand(&ZoneInteractionContext::showPropertiesStub) {}
 
 ZoneInteractionContext::~ZoneInteractionContext() = default;
 
 InteractionHandler* ZoneInteractionContext::createStdDefaultInteraction() {
+  // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
   return new ZoneDefaultInteraction(*this);
 }
 
 InteractionHandler* ZoneInteractionContext::createStdZoneCreationInteraction(InteractionState& interaction) {
+  // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
   return new ZoneCreationInteraction(*this, interaction);
 }
 
 InteractionHandler* ZoneInteractionContext::createStdVertexDragInteraction(InteractionState& interaction,
                                                                            const EditableSpline::Ptr& spline,
                                                                            const SplineVertex::Ptr& vertex) {
+  // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
   return new ZoneVertexDragInteraction(*this, interaction, spline, vertex);
 }
 
 InteractionHandler* ZoneInteractionContext::createStdZoneDragInteraction(InteractionState& interaction,
                                                                          const EditableSpline::Ptr& spline) {
+  // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
   return new ZoneDragInteraction(*this, interaction, spline);
 }
 

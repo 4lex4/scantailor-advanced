@@ -3,7 +3,9 @@
 
 #include "SplineVertex.h"
 
+#include <QPointF>
 #include <cassert>
+#include <memory>
 #include <stdexcept>
 
 
@@ -30,7 +32,7 @@ void SplineVertex::remove() {
 
 bool SplineVertex::hasAtLeastSiblings(const int num) {
   int todo = num;
-  for (SplineVertex::Ptr node = shared_from_this(); (node = node->next(LOOP)).get() != this;) {
+  for (SplineVertex::Ptr node = shared_from_this(); (node = node->next(Loop::LOOP)).get() != this;) {
     if (--todo == 0) {
       return true;
     }
@@ -67,7 +69,7 @@ void SplineVertex::unlinkWithPrevious() {
 
 /*========================= SentinelSplineVertex =======================*/
 
-SentinelSplineVertex::SentinelSplineVertex() : m_bridged(false) {}
+SentinelSplineVertex::SentinelSplineVertex() = default;
 
 SentinelSplineVertex::~SentinelSplineVertex() {
   // Just releasing m_next is not enough, because in case some external
@@ -80,7 +82,7 @@ SentinelSplineVertex::~SentinelSplineVertex() {
 }
 
 SplineVertex::Ptr SentinelSplineVertex::thisOrPrevReal(const Loop loop) {
-  if ((loop == LOOP) || ((loop == LOOP_IF_BRIDGED) && m_bridged)) {
+  if ((loop == Loop::LOOP) || ((loop == Loop::LOOP_IF_BRIDGED) && m_bridged)) {
     return m_prev->shared_from_this();
   } else {
     return nullptr;
@@ -88,7 +90,7 @@ SplineVertex::Ptr SentinelSplineVertex::thisOrPrevReal(const Loop loop) {
 }
 
 SplineVertex::Ptr SentinelSplineVertex::thisOrNextReal(const Loop loop) {
-  if ((loop == LOOP) || ((loop == LOOP_IF_BRIDGED) && m_bridged)) {
+  if ((loop == Loop::LOOP) || ((loop == Loop::LOOP_IF_BRIDGED) && m_bridged)) {
     return m_next;
   } else {
     return nullptr;

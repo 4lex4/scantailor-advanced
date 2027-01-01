@@ -34,7 +34,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, PageSelectionAc
 OptionsWidget::~OptionsWidget() = default;
 
 void OptionsWidget::preUpdateUI(const PageId& pageId, const OrthogonalRotation rotation) {
-  auto block = m_connectionManager.getScopedBlock();
+  const auto block = m_connectionManager.getScopedBlock();
 
   m_pageId = pageId;
   m_rotation = rotation;
@@ -42,7 +42,7 @@ void OptionsWidget::preUpdateUI(const PageId& pageId, const OrthogonalRotation r
 }
 
 void OptionsWidget::postUpdateUI(const OrthogonalRotation rotation) {
-  auto block = m_connectionManager.getScopedBlock();
+  const auto block = m_connectionManager.getScopedBlock();
 
   setRotation(rotation);
 }
@@ -145,7 +145,7 @@ void OptionsWidget::setupUiConnections() {
 }
 
 void OptionsWidget::setupIcons() {
-  auto& iconProvider = IconProvider::getInstance();
+  const auto& iconProvider = IconProvider::getInstance();
   m_ui->rotateLeftBtn->setIcon(iconProvider.getIcon("object-rotate-left"));
   m_ui->rotateRightBtn->setIcon(iconProvider.getIcon("object-rotate-right"));
 }

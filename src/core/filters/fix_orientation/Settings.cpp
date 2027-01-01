@@ -55,7 +55,7 @@ void Settings::applyRotation(const std::set<PageId>& pages, const OrthogonalRota
 OrthogonalRotation Settings::getRotationFor(const ImageId& imageId) const {
   const QMutexLocker locker(&m_mutex);
 
-  auto it(m_perImageRotation.find(imageId));
+  const auto it(m_perImageRotation.find(imageId));
   if (it != m_perImageRotation.end()) {
     return it->second;
   } else {

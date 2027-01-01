@@ -3,15 +3,20 @@
 
 #include "Task.h"
 
-#include <UnitsProvider.h>
+#include <QObject>
 
+#include <memory>
 #include <utility>
 
-#include "Dpm.h"
+#include "AbstractFilter.h"
+#include "BinaryThreshold.h"
 #include "Filter.h"
+#include "FilterResult.h"
 #include "FilterUiInterface.h"
+#include "ImageTransformation.h"
 #include "ImageView.h"
 #include "OptionsWidget.h"
+#include "PageId.h"
 #include "Settings.h"
 #include "TaskStatus.h"
 #include "filters/page_split/Task.h"
@@ -23,7 +28,7 @@ class Task::UiUpdater : public FilterResult {
  public:
   UiUpdater(std::shared_ptr<Filter> filter,
             const QImage& image,
-            const ImageId& imageId,
+            ImageId imageId,
             const ImageTransformation& xform,
             bool batchProcessing);
 
@@ -41,7 +46,7 @@ class Task::UiUpdater : public FilterResult {
 };
 
 
-Task::Task(const PageId& pageId,
+Task::Task(PageId pageId,
            std::shared_ptr<Filter> filter,
            std::shared_ptr<Settings> settings,
            std::shared_ptr<ImageSettings> imageSettings,
@@ -51,7 +56,7 @@ Task::Task(const PageId& pageId,
       m_nextTask(std::move(nextTask)),
       m_settings(std::move(settings)),
       m_imageSettings(std::move(imageSettings)),
-      m_pageId(pageId),
+      m_pageId(std::move(pageId)),
       m_imageId(m_pageId.imageId()),
       m_batchProcessing(batchProcessing) {}
 
@@ -77,7 +82,8 @@ void Task::updateFilterData(FilterData& data) {
   if (const std::unique_ptr<ImageSettings::PageParams> params = m_imageSettings->getPageParams(m_pageId)) {
     data.updateImageParams(*params);
   } else {
-    ImageSettings::PageParams newParams(BinaryThreshold::otsuThreshold(static_cast<const QImage&>(data.grayImage())), true);
+    const ImageSettings::PageParams newParams(
+        BinaryThreshold::otsuThreshold(static_cast<const QImage&>(data.grayImage())), true);
 
     m_imageSettings->setPageParams(m_pageId, newParams);
     data.updateImageParams(newParams);
@@ -88,13 +94,13 @@ void Task::updateFilterData(FilterData& data) {
 
 Task::UiUpdater::UiUpdater(std::shared_ptr<Filter> filter,
                            const QImage& image,
-                           const ImageId& imageId,
+                           ImageId imageId,
                            const ImageTransformation& xform,
                            const bool batchProcessing)
     : m_filter(std::move(filter)),
       m_image(image),
       m_downscaledImage(ImageView::createDownscaledImage(image)),
-      m_imageId(imageId),
+      m_imageId(std::move(imageId)),
       m_xform(xform),
       m_batchProcessing(batchProcessing) {}
 
@@ -108,10 +114,10 @@ void Task::UiUpdater::updateUI(FilterUiInterface* ui) {
 
   OptionsWidget* const optWidget = m_filter->optionsWidget();
   optWidget->postUpdateUI(m_xform.preRotation());
-  ui->setOptionsWidget(optWidget, ui->Ownership::KEEP);
+  ui->setOptionsWidget(optWidget, FilterUiInterface::Ownership::KEEP);
 
-  auto* view = new ImageView(m_image, m_downscaledImage, m_xform);
-  ui->setImageWidget(view, ui->Ownership::TRANSFER);
-  QObject::connect(optWidget, SIGNAL(rotated(OrthogonalRotation)), view, SLOT(setPreRotation(OrthogonalRotation)));
+  auto view = std::make_unique<ImageView>(m_image, m_downscaledImage, m_xform);
+  QObject::connect(optWidget, &OptionsWidget::rotated, view.get(), &ImageView::setPreRotation);
+  ui->setImageWidget(view.release(), FilterUiInterface::Ownership::TRANSFER);
 }
 }  // namespace fix_orientation

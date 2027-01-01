@@ -3,6 +3,8 @@
 
 #pragma once
 
+#include <utility>
+
 #include "ImageId.h"
 
 class QString;
@@ -65,7 +67,7 @@ struct hash<PageId::SubPage>
   size_t operator()(PageId::SubPage sp) const noexcept
   {
     return hash<std::underlying_type_t<PageId::SubPage>>{}(
-        static_cast<std::underlying_type_t<PageId::SubPage>>(sp));
+        std::to_underlying(sp));
   }
 };
 

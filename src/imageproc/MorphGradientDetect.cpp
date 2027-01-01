@@ -15,7 +15,8 @@ GrayImage morphGradientDetectDarkSide(const GrayImage& image, const QSize& area)
 }
 
 GrayImage morphGradientDetectLightSide(const GrayImage& image, const QSize& area) {
-  GrayImage darker(dilateGray(image, Brick(area), 0xff));
+  constexpr unsigned char kWhiteGray = 0xFFU;
+  GrayImage darker(dilateGray(image, Brick(area), kWhiteGray));
   grayRasterOp<GRopUnclippedSubtract<GRopSrc, GRopDst>>(darker, image);
   return darker;
 }

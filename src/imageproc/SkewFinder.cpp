@@ -3,9 +3,12 @@
 
 #include "SkewFinder.h"
 
-#include <QDebug>
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <stdexcept>
 
+#include "BWColor.h"
 #include "BinaryImage.h"
 #include "BitOps.h"
 #include "Constants.h"
@@ -31,12 +34,12 @@ SkewFinder::SkewFinder()
     : m_maxAngle(DEFAULT_MAX_ANGLE),
       m_minAngle(DEFAULT_MIN_ANGLE),
       m_accuracy(DEFAULT_ACCURACY),
-      m_resolutionRatio(1.0),
       m_coarseReduction(DEFAULT_COARSE_REDUCTION),
       m_fineReduction(DEFAULT_FINE_REDUCTION) {}
 
 void SkewFinder::setMaxAngle(const double maxAngle) {
-  if ((maxAngle < 0.0) || (maxAngle > 45.0)) {
+  constexpr double kMaxAllowedAngle{45.0};
+  if ((maxAngle < 0.0) || (maxAngle > kMaxAllowedAngle)) {
     throw std::invalid_argument("SkewFinder: max skew angle is invalid");
   }
   m_maxAngle = maxAngle;
@@ -117,7 +120,7 @@ Skew SkewFinder::findSkew(const BinaryImage& image) const {
     if (numCoarseScores > 1) {
       confidence = bestCoarseScore / sumCoarseScores * numCoarseScores;
     }
-    return Skew(-bestCoarseAngle, confidence - 1.0);
+    return {-bestCoarseAngle, confidence - 1.0};
   }
 
   for (int i = minReduction; i < m_fineReduction; ++i) {
@@ -128,18 +131,19 @@ Skew SkewFinder::findSkew(const BinaryImage& image) const {
     skewed = BinaryImage(fineReduced.image().size());
   }
   // Fine binary search.
-  double anglePlus = bestCoarseAngle + 0.5 * coarseStep;
-  double angleMinus = bestCoarseAngle - 0.5 * coarseStep;
+  constexpr double kHalf{0.5};
+  double anglePlus = bestCoarseAngle + kHalf * coarseStep;
+  double angleMinus = bestCoarseAngle - kHalf * coarseStep;
   double scorePlus = process(static_cast<BinaryImage>(fineReduced), skewed, anglePlus);
   double scoreMinus = process(static_cast<BinaryImage>(fineReduced), skewed, angleMinus);
   const double fineScore1 = scorePlus;
   const double fineScore2 = scoreMinus;
   while (anglePlus - angleMinus > m_accuracy) {
     if (scorePlus > scoreMinus) {
-      angleMinus = 0.5 * (anglePlus + angleMinus);
+      angleMinus = kHalf * (anglePlus + angleMinus);
       scoreMinus = process(static_cast<BinaryImage>(fineReduced), skewed, angleMinus);
     } else if (scorePlus < scoreMinus) {
-      anglePlus = 0.5 * (anglePlus + angleMinus);
+      anglePlus = kHalf * (anglePlus + angleMinus);
       scorePlus = process(static_cast<BinaryImage>(fineReduced), skewed, anglePlus);
     } else {
       // This protects us from unreasonably low m_accuracy.
@@ -147,8 +151,8 @@ Skew SkewFinder::findSkew(const BinaryImage& image) const {
     }
   }
 
-  double bestAngle;
-  double bestScore;
+  double bestAngle{0.0};
+  double bestScore{0.0};
   if (scorePlus > scoreMinus) {
     bestAngle = anglePlus;
     bestScore = scorePlus;
@@ -158,13 +162,13 @@ Skew SkewFinder::findSkew(const BinaryImage& image) const {
   }
 
   if (std::abs(bestAngle) < m_minAngle) {
-    return Skew(0.0, Skew::GOOD_CONFIDENCE);
+    return {0.0, Skew::GOOD_CONFIDENCE};
   }
   if (bestScore <= LOW_SCORE) {
-    return Skew(-bestAngle, 0.0);  // Zero confidence.
+    return {-bestAngle, 0.0};  // Zero confidence.
   }
 
-  double confidence;
+  double confidence{0.0};
   if (numCoarseScores > 1) {
     confidence = bestScore / sumCoarseScores * numCoarseScores;
   } else {
@@ -175,7 +179,7 @@ Skew SkewFinder::findSkew(const BinaryImage& image) const {
     sumScores += fineScore2;
     confidence = bestScore / sumScores * numScores;
   }
-  return Skew(-bestAngle, confidence - 1.0);
+  return {-bestAngle, confidence - 1.0};
 }  // SkewFinder::findSkew
 
 double SkewFinder::process(const BinaryImage& src, BinaryImage& dst, const double angle) const {
@@ -190,8 +194,11 @@ double SkewFinder::calcScore(const BinaryImage& image) {
   const int height = image.height();
   const uint32_t* line = image.data();
   const int wpl = image.wordsPerLine();
-  const int lastWordIdx = (width - 1) >> 5;
-  const uint32_t lastWordMask = ~uint32_t{0} << (31 - ((width - 1) & 31));
+  constexpr unsigned int kBitsPerWordShift{5U};
+  constexpr unsigned int kBitsPerWordMask{31U};
+  const auto lastBitIndex = static_cast<unsigned int>(width - 1);
+  const int lastWordIdx = static_cast<int>(lastBitIndex >> kBitsPerWordShift);
+  const uint32_t lastWordMask = ~uint32_t{0} << (kBitsPerWordMask - (lastBitIndex & kBitsPerWordMask));
 
   double score = 0.0;
   int lastLineBlackPixels = 0;

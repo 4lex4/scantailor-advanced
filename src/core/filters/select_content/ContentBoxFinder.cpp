@@ -185,7 +185,7 @@ QRectF ContentBoxFinder::findContentBox(const TaskStatus& status,
     MaxWhitespaceFinder horWsFinder(PreferHorizontal(), despeckled);
 
     for (int i = 0; i < 80; ++i) {
-      QRect ws(horWsFinder.next(horWsFinder.MANUAL_OBSTACLES));
+      QRect ws(horWsFinder.next(MaxWhitespaceFinder::ObstacleMode::MANUAL_OBSTACLES));
       if (ws.isNull()) {
         break;
       }
@@ -204,7 +204,7 @@ QRectF ContentBoxFinder::findContentBox(const TaskStatus& status,
     MaxWhitespaceFinder vertWsFinder(PreferVertical(), despeckled);
 
     for (int i = 0; i < 40; ++i) {
-      QRect ws(vertWsFinder.next(vertWsFinder.MANUAL_OBSTACLES));
+      QRect ws(vertWsFinder.next(MaxWhitespaceFinder::ObstacleMode::MANUAL_OBSTACLES));
       if (ws.isNull()) {
         break;
       }

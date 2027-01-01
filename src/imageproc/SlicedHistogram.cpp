@@ -3,10 +3,21 @@
 
 #include "SlicedHistogram.h"
 
+#include <QRect>
+
+#include <cstddef>
+#include <cstdint>
+#include <stdexcept>
+
 #include "BinaryImage.h"
 #include "BitOps.h"
 
 namespace imageproc {
+namespace {
+constexpr unsigned kWordShift = 5U;
+constexpr unsigned kWordMask = 31U;
+}  // namespace
+
 SlicedHistogram::SlicedHistogram() = default;
 
 SlicedHistogram::SlicedHistogram(const BinaryImage& image, const Type type) {
@@ -36,20 +47,22 @@ SlicedHistogram::SlicedHistogram(const BinaryImage& image, const QRect& area, co
 }
 
 void SlicedHistogram::processHorizontalLines(const BinaryImage& image, const QRect& area) {
-  m_data.reserve(area.height());
+  m_data.reserve(static_cast<std::size_t>(area.height()));
 
   const int top = area.top();
   const int bottom = area.bottom();
   const int wpl = image.wordsPerLine();
-  const int firstWordIdx = area.left() >> 5;
-  const int lastWordIdx = area.right() >> 5;  // area.right() is within area
-  const uint32_t firstWordMask = ~uint32_t{0} >> (area.left() & 31);
-  const int lastWordUnusedBits = (lastWordIdx << 5) + 31 - area.right();
-  const uint32_t lastWordMask = ~uint32_t{0} << lastWordUnusedBits;
-  const uint32_t* line = image.data() + top * wpl;
+  const auto uLeft = static_cast<unsigned>(area.left());
+  const auto uRight = static_cast<unsigned>(area.right());
+  const int firstWordIdx = static_cast<int>(uLeft >> kWordShift);
+  const int lastWordIdx = static_cast<int>(uRight >> kWordShift);  // area.right() is within area
+  const std::uint32_t firstWordMask = ~std::uint32_t{0} >> (uLeft & kWordMask);
+  const unsigned lastWordUnusedBits = ((static_cast<unsigned>(lastWordIdx) << kWordShift) + kWordMask) - uRight;
+  const std::uint32_t lastWordMask = ~std::uint32_t{0} << lastWordUnusedBits;
+  const std::uint32_t* line = image.data() + static_cast<std::ptrdiff_t>(top) * wpl;
 
   if (firstWordIdx == lastWordIdx) {
-    const uint32_t mask = firstWordMask & lastWordMask;
+    const std::uint32_t mask = firstWordMask & lastWordMask;
     for (int y = top; y <= bottom; ++y, line += wpl) {
       const int count = countNonZeroBits(line[firstWordIdx] & mask);
       m_data.push_back(count);
@@ -68,19 +81,20 @@ void SlicedHistogram::processHorizontalLines(const BinaryImage& image, const QRe
 }  // SlicedHistogram::processHorizontalLines
 
 void SlicedHistogram::processVerticalLines(const BinaryImage& image, const QRect& area) {
-  m_data.reserve(area.width());
+  m_data.reserve(static_cast<std::size_t>(area.width()));
 
   const int right = area.right();
   const int height = area.height();
   const int wpl = image.wordsPerLine();
-  const uint32_t* const topLine = image.data() + area.top() * wpl;
+  const std::uint32_t* const topLine = image.data() + static_cast<std::ptrdiff_t>(area.top()) * wpl;
 
   for (int x = area.left(); x <= right; ++x) {
-    const uint32_t* pword = topLine + (x >> 5);
-    const int leastSignificantZeroes = 31 - (x & 31);
+    const auto ux = static_cast<unsigned>(x);
+    const std::uint32_t* pword = topLine + (ux >> kWordShift);
+    const unsigned leastSignificantZeroes = kWordMask - (ux & kWordMask);
     int count = 0;
     for (int i = 0; i < height; ++i, pword += wpl) {
-      count += (*pword >> leastSignificantZeroes) & 1;
+      count += static_cast<int>((*pword >> leastSignificantZeroes) & 1U);
     }
     m_data.push_back(count);
   }

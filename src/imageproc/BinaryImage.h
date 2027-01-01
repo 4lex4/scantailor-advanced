@@ -1,13 +1,13 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_IMAGEPROC_BINARYIMAGE_H_
-#define SCANTAILOR_IMAGEPROC_BINARYIMAGE_H_
+#pragma once
 
 #include <QColor>
 #include <QRect>
 #include <QSize>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include "BWColor.h"
@@ -68,14 +68,15 @@ class BinaryImage {
    */
   BinaryImage(const BinaryImage& other);
 
+  static constexpr int kDefaultThreshold{128};
+
   /**
    * \brief Create a new image by copying the contents of a QImage.
    *
    * Colors in a QImage are converted to gray first, and then
    * compared against the provided threshold.
    */
-  // NOLINTNEXTLINE(cppcoreguidelines-avoid-magic-numbers)
-  explicit BinaryImage(const QImage& image, BinaryThreshold threshold = BinaryThreshold(128));
+  explicit BinaryImage(const QImage& image, BinaryThreshold threshold = BinaryThreshold(kDefaultThreshold));
 
   /**
    * \brief Create a new image by copying a part of a QImage.
@@ -86,8 +87,7 @@ class BinaryImage {
    * Colors in a QImage are converted to gray first, and then
    * compared against the provided threshold.
    */
-  // NOLINTNEXTLINE(cppcoreguidelines-avoid-magic-numbers)
-  explicit BinaryImage(const QImage& image, const QRect& rect, BinaryThreshold threshold = BinaryThreshold(128));
+  explicit BinaryImage(const QImage& image, const QRect& rect, BinaryThreshold threshold = BinaryThreshold(kDefaultThreshold));
 
   ~BinaryImage();
 
@@ -240,9 +240,7 @@ class BinaryImage {
   [[nodiscard]] BWColor getPixel(int x, int y) const;
 
  private:
-  class SharedData;
-
-  BinaryImage(int width, int height, SharedData* data);
+  BinaryImage(int width, int height, std::shared_ptr<std::vector<uint32_t>> data);
 
   void copyIfShared();
 
@@ -270,7 +268,7 @@ class BinaryImage {
 
   static int rightmostBitOffset(const uint32_t* line, int offsetLimit, uint32_t modifier);
 
-  SharedData* m_data;
+  std::shared_ptr<std::vector<uint32_t>> m_data;
   int m_width;
   int m_height;
   int m_wpl;  // words per line
@@ -299,4 +297,3 @@ inline bool operator!=(const BinaryImage& lhs, const BinaryImage& rhs) {
   return !(lhs == rhs);
 }
 }  // namespace imageproc
-#endif  // ifndef SCANTAILOR_IMAGEPROC_BINARYIMAGE_H_

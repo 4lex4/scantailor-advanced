@@ -3,15 +3,30 @@
 
 #include "OrthogonalRotation.h"
 
+#include <QRect>
+
+#include <cstddef>
+#include <cstdint>
+#include <stdexcept>
+
+#include "BWColor.h"
 #include "BinaryImage.h"
 #include "RasterOp.h"
 
 namespace imageproc {
-static inline uint32_t mask(int x) {
-  return (uint32_t{1} << 31) >> (x % 32);
+namespace {
+constexpr int kBitsPerWord = 32;
+constexpr unsigned kMsbShift = 31U;
+constexpr int kDeg90 = 90;
+constexpr int kDeg180 = 180;
+constexpr int kDeg270 = 270;
+constexpr int kDeg360 = 360;
+
+inline std::uint32_t mask(int x) {
+  return (std::uint32_t{1} << kMsbShift) >> static_cast<unsigned>(x % kBitsPerWord);
 }
 
-static BinaryImage rotate0(const BinaryImage& src, const QRect& srcRect) {
+BinaryImage rotate0(const BinaryImage& src, const QRect& srcRect) {
   if (srcRect == src.rect()) {
     return src;
   }
@@ -21,15 +36,15 @@ static BinaryImage rotate0(const BinaryImage& src, const QRect& srcRect) {
   return dst;
 }
 
-static BinaryImage rotate90(const BinaryImage& src, const QRect& srcRect) {
+BinaryImage rotate90(const BinaryImage& src, const QRect& srcRect) {
   const int dstW = srcRect.height();
   const int dstH = srcRect.width();
   BinaryImage dst(dstW, dstH);
   dst.fill(BWColor::WHITE);
   const int srcWpl = src.wordsPerLine();
   const int dstWpl = dst.wordsPerLine();
-  const uint32_t* const srcData = src.data() + srcRect.bottom() * srcWpl;
-  uint32_t* dstLine = dst.data();
+  const std::uint32_t* const srcData = src.data() + static_cast<std::ptrdiff_t>(srcRect.bottom()) * srcWpl;
+  std::uint32_t* dstLine = dst.data();
 
   /*
    *   dst
@@ -41,12 +56,12 @@ static BinaryImage rotate90(const BinaryImage& src, const QRect& srcRect) {
 
   for (int dstY = 0; dstY < dstH; ++dstY) {
     const int srcX = srcRect.left() + dstY;
-    const uint32_t* srcPword = srcData + srcX / 32;
-    const uint32_t srcMask = mask(srcX);
+    const std::uint32_t* srcPword = srcData + srcX / kBitsPerWord;
+    const std::uint32_t srcMask = mask(srcX);
 
     for (int dstX = 0; dstX < dstW; ++dstX) {
-      if (*srcPword & srcMask) {
-        dstLine[dstX / 32] |= mask(dstX);
+      if ((*srcPword & srcMask) != 0U) {
+        dstLine[dstX / kBitsPerWord] |= mask(dstX);
       }
       srcPword -= srcWpl;
     }
@@ -56,15 +71,15 @@ static BinaryImage rotate90(const BinaryImage& src, const QRect& srcRect) {
   return dst;
 }
 
-static BinaryImage rotate180(const BinaryImage& src, const QRect& srcRect) {
+BinaryImage rotate180(const BinaryImage& src, const QRect& srcRect) {
   const int dstW = srcRect.width();
   const int dstH = srcRect.height();
   BinaryImage dst(dstW, dstH);
   dst.fill(BWColor::WHITE);
   const int srcWpl = src.wordsPerLine();
   const int dstWpl = dst.wordsPerLine();
-  const uint32_t* srcLine = src.data() + srcRect.bottom() * srcWpl;
-  uint32_t* dstLine = dst.data();
+  const std::uint32_t* srcLine = src.data() + static_cast<std::ptrdiff_t>(srcRect.bottom()) * srcWpl;
+  std::uint32_t* dstLine = dst.data();
 
   /*
    *  dst
@@ -76,8 +91,8 @@ static BinaryImage rotate180(const BinaryImage& src, const QRect& srcRect) {
   for (int dstY = 0; dstY < dstH; ++dstY) {
     int srcX = srcRect.right();
     for (int dstX = 0; dstX < dstW; --srcX, ++dstX) {
-      if (srcLine[srcX / 32] & mask(srcX)) {
-        dstLine[dstX / 32] |= mask(dstX);
+      if ((srcLine[srcX / kBitsPerWord] & mask(srcX)) != 0U) {
+        dstLine[dstX / kBitsPerWord] |= mask(dstX);
       }
     }
 
@@ -87,15 +102,15 @@ static BinaryImage rotate180(const BinaryImage& src, const QRect& srcRect) {
   return dst;
 }
 
-static BinaryImage rotate270(const BinaryImage& src, const QRect& srcRect) {
+BinaryImage rotate270(const BinaryImage& src, const QRect& srcRect) {
   const int dstW = srcRect.height();
   const int dstH = srcRect.width();
   BinaryImage dst(dstW, dstH);
   dst.fill(BWColor::WHITE);
   const int srcWpl = src.wordsPerLine();
   const int dstWpl = dst.wordsPerLine();
-  const uint32_t* const srcData = src.data() + srcRect.top() * srcWpl;
-  uint32_t* dstLine = dst.data();
+  const std::uint32_t* const srcData = src.data() + static_cast<std::ptrdiff_t>(srcRect.top()) * srcWpl;
+  std::uint32_t* dstLine = dst.data();
 
   /*
    *  dst
@@ -107,12 +122,12 @@ static BinaryImage rotate270(const BinaryImage& src, const QRect& srcRect) {
 
   for (int dstY = 0; dstY < dstH; ++dstY) {
     const int srcX = srcRect.right() - dstY;
-    const uint32_t* srcPword = srcData + srcX / 32;
-    const uint32_t srcMask = mask(srcX);
+    const std::uint32_t* srcPword = srcData + srcX / kBitsPerWord;
+    const std::uint32_t srcMask = mask(srcX);
 
     for (int dstX = 0; dstX < dstW; ++dstX) {
-      if (*srcPword & srcMask) {
-        dstLine[dstX / 32] |= mask(dstX);
+      if ((*srcPword & srcMask) != 0U) {
+        dstLine[dstX / kBitsPerWord] |= mask(dstX);
       }
       srcPword += srcWpl;
     }
@@ -121,27 +136,28 @@ static BinaryImage rotate270(const BinaryImage& src, const QRect& srcRect) {
   }
   return dst;
 }
+}  // namespace
 
 BinaryImage orthogonalRotation(const BinaryImage& src, const QRect& srcRect, const int degrees) {
   if (src.isNull() || srcRect.isNull()) {
-    return BinaryImage();
+    return {};
   }
 
   if (srcRect.intersected(src.rect()) != srcRect) {
     throw std::invalid_argument("orthogonalRotation: invalid srcRect");
   }
 
-  switch (degrees % 360) {
+  switch (degrees % kDeg360) {
     case 0:
       return rotate0(src, srcRect);
-    case 90:
-    case -270:
+    case kDeg90:
+    case -kDeg270:
       return rotate90(src, srcRect);
-    case 180:
-    case -180:
+    case kDeg180:
+    case -kDeg180:
       return rotate180(src, srcRect);
-    case 270:
-    case -90:
+    case kDeg270:
+    case -kDeg90:
       return rotate270(src, srcRect);
     default:
       throw std::invalid_argument("orthogonalRotation: invalid angle");

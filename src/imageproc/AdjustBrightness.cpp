@@ -5,7 +5,27 @@
 
 #include <QImage>
 
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <stdexcept>
+
+#include "ImageBits.h"
+
 namespace imageproc {
+namespace {
+constexpr std::uint32_t kRedShift = 16U;
+constexpr std::uint32_t kGreenShift = 8U;
+constexpr std::uint32_t kChannelMask = 0xFFU;
+constexpr std::uint32_t kAlphaMask = 0xFF000000U;
+constexpr long kMinChannel = 0L;
+constexpr long kMaxChannel = 255L;
+constexpr double kYuvWr = 0.299;
+constexpr double kYuvWb = 0.114;
+constexpr double kGrayWr = 11.0 / 32.0;
+constexpr double kGrayWb = 5.0 / 32.0;
+}  // namespace
+
 void adjustBrightness(QImage& rgbImage, const QImage& brightness, const double wr, const double wb) {
   switch (rgbImage.format()) {
     case QImage::Format_RGB32:
@@ -23,10 +43,10 @@ void adjustBrightness(QImage& rgbImage, const QImage& brightness, const double w
     throw std::invalid_argument("adjustBrightness: image and brightness have different sizes");
   }
 
-  auto* rgbLine = reinterpret_cast<uint32_t*>(rgbImage.bits());
+  auto* rgbLine = pixelData<std::uint32_t>(rgbImage);
   const int rgbWpl = rgbImage.bytesPerLine() / 4;
 
-  const uint8_t* brLine = brightness.bits();
+  const std::uint8_t* brLine = brightness.bits();
   const int brBpl = brightness.bytesPerLine();
 
   const int width = rgbImage.width();
@@ -41,24 +61,24 @@ void adjustBrightness(QImage& rgbImage, const QImage& brightness, const double w
 
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
-      uint32_t RGB = rgbLine[x];
-      const double R = (RGB >> 16) & 0xFF;
-      const double G = (RGB >> 8) & 0xFF;
-      const double B = RGB & 0xFF;
+      std::uint32_t RGB = rgbLine[x];
+      const double R = (RGB >> kRedShift) & kChannelMask;
+      const double G = (RGB >> kGreenShift) & kChannelMask;
+      const double B = RGB & kChannelMask;
 
       const double Y = wr * R + wg * G + wb * B;
       const double U = (B - Y) * rWu;
       const double V = (R - Y) * rWv;
 
-      double new_Y = brLine[x];
-      double new_R = new_Y + V * wv;
-      double new_B = new_Y + U * wu;
-      double new_G = (new_Y - new_R * wr - new_B * wb) * rWg;
+      const double new_Y = brLine[x];
+      const double new_R = new_Y + V * wv;
+      const double new_B = new_Y + U * wu;
+      const double new_G = (new_Y - new_R * wr - new_B * wb) * rWg;
 
-      RGB &= 0xFF000000;  // preserve alpha
-      RGB |= uint32_t(qBound(0, int(new_R + 0.5), 255)) << 16;
-      RGB |= uint32_t(qBound(0, int(new_G + 0.5), 255)) << 8;
-      RGB |= uint32_t(qBound(0, int(new_B + 0.5), 255));
+      RGB &= kAlphaMask;  // preserve alpha
+      RGB |= static_cast<std::uint32_t>(std::clamp(std::lround(new_R), kMinChannel, kMaxChannel)) << kRedShift;
+      RGB |= static_cast<std::uint32_t>(std::clamp(std::lround(new_G), kMinChannel, kMaxChannel)) << kGreenShift;
+      RGB |= static_cast<std::uint32_t>(std::clamp(std::lround(new_B), kMinChannel, kMaxChannel));
       rgbLine[x] = RGB;
     }
     rgbLine += rgbWpl;
@@ -67,10 +87,10 @@ void adjustBrightness(QImage& rgbImage, const QImage& brightness, const double w
 }  // adjustBrightness
 
 void adjustBrightnessYUV(QImage& rgbImage, const QImage& brightness) {
-  adjustBrightness(rgbImage, brightness, 0.299, 0.114);
+  adjustBrightness(rgbImage, brightness, kYuvWr, kYuvWb);
 }
 
 void adjustBrightnessGrayscale(QImage& rgbImage, const QImage& brightness) {
-  adjustBrightness(rgbImage, brightness, 11.0 / 32.0, 5.0 / 32.0);
+  adjustBrightness(rgbImage, brightness, kGrayWr, kGrayWb);
 }
 }  // namespace imageproc

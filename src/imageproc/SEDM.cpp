@@ -4,8 +4,19 @@
 
 #include "SEDM.h"
 
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <utility>
+#include <vector>
+
+#include "BWColor.h"
 #include "BinaryImage.h"
+#include "Connectivity.h"
 #include "ConnectivityMap.h"
+#include "FlagOps.h"
 #include "Morphology.h"
 #include "RasterOp.h"
 #include "SeedFill.h"
@@ -25,7 +36,7 @@ SEDM::SEDM(const BinaryImage& image, const DistType distType, const Borders bord
   const int width = m_size.width();
   const int height = m_size.height();
 
-  m_data.resize((width + 2) * (height + 2), INF_DIST);
+  m_data.resize(static_cast<std::size_t>(width + 2) * static_cast<std::size_t>(height + 2), INF_DIST);
   m_stride = width + 2;
   m_plainData = &m_data[0] + m_stride + 1;
 
@@ -49,23 +60,26 @@ SEDM::SEDM(const BinaryImage& image, const DistType distType, const Borders bord
     }
   }
 
-  uint32_t initial_distance[2];
+  std::array<uint32_t, 2> initialDistance{};
   if (distType == DistType::DIST_TO_WHITE) {
-    initial_distance[0] = 0;         // white
-    initial_distance[1] = INF_DIST;  // black
+    initialDistance[0] = 0;         // white
+    initialDistance[1] = INF_DIST;  // black
   } else {
-    initial_distance[0] = INF_DIST;  // white
-    initial_distance[1] = 0;         // black
+    initialDistance[0] = INF_DIST;  // white
+    initialDistance[1] = 0;         // black
   }
 
+  constexpr unsigned int kBitsPerWordShift{5U};
+  constexpr unsigned int kBitsPerWordMask{31U};
   uint32_t* pDist = m_plainData;
   const uint32_t* imgLine = image.data();
   const int imgStride = image.wordsPerLine();
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x, ++pDist) {
-      uint32_t word = imgLine[x >> 5];
-      word >>= 31 - (x & 31);
-      *pDist = initial_distance[word & 1];
+      const auto ux = static_cast<unsigned int>(x);
+      uint32_t word = imgLine[ux >> kBitsPerWordShift];
+      word >>= kBitsPerWordMask - (ux & kBitsPerWordMask);
+      *pDist = initialDistance[word & 1U];
     }
     pDist += 2;
     imgLine += imgStride;
@@ -83,7 +97,7 @@ SEDM::SEDM(ConnectivityMap& cmap) : m_plainData(nullptr), m_size(cmap.size()), m
   const int width = m_size.width();
   const int height = m_size.height();
 
-  m_data.resize((width + 2) * (height + 2), INF_DIST);
+  m_data.resize(static_cast<std::size_t>(width + 2) * static_cast<std::size_t>(height + 2), INF_DIST);
   m_stride = width + 2;
   m_plainData = &m_data[0] + m_stride + 1;
 
@@ -113,7 +127,7 @@ SEDM::SEDM(const SEDM& other)
 SEDM::SEDM(SEDM&& other) noexcept
     : m_data(std::move(other.m_data)),
       m_plainData(other.m_plainData),
-      m_size(std::move(other.m_size)),
+      m_size(other.m_size),
       m_stride(other.m_stride) {
   other.m_plainData = nullptr;
 }
@@ -126,7 +140,7 @@ SEDM& SEDM::operator=(const SEDM& other) {
 SEDM& SEDM::operator=(SEDM&& other) noexcept {
   if (this != &other) {
     m_data = std::move(other.m_data);
-    m_size = std::move(other.m_size);
+    m_size = other.m_size;
     m_stride = other.m_stride;
     m_plainData = other.m_plainData;
     other.m_plainData = nullptr;
@@ -143,7 +157,7 @@ void SEDM::swap(SEDM& other) noexcept {
 
 BinaryImage SEDM::findPeaksDestructive() {
   if (m_size.isEmpty()) {
-    return BinaryImage();
+    return {};
   }
 
   BinaryImage peakCandidates(findPeakCandidatesNonPadded());
@@ -284,9 +298,9 @@ void SEDM::processRows() {
         const int x2 = s[q];
         if ((line[x] != INF_DIST) && (line[x2] != INF_DIST)) {
           int w = (x * x + line[x]) - (x2 * x2 + line[x2]);
-          w /= (x - x2) << 1;
+          w /= (x - x2) * 2;
           ++w;
-          if ((unsigned) w < (unsigned) width) {
+          if (static_cast<unsigned>(w) < static_cast<unsigned>(width)) {
             ++q;
             s[q] = x;
             t[q] = w;
@@ -334,9 +348,9 @@ void SEDM::processRows(ConnectivityMap& cmap) {
         const int x2 = s[q];
         if ((line[x] != INF_DIST) && (line[x2] != INF_DIST)) {
           int w = (x * x + line[x]) - (x2 * x2 + line[x2]);
-          w /= (x - x2) << 1;
+          w /= (x - x2) * 2;
           ++w;
-          if ((unsigned) w < (unsigned) width) {
+          if (static_cast<unsigned>(w) < static_cast<unsigned>(width)) {
             ++q;
             s[q] = x;
             t[q] = w;
@@ -379,12 +393,15 @@ BinaryImage SEDM::buildEqualMapNonPadded(const uint32_t* src1, const uint32_t* s
   const int srcStride = m_stride;
   const uint32_t* src1Line = src1 + srcStride + 1;
   const uint32_t* src2Line = src2 + srcStride + 1;
-  const uint32_t msb = uint32_t{1} << 31;
+  constexpr unsigned int kBitsPerWordShift{5U};
+  constexpr unsigned int kBitsPerWordMask{31U};
+  const uint32_t msb = uint32_t{1} << kBitsPerWordMask;
 
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
       if (std::max(src1Line[x], src2Line[x]) - std::min(src1Line[x], src2Line[x]) == 0) {
-        dstLine[x >> 5] |= msb >> (x & 31);
+        const auto ux = static_cast<unsigned int>(x);
+        dstLine[ux >> kBitsPerWordShift] |= msb >> (ux & kBitsPerWordMask);
       }
     }
     dstLine += dstWpl;
@@ -416,7 +433,7 @@ void SEDM::max3x1(const uint32_t* src, uint32_t* dst) const {
       const uint32_t prev = srcLine[x - 1];
       const uint32_t cur = srcLine[x];
       const uint32_t next = srcLine[x + 1];
-      dstLine[x] = std::max(prev, std::max(cur, next));
+      dstLine[x] = std::max({prev, cur, next});
     }
 
     // Last column (no right neighbors).
@@ -444,7 +461,7 @@ void SEDM::max1x3(const uint32_t* src, uint32_t* dst) const {
       const uint32_t prev = pSrc[x - width];
       const uint32_t cur = pSrc[x];
       const uint32_t next = pSrc[x + width];
-      pDst[x] = std::max(prev, std::max(cur, next));
+      pDst[x] = std::max({prev, cur, next});
     }
 
     pSrc += width;
@@ -467,10 +484,13 @@ void SEDM::incrementMaskedPadded(const BinaryImage& mask) {
   const uint32_t* maskLine = mask.data();
   const int maskWpl = mask.wordsPerLine();
 
-  const uint32_t msb = uint32_t{1} << 31;
+  constexpr unsigned int kBitsPerWordShift{5U};
+  constexpr unsigned int kBitsPerWordMask{31U};
+  const uint32_t msb = uint32_t{1} << kBitsPerWordMask;
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
-      if (maskLine[x >> 5] & (msb >> (x & 31))) {
+      const auto ux = static_cast<unsigned int>(x);
+      if (maskLine[ux >> kBitsPerWordShift] & (msb >> (ux & kBitsPerWordMask))) {
         ++dataLine[x];
       }
     }

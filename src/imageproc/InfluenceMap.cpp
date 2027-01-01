@@ -3,18 +3,33 @@
 
 #include "InfluenceMap.h"
 
+#include <QColor>
 #include <QImage>
+
+#include <cassert>
+#include <cstddef>
+#include <cstdint>
+#include <stdexcept>
+#include <utility>
 
 #include "BinaryImage.h"
 #include "BitOps.h"
 #include "ConnectivityMap.h"
-
-class QImage;
+#include "FastQueue.h"
+#include "ImageBits.h"
 
 namespace imageproc {
-InfluenceMap::InfluenceMap() : m_plainData(nullptr), m_size(), m_stride(0), m_maxLabel(0) {}
+namespace {
+constexpr unsigned kWordShift = 5U;
+constexpr unsigned kWordMask = 31U;
+constexpr unsigned kMsbShift = 31U;
+constexpr std::uint32_t kTransparentWhite = 0x00FFFFFFU;
+constexpr double kMaxHue = 0.99;
+}  // namespace
 
-InfluenceMap::InfluenceMap(const ConnectivityMap& cmap) : m_plainData(nullptr), m_size(), m_stride(0), m_maxLabel(0) {
+InfluenceMap::InfluenceMap() = default;
+
+InfluenceMap::InfluenceMap(const ConnectivityMap& cmap) {
   if (cmap.size().isEmpty()) {
     return;
   }
@@ -22,8 +37,7 @@ InfluenceMap::InfluenceMap(const ConnectivityMap& cmap) : m_plainData(nullptr), 
   init(cmap);
 }
 
-InfluenceMap::InfluenceMap(const ConnectivityMap& cmap, const BinaryImage& mask)
-    : m_plainData(nullptr), m_size(), m_stride(0), m_maxLabel(0) {
+InfluenceMap::InfluenceMap(const ConnectivityMap& cmap, const BinaryImage& mask) {
   if (cmap.size().isEmpty()) {
     return;
   }
@@ -36,7 +50,6 @@ InfluenceMap::InfluenceMap(const ConnectivityMap& cmap, const BinaryImage& mask)
 
 InfluenceMap::InfluenceMap(const InfluenceMap& other)
     : m_data(other.m_data),
-      m_plainData(nullptr),
       m_size(other.size()),
       m_stride(other.stride()),
       m_maxLabel(other.m_maxLabel) {
@@ -45,12 +58,33 @@ InfluenceMap::InfluenceMap(const InfluenceMap& other)
   }
 }
 
+InfluenceMap::InfluenceMap(InfluenceMap&& other) noexcept
+    : m_data(std::move(other.m_data)),
+      m_plainData(other.m_plainData),
+      m_size(other.m_size),
+      m_stride(other.m_stride),
+      m_maxLabel(other.m_maxLabel) {
+  other.m_plainData = nullptr;
+  other.m_size = {};
+  other.m_stride = 0;
+  other.m_maxLabel = 0;
+}
+
 InfluenceMap& InfluenceMap::operator=(const InfluenceMap& other) {
-  InfluenceMap(other).swap(*this);
+  if (this != &other) {
+    InfluenceMap(other).swap(*this);
+  }
   return *this;
 }
 
-void InfluenceMap::swap(InfluenceMap& other) {
+InfluenceMap& InfluenceMap::operator=(InfluenceMap&& other) noexcept {
+  if (this != &other) {
+    InfluenceMap(std::move(other)).swap(*this);
+  }
+  return *this;
+}
+
+void InfluenceMap::swap(InfluenceMap& other) noexcept {
   m_data.swap(other.m_data);
   std::swap(m_plainData, other.m_plainData);
   std::swap(m_size, other.m_size);
@@ -64,14 +98,14 @@ void InfluenceMap::init(const ConnectivityMap& cmap, const BinaryImage* mask) {
 
   m_size = cmap.size();
   m_stride = width;
-  m_data.resize(width * height);
+  m_data.resize(static_cast<std::size_t>(width) * static_cast<std::size_t>(height));
   m_plainData = &m_data[0] + width + 1;
   m_maxLabel = cmap.maxLabel();
 
   FastQueue<Cell*> queue;
 
   Cell* cell = &m_data[0];
-  const uint32_t* label = cmap.paddedData();
+  const std::uint32_t* label = cmap.paddedData();
   for (int i = width * height; i > 0; --i) {
     assert(*label <= cmap.maxLabel());
     cell->label = *label;
@@ -86,15 +120,16 @@ void InfluenceMap::init(const ConnectivityMap& cmap, const BinaryImage* mask) {
   }
 
   if (mask) {
-    const uint32_t* maskLine = mask->data();
+    const std::uint32_t* maskLine = mask->data();
     const int maskStride = mask->wordsPerLine();
     cell = m_plainData;
-    const uint32_t msb = uint32_t{1} << 31;
+    const std::uint32_t msb = std::uint32_t{1} << kMsbShift;
     for (int y = 0; y < height - 2; ++y) {
       for (int x = 0; x < width - 2; ++x, ++cell) {
-        if (maskLine[x >> 5] & (msb >> (x & 31))) {
+        const auto ux = static_cast<unsigned>(x);
+        if ((maskLine[ux >> kWordShift] & (msb >> (ux & kWordMask))) != 0U) {
           if (cell->label == 0) {
-            cell->distSq = ~uint32_t{0};
+            cell->distSq = ~std::uint32_t{0};
           }
         }
       }
@@ -106,7 +141,7 @@ void InfluenceMap::init(const ConnectivityMap& cmap, const BinaryImage* mask) {
     for (int y = 0; y < height - 2; ++y) {
       for (int x = 0; x < width - 2; ++x, ++cell) {
         if (cell->label == 0) {
-          cell->distSq = ~uint32_t{0};
+          cell->distSq = ~std::uint32_t{0};
         }
       }
       cell += 2;
@@ -121,21 +156,21 @@ void InfluenceMap::init(const ConnectivityMap& cmap, const BinaryImage* mask) {
     assert((cell - &m_data[0]) / width < height - 1);
     assert((cell - &m_data[0]) % width > 0);
     assert((cell - &m_data[0]) % width < width - 1);
-    assert(cell->distSq != ~uint32_t{0});
+    assert(cell->distSq != ~std::uint32_t{0});
     assert(cell->label != 0);
     assert(cell->label <= m_maxLabel);
 
-    const int32_t dx2 = cell->vec.x << 1;
-    const int32_t dy2 = cell->vec.y << 1;
+    const std::int32_t dx2 = cell->vec.x * 2;
+    const std::int32_t dy2 = cell->vec.y * 2;
 
     // North-western neighbor.
     Cell* nbh = cell - width - 1;
-    uint32_t newDistSq = cell->distSq + dx2 + dy2 + 2;
+    std::uint32_t newDistSq = cell->distSq + dx2 + dy2 + 2;
     if (newDistSq < nbh->distSq) {
       nbh->label = cell->label;
       nbh->distSq = newDistSq;
-      nbh->vec.x = static_cast<int16_t>(cell->vec.x + 1);
-      nbh->vec.y = static_cast<int16_t>(cell->vec.y + 1);
+      nbh->vec.x = static_cast<std::int16_t>(cell->vec.x + 1);
+      nbh->vec.y = static_cast<std::int16_t>(cell->vec.y + 1);
       queue.push(nbh);
     }
     // Northern neighbor.
@@ -145,7 +180,7 @@ void InfluenceMap::init(const ConnectivityMap& cmap, const BinaryImage* mask) {
       nbh->label = cell->label;
       nbh->distSq = newDistSq;
       nbh->vec.x = cell->vec.x;
-      nbh->vec.y = static_cast<int16_t>(cell->vec.y + 1);
+      nbh->vec.y = static_cast<std::int16_t>(cell->vec.y + 1);
       queue.push(nbh);
     }
 
@@ -155,8 +190,8 @@ void InfluenceMap::init(const ConnectivityMap& cmap, const BinaryImage* mask) {
     if (newDistSq < nbh->distSq) {
       nbh->label = cell->label;
       nbh->distSq = newDistSq;
-      nbh->vec.x = static_cast<int16_t>(cell->vec.x - 1);
-      nbh->vec.y = static_cast<int16_t>(cell->vec.y + 1);
+      nbh->vec.x = static_cast<std::int16_t>(cell->vec.x - 1);
+      nbh->vec.y = static_cast<std::int16_t>(cell->vec.y + 1);
       queue.push(nbh);
     }
     // Eastern neighbor.
@@ -165,7 +200,7 @@ void InfluenceMap::init(const ConnectivityMap& cmap, const BinaryImage* mask) {
     if (newDistSq < nbh->distSq) {
       nbh->label = cell->label;
       nbh->distSq = newDistSq;
-      nbh->vec.x = static_cast<int16_t>(cell->vec.x - 1);
+      nbh->vec.x = static_cast<std::int16_t>(cell->vec.x - 1);
       nbh->vec.y = cell->vec.y;
       queue.push(nbh);
     }
@@ -176,8 +211,8 @@ void InfluenceMap::init(const ConnectivityMap& cmap, const BinaryImage* mask) {
     if (newDistSq < nbh->distSq) {
       nbh->label = cell->label;
       nbh->distSq = newDistSq;
-      nbh->vec.x = static_cast<int16_t>(cell->vec.x - 1);
-      nbh->vec.y = static_cast<int16_t>(cell->vec.y - 1);
+      nbh->vec.x = static_cast<std::int16_t>(cell->vec.x - 1);
+      nbh->vec.y = static_cast<std::int16_t>(cell->vec.y - 1);
       queue.push(nbh);
     }
     // Southern neighbor.
@@ -187,7 +222,7 @@ void InfluenceMap::init(const ConnectivityMap& cmap, const BinaryImage* mask) {
       nbh->label = cell->label;
       nbh->distSq = newDistSq;
       nbh->vec.x = cell->vec.x;
-      nbh->vec.y = static_cast<int16_t>(cell->vec.y - 1);
+      nbh->vec.y = static_cast<std::int16_t>(cell->vec.y - 1);
       queue.push(nbh);
     }
 
@@ -197,8 +232,8 @@ void InfluenceMap::init(const ConnectivityMap& cmap, const BinaryImage* mask) {
     if (newDistSq < nbh->distSq) {
       nbh->label = cell->label;
       nbh->distSq = newDistSq;
-      nbh->vec.x = static_cast<int16_t>(cell->vec.x + 1);
-      nbh->vec.y = static_cast<int16_t>(cell->vec.y - 1);
+      nbh->vec.x = static_cast<std::int16_t>(cell->vec.x + 1);
+      nbh->vec.y = static_cast<std::int16_t>(cell->vec.y - 1);
       queue.push(nbh);
     }
     // Western neighbor.
@@ -207,7 +242,7 @@ void InfluenceMap::init(const ConnectivityMap& cmap, const BinaryImage* mask) {
     if (newDistSq < nbh->distSq) {
       nbh->label = cell->label;
       nbh->distSq = newDistSq;
-      nbh->vec.x = static_cast<int16_t>(cell->vec.x + 1);
+      nbh->vec.x = static_cast<std::int16_t>(cell->vec.x + 1);
       nbh->vec.y = cell->vec.y;
       queue.push(nbh);
     }
@@ -216,36 +251,36 @@ void InfluenceMap::init(const ConnectivityMap& cmap, const BinaryImage* mask) {
 
 QImage InfluenceMap::visualized() const {
   if (m_size.isEmpty()) {
-    return QImage();
+    return {};
   }
 
   const int width = m_size.width();
   const int height = m_size.height();
 
   QImage dst(m_size, QImage::Format_ARGB32);
-  dst.fill(0x00FFFFFF);  // transparent white
+  dst.fill(kTransparentWhite);  // transparent white
   const Cell* srcLine = m_plainData;
   const int srcStride = m_stride;
 
-  auto* dstLine = reinterpret_cast<uint32_t*>(dst.bits());
-  const int dstStride = dst.bytesPerLine() / sizeof(uint32_t);
+  auto* dstLine = pixelData<std::uint32_t>(dst);
+  const int dstStride = dst.bytesPerLine() / static_cast<int>(sizeof(std::uint32_t));
 
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
-      const uint32_t val = srcLine[x].label;
+      const std::uint32_t val = srcLine[x].label;
       if (val == 0) {
         continue;
       }
 
-      const int bitsUnused = countMostSignificantZeroes(val);
-      const uint32_t reversed = reverseBits(val) >> bitsUnused;
-      const uint32_t mask = ~uint32_t{0} >> bitsUnused;
+      const auto bitsUnused = static_cast<unsigned>(countMostSignificantZeroes(val));
+      const std::uint32_t reversed = reverseBits(val) >> bitsUnused;
+      const std::uint32_t mask = ~std::uint32_t{0} >> bitsUnused;
 
-      const double H = 0.99 * (double(reversed) / mask);
+      const double H = kMaxHue * (static_cast<double>(reversed) / mask);
       const double S = 1.0;
       const double V = 1.0;
       QColor color;
-      color.setHsvF(H, S, V, 1.0);
+      color.setHsvF(static_cast<float>(H), static_cast<float>(S), static_cast<float>(V), 1.0F);
 
       dstLine[x] = color.rgba();
     }

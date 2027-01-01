@@ -3,38 +3,58 @@
 
 #include "BackgroundColorCalculator.h"
 
-#include <cassert>
+#include <QColor>
+#include <QImage>
+#include <QPolygonF>
+#include <QRectF>
+#include <Qt>
 
-#include "Binarize.h"
+#include <array>
+#include <cassert>
+#include <cstddef>
+#include <cstdint>
+#include <stdexcept>
+
+#include "BWColor.h"
 #include "BinaryImage.h"
+#include "BinaryThreshold.h"
 #include "Grayscale.h"
-#include "Morphology.h"
+#include "ImageBits.h"
 #include "PolygonRasterizer.h"
 #include "RasterOp.h"
 
 
 namespace imageproc {
 namespace {
+constexpr std::size_t kHistogramSize = BackgroundColorCalculator::kHistogramSize;
+constexpr unsigned kRedShift = 16U;
+constexpr unsigned kGreenShift = 8U;
+constexpr std::uint32_t kChannelMask = 0xFFU;
+constexpr unsigned kWordShift = 5U;
+constexpr unsigned kWordMask = 31U;
+constexpr unsigned kMsbShift = 31U;
+constexpr int kWindowSize = 10;
+
 class RgbHistogram {
  public:
   explicit RgbHistogram(const QImage& img);
 
   RgbHistogram(const QImage& img, const BinaryImage& mask);
 
-  const int* redChannel() const { return m_red; }
+  [[nodiscard]] const std::array<int, kHistogramSize>& redChannel() const { return m_red; }
 
-  const int* greenChannel() const { return m_green; }
+  [[nodiscard]] const std::array<int, kHistogramSize>& greenChannel() const { return m_green; }
 
-  const int* blueChannel() const { return m_blue; }
+  [[nodiscard]] const std::array<int, kHistogramSize>& blueChannel() const { return m_blue; }
 
  private:
   void fromRgbImage(const QImage& img);
 
   void fromRgbImage(const QImage& img, const BinaryImage& mask);
 
-  int m_red[256] = {0};
-  int m_green[256] = {0};
-  int m_blue[256] = {0};
+  std::array<int, kHistogramSize> m_red{};
+  std::array<int, kHistogramSize> m_green{};
+  std::array<int, kHistogramSize> m_blue{};
 };
 
 RgbHistogram::RgbHistogram(const QImage& img) {
@@ -63,38 +83,39 @@ RgbHistogram::RgbHistogram(const QImage& img, const BinaryImage& mask) {
 }
 
 void RgbHistogram::fromRgbImage(const QImage& img) {
-  const auto* imgLine = reinterpret_cast<const uint32_t*>(img.bits());
-  const int imgStride = img.bytesPerLine() / sizeof(uint32_t);
+  const auto* imgLine = pixelData<std::uint32_t>(img);
+  const int imgStride = img.bytesPerLine() / static_cast<int>(sizeof(std::uint32_t));
 
   const int width = img.width();
   const int height = img.height();
 
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
-      ++m_red[(imgLine[x] >> 16) & 0xff];
-      ++m_green[(imgLine[x] >> 8) & 0xff];
-      ++m_blue[imgLine[x] & 0xff];
+      ++m_red[(imgLine[x] >> kRedShift) & kChannelMask];
+      ++m_green[(imgLine[x] >> kGreenShift) & kChannelMask];
+      ++m_blue[imgLine[x] & kChannelMask];
     }
     imgLine += imgStride;
   }
 }
 
 void RgbHistogram::fromRgbImage(const QImage& img, const BinaryImage& mask) {
-  const auto* imgLine = reinterpret_cast<const uint32_t*>(img.bits());
-  const int imgStride = img.bytesPerLine() / sizeof(uint32_t);
-  const uint32_t* maskLine = mask.data();
+  const auto* imgLine = pixelData<std::uint32_t>(img);
+  const int imgStride = img.bytesPerLine() / static_cast<int>(sizeof(std::uint32_t));
+  const std::uint32_t* maskLine = mask.data();
   const int maskStride = mask.wordsPerLine();
 
   const int width = img.width();
   const int height = img.height();
-  const uint32_t msb = uint32_t{1} << 31;
+  const std::uint32_t msb = std::uint32_t{1} << kMsbShift;
 
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
-      if (maskLine[x >> 5] & (msb >> (x & 31))) {
-        ++m_red[(imgLine[x] >> 16) & 0xff];
-        ++m_green[(imgLine[x] >> 8) & 0xff];
-        ++m_blue[imgLine[x] & 0xff];
+      const auto ux = static_cast<unsigned>(x);
+      if ((maskLine[ux >> kWordShift] & (msb >> (ux & kWordMask))) != 0U) {
+        ++m_red[(imgLine[x] >> kRedShift) & kChannelMask];
+        ++m_green[(imgLine[x] >> kGreenShift) & kChannelMask];
+        ++m_blue[imgLine[x] & kChannelMask];
       }
     }
     imgLine += imgStride;
@@ -102,10 +123,12 @@ void RgbHistogram::fromRgbImage(const QImage& img, const BinaryImage& mask) {
   }
 }
 
-void grayHistToArray(int* rawHist, GrayscaleHistogram hist) {
-  for (int i = 0; i < 256; ++i) {
-    rawHist[i] = hist[i];
+std::array<int, kHistogramSize> grayHistToArray(const GrayscaleHistogram& hist) {
+  std::array<int, kHistogramSize> rawHist{};
+  for (std::size_t i = 0; i < kHistogramSize; ++i) {
+    rawHist[i] = hist[static_cast<int>(i)];
   }
+  return rawHist;
 }
 
 void checkImageIsValid(const QImage& img) {
@@ -119,20 +142,19 @@ void checkImageIsValid(const QImage& img) {
 }
 }  // namespace
 
-uint8_t BackgroundColorCalculator::calcDominantLevel(const int* hist) {
-  int integral_hist[256];
+uint8_t BackgroundColorCalculator::calcDominantLevel(const std::array<int, kHistogramSize>& hist) {
+  std::array<int, kHistogramSize> integral_hist{};
   integral_hist[0] = hist[0];
-  for (int i = 1; i < 256; ++i) {
+  for (std::size_t i = 1; i < kHistogramSize; ++i) {
     integral_hist[i] = hist[i] + integral_hist[i - 1];
   }
 
-  const int numColors = 256;
-  const int windowSize = 10;
+  const int numColors = static_cast<int>(kHistogramSize);
 
   int bestPos = 0;
-  int bestSum = integral_hist[windowSize - 1];
-  for (int i = 1; i <= numColors - windowSize; ++i) {
-    const int sum = integral_hist[i + windowSize - 1] - integral_hist[i - 1];
+  int bestSum = integral_hist[kWindowSize - 1];
+  for (int i = 1; i <= numColors - kWindowSize; ++i) {
+    const int sum = integral_hist[i + kWindowSize - 1] - integral_hist[i - 1];
     if (sum > bestSum) {
       bestSum = sum;
       bestPos = i;
@@ -140,7 +162,7 @@ uint8_t BackgroundColorCalculator::calcDominantLevel(const int* hist) {
   }
 
   int halfSum = 0;
-  for (int i = bestPos; i < bestPos + windowSize; ++i) {
+  for (int i = bestPos; i < bestPos + kWindowSize; ++i) {
     halfSum += hist[i];
     if (halfSum >= bestSum / 2) {
       return static_cast<uint8_t>(i);
@@ -185,16 +207,15 @@ QColor BackgroundColorCalculator::calcDominantBackgroundColor(const QImage& img,
 QColor BackgroundColorCalculator::calcDominantColor(const QImage& img, const BinaryImage& backgroundMask) {
   if ((img.format() == QImage::Format_Indexed8) && img.isGrayscale()) {
     const GrayscaleHistogram hist(img, backgroundMask);
-    int rawHist[256];
-    grayHistToArray(rawHist, hist);
-    uint8_t dominantGray = calcDominantLevel(rawHist);
-    return QColor(dominantGray, dominantGray, dominantGray);
+    const auto rawHist = grayHistToArray(hist);
+    const uint8_t dominantGray = calcDominantLevel(rawHist);
+    return {dominantGray, dominantGray, dominantGray};
   } else {
     const RgbHistogram hist(img, backgroundMask);
-    uint8_t dominantRed = calcDominantLevel(hist.redChannel());
-    uint8_t dominantGreen = calcDominantLevel(hist.greenChannel());
-    uint8_t dominantBlue = calcDominantLevel(hist.blueChannel());
-    return QColor(dominantRed, dominantGreen, dominantBlue);
+    const uint8_t dominantRed = calcDominantLevel(hist.redChannel());
+    const uint8_t dominantGreen = calcDominantLevel(hist.greenChannel());
+    const uint8_t dominantBlue = calcDominantLevel(hist.blueChannel());
+    return {dominantRed, dominantGreen, dominantBlue};
   }
 }
 }  // namespace imageproc

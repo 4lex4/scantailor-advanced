@@ -140,7 +140,7 @@ class SkewFinder : private NonCopyable {
   double m_maxAngle;
   double m_minAngle;
   double m_accuracy;
-  double m_resolutionRatio;
+  double m_resolutionRatio{1.0};
   int m_coarseReduction;
   int m_fineReduction;
 };

@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_IMAGEPROC_DRAWOVER_H_
-#define SCANTAILOR_IMAGEPROC_DRAWOVER_H_
+#pragma once
 
 class QImage;
 class QRect;
@@ -25,4 +24,3 @@ namespace imageproc {
  */
 void drawOver(QImage& dst, const QRect& dstRect, const QImage& src, const QRect& srcRect);
 }  // namespace imageproc
-#endif

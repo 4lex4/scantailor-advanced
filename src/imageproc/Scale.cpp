@@ -4,15 +4,24 @@
 #include "Scale.h"
 
 #include <cassert>
+#include <cstddef>
+#include <cstdint>
+#include <stdexcept>
 
 #include "GrayImage.h"
 
 namespace imageproc {
+namespace {
+constexpr unsigned int kSubpixelShift{5U};
+constexpr unsigned int kSubpixelScale{1U << kSubpixelShift};
+constexpr unsigned int kSubpixelMask{kSubpixelScale - 1U};
+constexpr unsigned int kSubpixelAreaShift{kSubpixelShift * 2U};
+
 /**
  * This is an optimized implementation for the case when every destination
  * pixel maps exactly to a M x N block of source pixels.
  */
-static GrayImage scaleDownIntGrayToGray(const GrayImage& src, const QSize& dstSize) {
+GrayImage scaleDownIntGrayToGray(const GrayImage& src, const QSize& dstSize) {
   const int sw = src.width();
   const int sh = src.height();
   const int dw = dstSize.width();
@@ -20,7 +29,7 @@ static GrayImage scaleDownIntGrayToGray(const GrayImage& src, const QSize& dstSi
 
   const int xscale = sw / dw;
   const int yscale = sh / dh;
-  const int totalArea = xscale * yscale;
+  const auto totalArea = static_cast<unsigned int>(xscale * yscale);
 
   GrayImage dst(dstSize);
 
@@ -45,7 +54,7 @@ static GrayImage scaleDownIntGrayToGray(const GrayImage& src, const QSize& dstSi
         }
       }
 
-      const unsigned pixValue = (grayLevel + (totalArea >> 1)) / totalArea;
+      const unsigned pixValue = (grayLevel + (totalArea >> 1U)) / totalArea;
       assert(pixValue < 256);
       dstLine[dx] = static_cast<uint8_t>(pixValue);
     }
@@ -60,7 +69,7 @@ static GrayImage scaleDownIntGrayToGray(const GrayImage& src, const QSize& dstSi
  * This is an optimized implementation for the case when every destination
  * pixel maps to a single source pixel (possibly to a part of it).
  */
-static GrayImage scaleUpIntGrayToGray(const GrayImage& src, const QSize& dstSize) {
+GrayImage scaleUpIntGrayToGray(const GrayImage& src, const QSize& dstSize) {
   const int sw = src.width();
   const int sh = src.height();
   const int dw = dstSize.width();
@@ -106,15 +115,16 @@ static GrayImage scaleUpIntGrayToGray(const GrayImage& src, const QSize& dstSize
  * int(ratio * (dst_limit - 1)) / 32 < src_limit - 1
  * \endcode
  */
-static double calc32xRatio1(const int dst, const int src) {
+double calc32xRatio1(const int dst, const int src) {
   assert(dst > 0);
   assert(src > 0);
 
-  int src32 = src << 5;
-  double ratio = (double) src32 / dst;
-  while ((int(ratio * (dst - 1)) >> 5) + 1 >= src) {
+  constexpr int kScale{static_cast<int>(kSubpixelScale)};
+  int src32 = src * kScale;
+  double ratio = static_cast<double>(src32) / dst;
+  while (static_cast<int>(ratio * (dst - 1)) >= (src - 1) * kScale) {
     --src32;
-    ratio = (double) src32 / dst;
+    ratio = static_cast<double>(src32) / dst;
   }
   return ratio;
 }
@@ -124,7 +134,7 @@ static double calc32xRatio1(const int dst, const int src) {
  * the destination image is larger than the source image both
  * horizontally and vertically.
  */
-static GrayImage scaleUpGrayToGray(const GrayImage& src, const QSize& dstSize) {
+GrayImage scaleUpGrayToGray(const GrayImage& src, const QSize& dstSize) {
   const int sw = src.width();
   const int sh = src.height();
   const int dw = dstSize.width();
@@ -141,18 +151,18 @@ static GrayImage scaleUpGrayToGray(const GrayImage& src, const QSize& dstSize) {
   const int dstStride = dst.stride();
 
   for (int dy = 0; dy < dh; ++dy, dstLine += dstStride) {
-    const auto sy32 = (int) (dy * dy2sy32);
-    const int sy = sy32 >> 5;
-    const unsigned topFraction = 32 - (sy32 & 31);
-    const unsigned bottomFraction = sy32 & 31;
+    const auto sy32 = static_cast<unsigned int>(dy * dy2sy32);
+    const int sy = static_cast<int>(sy32 >> kSubpixelShift);
+    const unsigned topFraction = kSubpixelScale - (sy32 & kSubpixelMask);
+    const unsigned bottomFraction = sy32 & kSubpixelMask;
     assert(sy + 1 < sh);  // calc32xRatio1() ensures that.
-    const uint8_t* srcLine = srcData + sy * srcStride;
+    const uint8_t* srcLine = srcData + static_cast<std::ptrdiff_t>(sy) * srcStride;
 
     for (int dx = 0; dx < dw; ++dx) {
-      const auto sx32 = (int) (dx * dx2sx32);
-      const int sx = sx32 >> 5;
-      const unsigned leftFraction = 32 - (sx32 & 31);
-      const unsigned rightFraction = sx32 & 31;
+      const auto sx32 = static_cast<unsigned int>(dx * dx2sx32);
+      const int sx = static_cast<int>(sx32 >> kSubpixelShift);
+      const unsigned leftFraction = kSubpixelScale - (sx32 & kSubpixelMask);
+      const unsigned rightFraction = sx32 & kSubpixelMask;
       assert(sx + 1 < sw);  // calc32xRatio1() ensures that.
       unsigned grayLevel = 0;
 
@@ -165,8 +175,8 @@ static GrayImage scaleUpGrayToGray(const GrayImage& src, const QSize& dstSize) {
       --psrc;
       grayLevel += *psrc * leftFraction * bottomFraction;
 
-      const unsigned totalArea = 32 * 32;
-      const unsigned pixValue = (grayLevel + (totalArea >> 1)) / totalArea;
+      constexpr unsigned totalArea{kSubpixelScale * kSubpixelScale};
+      const unsigned pixValue = (grayLevel + (totalArea >> 1U)) / totalArea;
       assert(pixValue < 256);
       dstLine[dx] = static_cast<uint8_t>(pixValue);
     }
@@ -181,15 +191,16 @@ static GrayImage scaleUpGrayToGray(const GrayImage& src, const QSize& dstSize) {
  * (int(ratio * dst_limit) - 1) / 32 < src_limit
  * \endcode
  */
-static double calc32xRatio2(const int dst, const int src) {
+double calc32xRatio2(const int dst, const int src) {
   assert(dst > 0);
   assert(src > 0);
 
-  int src32 = src << 5;
-  double ratio = (double) src32 / dst;
-  while ((int(ratio * dst) - 1) >> 5 >= src) {
+  constexpr int kScale{static_cast<int>(kSubpixelScale)};
+  int src32 = src * kScale;
+  double ratio = static_cast<double>(src32) / dst;
+  while (static_cast<int>(ratio * dst) - 1 >= src * kScale) {
     --src32;
-    ratio = (double) src32 / dst;
+    ratio = static_cast<double>(src32) / dst;
   }
   return ratio;
 }
@@ -197,7 +208,7 @@ static double calc32xRatio2(const int dst, const int src) {
 /**
  * This is a generic implementation of the scaling algorithm.
  */
-static GrayImage scaleGrayToGray(const GrayImage& src, const QSize& dstSize) {
+GrayImage scaleGrayToGray(const GrayImage& src, const QSize& dstSize) {
   const int sw = src.width();
   const int sh = src.height();
   const int dw = dstSize.width();
@@ -224,28 +235,28 @@ static GrayImage scaleGrayToGray(const GrayImage& src, const QSize& dstSize) {
   const int srcStride = src.stride();
   const int dstStride = dst.stride();
 
-  int sy32bottom = 0;
+  unsigned int sy32bottom{0};
   for (int dy1 = 1; dy1 <= dh; ++dy1, dstLine += dstStride) {
-    const int sy32top = sy32bottom;
-    sy32bottom = (int) (dy1 * dy2sy32);
-    const int sytop = sy32top >> 5;
-    const int sybottom = (sy32bottom - 1) >> 5;
-    const unsigned topFraction = 32 - (sy32top & 31);
-    const unsigned bottomFraction = sy32bottom - (sybottom << 5);
+    const unsigned int sy32top = sy32bottom;
+    sy32bottom = static_cast<unsigned int>(dy1 * dy2sy32);
+    const int sytop = static_cast<int>(sy32top >> kSubpixelShift);
+    const int sybottom = static_cast<int>((sy32bottom - 1U) >> kSubpixelShift);
+    const unsigned topFraction = kSubpixelScale - (sy32top & kSubpixelMask);
+    const unsigned bottomFraction = sy32bottom - (static_cast<unsigned int>(sybottom) << kSubpixelShift);
     assert(sybottom < sh);  // calc32xRatio2() ensures that.
-    const unsigned topArea = topFraction << 5;
-    const unsigned bottomArea = bottomFraction << 5;
+    const unsigned topArea = topFraction << kSubpixelShift;
+    const unsigned bottomArea = bottomFraction << kSubpixelShift;
 
-    const uint8_t* const srcLineConst = srcData + sytop * srcStride;
+    const uint8_t* const srcLineConst = srcData + static_cast<std::ptrdiff_t>(sytop) * srcStride;
 
-    int sx32right = 0;
+    unsigned int sx32right{0};
     for (int dx = 0; dx < dw; ++dx) {
-      const int sx32left = sx32right;
-      sx32right = (int) ((dx + 1) * dx2sx32);
-      const int sxleft = sx32left >> 5;
-      const int sxright = (sx32right - 1) >> 5;
-      const unsigned leftFraction = 32 - (sx32left & 31);
-      const unsigned rightFraction = sx32right - (sxright << 5);
+      const unsigned int sx32left = sx32right;
+      sx32right = static_cast<unsigned int>((dx + 1) * dx2sx32);
+      const int sxleft = static_cast<int>(sx32left >> kSubpixelShift);
+      const int sxright = static_cast<int>((sx32right - 1U) >> kSubpixelShift);
+      const unsigned leftFraction = kSubpixelScale - (sx32left & kSubpixelMask);
+      const unsigned rightFraction = sx32right - (static_cast<unsigned int>(sxright) << kSubpixelShift);
       assert(sxright < sw);  // calc32xRatio2() ensures that.
       const uint8_t* srcLine = srcLineConst;
       unsigned grayLevel = 0;
@@ -259,7 +270,7 @@ static GrayImage scaleGrayToGray(const GrayImage& src, const QSize& dstSize) {
           // dst pixel maps to a horizontal line of src pixels
           const unsigned vertFraction = sy32bottom - sy32top;
           const unsigned leftArea = vertFraction * leftFraction;
-          const unsigned middleArea = vertFraction << 5;
+          const unsigned middleArea = vertFraction << kSubpixelShift;
           const unsigned rightArea = vertFraction * rightFraction;
 
           grayLevel += srcLine[sxleft] * leftArea;
@@ -274,7 +285,7 @@ static GrayImage scaleGrayToGray(const GrayImage& src, const QSize& dstSize) {
         // dst pixel maps to a vertical line of src pixels
         const unsigned horFraction = sx32right - sx32left;
         const unsigned topArea = horFraction * topFraction;
-        const unsigned middleArea = horFraction << 5;
+        const unsigned middleArea = horFraction << kSubpixelShift;
         const unsigned bottomArea = horFraction * bottomFraction;
 
         grayLevel += srcLine[sxleft] * topArea;
@@ -289,8 +300,8 @@ static GrayImage scaleGrayToGray(const GrayImage& src, const QSize& dstSize) {
         grayLevel += srcLine[sxleft] * bottomArea;
       } else {
         // dst pixel maps to a block of src pixels
-        const unsigned leftArea = leftFraction << 5;
-        const unsigned rightArea = rightFraction << 5;
+        const unsigned leftArea = leftFraction << kSubpixelShift;
+        const unsigned rightArea = rightFraction << kSubpixelShift;
         const unsigned topleftArea = topFraction * leftFraction;
         const unsigned toprightArea = topFraction * rightFraction;
         const unsigned bottomleftArea = bottomFraction * leftFraction;
@@ -313,7 +324,7 @@ static GrayImage scaleGrayToGray(const GrayImage& src, const QSize& dstSize) {
           grayLevel += srcLine[sxleft] * leftArea;
 
           for (int sx = sxleft + 1; sx < sxright; ++sx) {
-            grayLevel += srcLine[sx] << (5 + 5);
+            grayLevel += static_cast<unsigned int>(srcLine[sx]) << kSubpixelAreaShift;
           }
 
           grayLevel += srcLine[sxright] * rightArea;
@@ -333,13 +344,14 @@ static GrayImage scaleGrayToGray(const GrayImage& src, const QSize& dstSize) {
       }
 
       const unsigned totalArea = (sy32bottom - sy32top) * (sx32right - sx32left);
-      const unsigned pixValue = (grayLevel + (totalArea >> 1)) / totalArea;
+      const unsigned pixValue = (grayLevel + (totalArea >> 1U)) / totalArea;
       assert(pixValue < 256);
       dstLine[dx] = static_cast<uint8_t>(pixValue);
     }
   }
   return dst;
 }  // scaleGrayToGray
+}  // anonymous namespace
 
 GrayImage scaleToGray(const GrayImage& src, const QSize& dstSize) {
   if (src.isNull()) {

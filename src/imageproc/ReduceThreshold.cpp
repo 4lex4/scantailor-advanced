@@ -3,10 +3,34 @@
 
 #include "ReduceThreshold.h"
 
+#include <array>
 #include <cassert>
+#include <cstddef>
+#include <cstdint>
+#include <stdexcept>
+#include <utility>
+
+#include "BinaryImage.h"
 
 namespace imageproc {
 namespace {
+constexpr std::size_t kLutSize = 128;
+constexpr std::uint32_t kLutMask = 0x7FU;
+constexpr int kBitsPerWord = 32;
+constexpr int kWordRemainder = 31;
+constexpr int kMaxThreshold = 4;
+constexpr unsigned kShift1 = 1U;
+constexpr unsigned kShift4 = 4U;
+constexpr unsigned kShift8 = 8U;
+constexpr unsigned kShift9 = 9U;
+constexpr unsigned kShift12 = 12U;
+constexpr unsigned kShift16 = 16U;
+constexpr unsigned kShift17 = 17U;
+constexpr unsigned kShift20 = 20U;
+constexpr unsigned kShift24 = 24U;
+constexpr unsigned kShift25 = 25U;
+constexpr unsigned kShift28 = 28U;
+
 /**
  * This lookup table is filled like this:
  * \code
@@ -21,7 +45,7 @@ namespace {
  * \endcode
  * We take every other byte because bit 0 doesn't matter here.
  */
-const uint8_t compressBitsLut[128]
+constexpr std::array<std::uint8_t, kLutSize> compressBitsLut
     = {0x0, 0x1, 0x0, 0x1, 0x2, 0x3, 0x2, 0x3, 0x0, 0x1, 0x0, 0x1, 0x2, 0x3, 0x2, 0x3, 0x4, 0x5, 0x4, 0x5, 0x6, 0x7,
        0x6, 0x7, 0x4, 0x5, 0x4, 0x5, 0x6, 0x7, 0x6, 0x7, 0x0, 0x1, 0x0, 0x1, 0x2, 0x3, 0x2, 0x3, 0x0, 0x1, 0x0, 0x1,
        0x2, 0x3, 0x2, 0x3, 0x4, 0x5, 0x4, 0x5, 0x6, 0x7, 0x6, 0x7, 0x4, 0x5, 0x4, 0x5, 0x6, 0x7, 0x6, 0x7, 0x8, 0x9,
@@ -33,12 +57,11 @@ const uint8_t compressBitsLut[128]
  * Throw away every other bit starting with bit 0 and
  * pack the remaining bits into the upper half of a word.
  */
-inline uint32_t compressBitsUpperHalf(const uint32_t bits) {
-  uint32_t r;
-  r = compressBitsLut[(bits >> 25) /*& 0x7F*/] << 28;
-  r |= compressBitsLut[(bits >> 17) & 0x7F] << 24;
-  r |= compressBitsLut[(bits >> 9) & 0x7F] << 20;
-  r |= compressBitsLut[(bits >> 1) & 0x7F] << 16;
+inline std::uint32_t compressBitsUpperHalf(const std::uint32_t bits) {
+  std::uint32_t r = static_cast<std::uint32_t>(compressBitsLut[bits >> kShift25]) << kShift28;
+  r |= static_cast<std::uint32_t>(compressBitsLut[(bits >> kShift17) & kLutMask]) << kShift24;
+  r |= static_cast<std::uint32_t>(compressBitsLut[(bits >> kShift9) & kLutMask]) << kShift20;
+  r |= static_cast<std::uint32_t>(compressBitsLut[(bits >> kShift1) & kLutMask]) << kShift16;
   return r;
 }
 
@@ -46,48 +69,47 @@ inline uint32_t compressBitsUpperHalf(const uint32_t bits) {
  * Throw away every other bit starting with bit 0 and
  * pack the remaining bits into the lower half of a word.
  */
-inline uint32_t compressBitsLowerHalf(const uint32_t bits) {
-  uint32_t r;
-  r = compressBitsLut[(bits >> 25) /*& 0x7F*/] << 12;
-  r |= compressBitsLut[(bits >> 17) & 0x7F] << 8;
-  r |= compressBitsLut[(bits >> 9) & 0x7F] << 4;
-  r |= compressBitsLut[(bits >> 1) & 0x7F];
+inline std::uint32_t compressBitsLowerHalf(const std::uint32_t bits) {
+  std::uint32_t r = static_cast<std::uint32_t>(compressBitsLut[bits >> kShift25]) << kShift12;
+  r |= static_cast<std::uint32_t>(compressBitsLut[(bits >> kShift17) & kLutMask]) << kShift8;
+  r |= static_cast<std::uint32_t>(compressBitsLut[(bits >> kShift9) & kLutMask]) << kShift4;
+  r |= static_cast<std::uint32_t>(compressBitsLut[(bits >> kShift1) & kLutMask]);
   return r;
 }
 
-inline uint32_t threshold1(const uint32_t top, const uint32_t bottom) {
-  uint32_t word = top | bottom;
-  word |= word << 1;
+inline std::uint32_t threshold1(const std::uint32_t top, const std::uint32_t bottom) {
+  std::uint32_t word = top | bottom;
+  word |= word << kShift1;
   return word;
 }
 
-inline uint32_t threshold2(const uint32_t top, const uint32_t bottom) {
-  uint32_t word1 = top & bottom;
-  word1 |= word1 << 1;
-  uint32_t word2 = top | bottom;
-  word2 &= word2 << 1;
+inline std::uint32_t threshold2(const std::uint32_t top, const std::uint32_t bottom) {
+  std::uint32_t word1 = top & bottom;
+  word1 |= word1 << kShift1;
+  std::uint32_t word2 = top | bottom;
+  word2 &= word2 << kShift1;
   return word1 | word2;
 }
 
-inline uint32_t threshold3(const uint32_t top, const uint32_t bottom) {
-  uint32_t word1 = top | bottom;
-  word1 &= word1 << 1;
-  uint32_t word2 = top & bottom;
-  word2 |= word2 << 1;
+inline std::uint32_t threshold3(const std::uint32_t top, const std::uint32_t bottom) {
+  std::uint32_t word1 = top | bottom;
+  word1 &= word1 << kShift1;
+  std::uint32_t word2 = top & bottom;
+  word2 |= word2 << kShift1;
   return word1 & word2;
 }
 
-inline uint32_t threshold4(const uint32_t top, const uint32_t bottom) {
-  uint32_t word = top & bottom;
-  word &= word << 1;
+inline std::uint32_t threshold4(const std::uint32_t top, const std::uint32_t bottom) {
+  std::uint32_t word = top & bottom;
+  word &= word << kShift1;
   return word;
 }
 }  // namespace
 
-ReduceThreshold::ReduceThreshold(const BinaryImage& image) : m_image(image) {}
+ReduceThreshold::ReduceThreshold(BinaryImage image) : m_image(std::move(image)) {}
 
 ReduceThreshold& ReduceThreshold::reduce(const int threshold) {
-  if ((threshold < 1) || (threshold > 4)) {
+  if ((threshold < 1) || (threshold > kMaxThreshold)) {
     throw std::invalid_argument("ReduceThreshold: invalid threshold");
   }
 
@@ -112,70 +134,68 @@ ReduceThreshold& ReduceThreshold::reduce(const int threshold) {
 
   const int dstWpl = dst.wordsPerLine();
   const int srcWpl = src.wordsPerLine();
-  const int stepsPerLine = (dstW * 2 + 31) / 32;
+  const int stepsPerLine = (dstW * 2 + kWordRemainder) / kBitsPerWord;
   assert(stepsPerLine <= srcWpl);
   assert(stepsPerLine / 2 <= dstWpl);
 
-  const uint32_t* srcLine = src.data();
-  uint32_t* dstLine = dst.data();
-
-  uint32_t word;
+  const std::uint32_t* srcLine = src.data();
+  std::uint32_t* dstLine = dst.data();
 
   if (threshold == 1) {
     for (int i = dstH; i > 0; --i) {
       for (int j = 0; j < stepsPerLine; j += 2) {
-        word = threshold1(srcLine[j], srcLine[j + srcWpl]);
+        const std::uint32_t word = threshold1(srcLine[j], srcLine[j + srcWpl]);
         dstLine[j / 2] = compressBitsUpperHalf(word);
       }
       for (int j = 1; j < stepsPerLine; j += 2) {
-        word = threshold1(srcLine[j], srcLine[j + srcWpl]);
+        const std::uint32_t word = threshold1(srcLine[j], srcLine[j + srcWpl]);
         dstLine[j / 2] |= compressBitsLowerHalf(word);
       }
-      srcLine += srcWpl * 2;
+      srcLine += static_cast<std::ptrdiff_t>(srcWpl) * 2;
       dstLine += dstWpl;
     }
   } else if (threshold == 2) {
     for (int i = dstH; i > 0; --i) {
       for (int j = 0; j < stepsPerLine; j += 2) {
-        word = threshold2(srcLine[j], srcLine[j + srcWpl]);
+        const std::uint32_t word = threshold2(srcLine[j], srcLine[j + srcWpl]);
         dstLine[j / 2] = compressBitsUpperHalf(word);
       }
       for (int j = 1; j < stepsPerLine; j += 2) {
-        word = threshold2(srcLine[j], srcLine[j + srcWpl]);
+        const std::uint32_t word = threshold2(srcLine[j], srcLine[j + srcWpl]);
         dstLine[j / 2] |= compressBitsLowerHalf(word);
       }
-      srcLine += srcWpl * 2;
+      srcLine += static_cast<std::ptrdiff_t>(srcWpl) * 2;
       dstLine += dstWpl;
     }
   } else if (threshold == 3) {
     for (int i = dstH; i > 0; --i) {
       for (int j = 0; j < stepsPerLine; j += 2) {
-        word = threshold3(srcLine[j], srcLine[j + srcWpl]);
+        const std::uint32_t word = threshold3(srcLine[j], srcLine[j + srcWpl]);
         dstLine[j / 2] = compressBitsUpperHalf(word);
       }
       for (int j = 1; j < stepsPerLine; j += 2) {
-        word = threshold3(srcLine[j], srcLine[j + srcWpl]);
+        const std::uint32_t word = threshold3(srcLine[j], srcLine[j + srcWpl]);
         dstLine[j / 2] |= compressBitsLowerHalf(word);
       }
-      srcLine += srcWpl * 2;
+      srcLine += static_cast<std::ptrdiff_t>(srcWpl) * 2;
       dstLine += dstWpl;
     }
-  } else if (threshold == 4) {
+  } else if (threshold == kMaxThreshold) {
     for (int i = dstH; i > 0; --i) {
       for (int j = 0; j < stepsPerLine; j += 2) {
-        word = threshold4(srcLine[j], srcLine[j + srcWpl]);
+        const std::uint32_t word = threshold4(srcLine[j], srcLine[j + srcWpl]);
         dstLine[j / 2] = compressBitsUpperHalf(word);
       }
       for (int j = 1; j < stepsPerLine; j += 2) {
-        word = threshold4(srcLine[j], srcLine[j + srcWpl]);
+        const std::uint32_t word = threshold4(srcLine[j], srcLine[j + srcWpl]);
         dstLine[j / 2] |= compressBitsLowerHalf(word);
       }
-      srcLine += srcWpl * 2;
+      srcLine += static_cast<std::ptrdiff_t>(srcWpl) * 2;
       dstLine += dstWpl;
     }
   }
 
-  m_image = dst;
+  m_image = std::move(dst);
   return *this;
 }  // ReduceThreshold::reduce
 
@@ -190,38 +210,36 @@ void ReduceThreshold::reduceHorLine(const int threshold) {
 
   BinaryImage dst(src.width() / 2, 1);
 
-  const int stepsPerLine = (dst.width() * 2 + 31) / 32;
-  const uint32_t* srcLine = src.data();
-  uint32_t* dstLine = dst.data();
+  const int stepsPerLine = (dst.width() * 2 + kWordRemainder) / kBitsPerWord;
+  const std::uint32_t* srcLine = src.data();
+  std::uint32_t* dstLine = dst.data();
   assert(stepsPerLine <= src.wordsPerLine());
   assert(stepsPerLine / 2 <= dst.wordsPerLine());
-
-  uint32_t word;
 
   switch (threshold) {
     case 1:
     case 2:
       for (int j = 0; j < stepsPerLine; j += 2) {
-        word = srcLine[j];
-        word |= word << 1;
+        std::uint32_t word = srcLine[j];
+        word |= word << kShift1;
         dstLine[j / 2] = compressBitsUpperHalf(word);
       }
       for (int j = 1; j < stepsPerLine; j += 2) {
-        word = srcLine[j];
-        word |= word << 1;
+        std::uint32_t word = srcLine[j];
+        word |= word << kShift1;
         dstLine[j / 2] |= compressBitsLowerHalf(word);
       }
       break;
     case 3:
-    case 4:
+    case kMaxThreshold:
       for (int j = 0; j < stepsPerLine; j += 2) {
-        word = srcLine[j];
-        word &= word << 1;
+        std::uint32_t word = srcLine[j];
+        word &= word << kShift1;
         dstLine[j / 2] = compressBitsUpperHalf(word);
       }
       for (int j = 1; j < stepsPerLine; j += 2) {
-        word = srcLine[j];
-        word &= word << 1;
+        std::uint32_t word = srcLine[j];
+        word &= word << kShift1;
         dstLine[j / 2] |= compressBitsLowerHalf(word);
       }
       break;
@@ -229,7 +247,7 @@ void ReduceThreshold::reduceHorLine(const int threshold) {
       break;
   }
 
-  m_image = dst;
+  m_image = std::move(dst);
 }  // ReduceThreshold::reduceHorLine
 
 void ReduceThreshold::reduceVertLine(const int threshold) {
@@ -246,23 +264,23 @@ void ReduceThreshold::reduceVertLine(const int threshold) {
 
   const int srcWpl = src.wordsPerLine();
   const int dstWpl = dst.wordsPerLine();
-  const uint32_t* srcLine = src.data();
-  uint32_t* dstLine = dst.data();
+  const std::uint32_t* srcLine = src.data();
+  std::uint32_t* dstLine = dst.data();
 
   switch (threshold) {
     case 1:
     case 2:
       for (int i = dstH; i > 0; --i) {
         dstLine[0] = srcLine[0] | srcLine[srcWpl];
-        srcLine += srcWpl * 2;
+        srcLine += static_cast<std::ptrdiff_t>(srcWpl) * 2;
         dstLine += dstWpl;
       }
       break;
     case 3:
-    case 4:
+    case kMaxThreshold:
       for (int i = dstH; i > 0; --i) {
         dstLine[0] = srcLine[0] & srcLine[srcWpl];
-        srcLine += srcWpl * 2;
+        srcLine += static_cast<std::ptrdiff_t>(srcWpl) * 2;
         dstLine += dstWpl;
       }
       break;
@@ -270,6 +288,6 @@ void ReduceThreshold::reduceVertLine(const int threshold) {
       break;
   }
 
-  m_image = dst;
+  m_image = std::move(dst);
 }  // ReduceThreshold::reduceVertLine
 }  // namespace imageproc

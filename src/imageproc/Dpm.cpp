@@ -6,6 +6,8 @@
 #include <Constants.h>
 
 #include <QImage>
+#include <QSize>
+#include <QtNumeric>
 
 #include "Dpi.h"
 
@@ -22,9 +24,9 @@ bool Dpm::isNull() const {
 
 QSize Dpm::toSize() const {
   if (isNull()) {
-    return QSize();
+    return {};
   } else {
-    return QSize(m_xDpm, m_yDpm);
+    return {m_xDpm, m_yDpm};
   }
 }
 

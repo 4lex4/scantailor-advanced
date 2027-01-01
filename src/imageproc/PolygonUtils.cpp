@@ -5,19 +5,22 @@
 
 #include <QLineF>
 #include <QPolygonF>
+#include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <cstddef>
+#include <vector>
 
 namespace imageproc {
-const double PolygonUtils::ROUNDING_MULTIPLIER = 1 << 12;
+const double PolygonUtils::ROUNDING_MULTIPLIER = 1U << 12U;
 const double PolygonUtils::ROUNDING_RECIP_MULTIPLIER = 1.0 / ROUNDING_MULTIPLIER;
 
 class PolygonUtils::Before {
  public:
   bool operator()(const QPointF& lhs, const QPointF& rhs) const { return compare(lhs, rhs) < 0; }
 
-  bool operator()(const QLineF& lhs, const QLineF& rhs) {
-    int comp = compare(lhs.p1(), rhs.p1());
+  bool operator()(const QLineF& lhs, const QLineF& rhs) const {
+    const int comp = compare(lhs.p1(), rhs.p1());
     if (comp != 0) {
       return comp < 0;
     }
@@ -82,17 +85,18 @@ bool PolygonUtils::fuzzyCompare(const QPolygonF& poly1, const QPolygonF& poly2) 
     return false;
   }
 
-  std::sort(edges1.begin(), edges1.end(), Before());
-  std::sort(edges2.begin(), edges2.end(), Before());
+  std::ranges::sort(edges1, Before());
+  std::ranges::sort(edges2, Before());
   return fuzzyCompareImpl(edges1, edges2);
 }  // PolygonUtils::fuzzyCompare
 
 QPointF PolygonUtils::roundPoint(const QPointF& p) {
-  return QPointF(roundValue(p.x()), roundValue(p.y()));
+  return {roundValue(p.x()), roundValue(p.y())};
 }
 
 double PolygonUtils::roundValue(const double val) {
-  return std::floor(val * ROUNDING_MULTIPLIER + 0.5) * ROUNDING_RECIP_MULTIPLIER;
+  constexpr double kHalf{0.5};
+  return std::floor(val * ROUNDING_MULTIPLIER + kHalf) * ROUNDING_RECIP_MULTIPLIER;
 }
 
 std::vector<QLineF> PolygonUtils::extractAndNormalizeEdges(const QPolygonF& poly) {
@@ -122,8 +126,8 @@ void PolygonUtils::maybeAddNormalizedEdge(std::vector<QLineF>& edges, const QPoi
 
 bool PolygonUtils::fuzzyCompareImpl(const std::vector<QLineF>& lines1, const std::vector<QLineF>& lines2) {
   assert(lines1.size() == lines2.size());
-  const size_t size = lines1.size();
-  for (size_t i = 0; i < size; ++i) {
+  const std::size_t size = lines1.size();
+  for (std::size_t i = 0; i < size; ++i) {
     if (!fuzzyCompareImpl(lines1[i], lines2[i])) {
       return false;
     }
@@ -166,10 +170,10 @@ QPolygonF PolygonUtils::convexHull(std::vector<QPointF> pointCloud) {
 
   const auto n = static_cast<int>(pointCloud.size());
   int k = 0;
-  std::vector<QPointF> hull(n * 2);
+  std::vector<QPointF> hull(static_cast<std::size_t>(n) * 2);
 
   // Sort points by x, then y.
-  std::sort(pointCloud.begin(), pointCloud.end(), LexicographicPointComparator());
+  std::ranges::sort(pointCloud, LexicographicPointComparator());
 
   // Build lower hull.
   for (int i = 0; i < n; ++i) {

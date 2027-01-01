@@ -105,19 +105,19 @@ constexpr E operator~(E v) noexcept {
 template <typename E>
   requires std::is_enum_v<E>
 constexpr bool has_flag(E value, E flag) noexcept {
-  return (value & flag) == flag;
+  return (to_underlying(value) & to_underlying(flag)) == to_underlying(flag);
 }
 
 template <typename E>
   requires std::is_enum_v<E>
 constexpr bool any_of(E value, E mask) noexcept {
-  return (value & mask) != static_cast<E>(0);
+  return (to_underlying(value) & to_underlying(mask)) != 0;
 }
 
 template <typename E>
   requires std::is_enum_v<E>
 constexpr bool has_any(E value, E flags) noexcept {
-  return (value & flags) != static_cast<E>(0);
+  return (to_underlying(value) & to_underlying(flags)) != 0;
 }
 
 

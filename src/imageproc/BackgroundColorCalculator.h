@@ -1,9 +1,10 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_IMAGEPROC_BACKGROUNDCOLORCALCULATOR_H_
-#define SCANTAILOR_IMAGEPROC_BACKGROUNDCOLORCALCULATOR_H_
+#pragma once
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 
 class QImage;
@@ -16,6 +17,8 @@ class BinaryImage;
 
 class BackgroundColorCalculator {
  public:
+  static constexpr std::size_t kHistogramSize{256};
+
   static QColor calcDominantBackgroundColor(const QImage& img);
 
   static QColor calcDominantBackgroundColor(const QImage& img, const BinaryImage& mask);
@@ -23,11 +26,8 @@ class BackgroundColorCalculator {
   static QColor calcDominantBackgroundColor(const QImage& img, const QPolygonF& cropArea);
 
  private:
-  static uint8_t calcDominantLevel(const int* hist);
+  static uint8_t calcDominantLevel(const std::array<int, kHistogramSize>& hist);
 
   static QColor calcDominantColor(const QImage& img, const BinaryImage& backgroundMask);
 };
 }  // namespace imageproc
-
-
-#endif  // SCANTAILOR_IMAGEPROC_BACKGROUNDCOLORCALCULATOR_H_

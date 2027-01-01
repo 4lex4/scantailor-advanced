@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_IMAGEPROC_GRAYRASTEROP_H_
-#define SCANTAILOR_IMAGEPROC_GRAYRASTEROP_H_
+#pragma once
 
 #include <QPoint>
 #include <QRect>
@@ -55,7 +54,10 @@ class GRopDst {
 template <typename Arg>
 class GRopInvert {
  public:
-  static uint8_t transform(uint8_t src, uint8_t dst) { return uint8_t(0xff) - Arg::transform(src, dst); }
+  static uint8_t transform(uint8_t src, uint8_t dst) {
+    constexpr uint8_t kMaxGray = 0xFFU;
+    return kMaxGray - Arg::transform(src, dst);
+  }
 };
 
 
@@ -73,7 +75,7 @@ class GRopClippedSubtract {
   static uint8_t transform(uint8_t src, uint8_t dst) {
     const uint8_t lhs = Lhs::transform(src, dst);
     const uint8_t rhs = Rhs::transform(src, dst);
-    return lhs > rhs ? lhs - rhs : uint8_t(0);
+    return lhs > rhs ? lhs - rhs : static_cast<uint8_t>(0);
   }
 };
 
@@ -111,7 +113,9 @@ class GRopClippedAdd {
     const unsigned lhs = Lhs::transform(src, dst);
     const unsigned rhs = Rhs::transform(src, dst);
     const unsigned sum = lhs + rhs;
-    return sum < 256 ? static_cast<uint8_t>(sum) : uint8_t(255);
+    constexpr unsigned kGrayLevels = 256U;
+    constexpr uint8_t kMaxGray = 255U;
+    return sum < kGrayLevels ? static_cast<uint8_t>(sum) : kMaxGray;
   }
 };
 
@@ -192,4 +196,3 @@ void grayRasterOp(GrayImage& dst, const GrayImage& src) {
   }
 }
 }  // namespace imageproc
-#endif  // ifndef SCANTAILOR_IMAGEPROC_GRAYRASTEROP_H_

@@ -27,7 +27,7 @@ class ConnCompEraser : private NonCopyable {
    *        avoid unnecessary copy-on-write.
    * \param conn Defines which neighbouring pixels are considered to be connected.
    */
-  ConnCompEraser(const BinaryImage& image, Connectivity conn);
+  ConnCompEraser(BinaryImage image, Connectivity conn);
 
   /**
    * \brief Erase the next connected component and return its bounding box.
@@ -83,13 +83,13 @@ class ConnCompEraser : private NonCopyable {
   static void clearBit(uint32_t* line, int x);
 
   BinaryImage m_image;
-  uint32_t* m_line;
-  const int m_width;
-  const int m_height;
-  const int m_wpl;
-  const Connectivity m_connectivity;
+  uint32_t* m_line{nullptr};
+  int m_width;
+  int m_height;
+  int m_wpl;
+  Connectivity m_connectivity;
   std::stack<Segment> m_segStack;
-  int m_x;
-  int m_y;
+  int m_x{0};
+  int m_y{0};
 };
 }  // namespace imageproc

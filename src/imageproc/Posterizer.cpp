@@ -3,15 +3,43 @@
 
 #include "Posterizer.h"
 
-#include <cassert>
-#include <cstdint>
-#include <list>
-#include <set>
-#include <unordered_set>
+#include <QColor>
+#include <QImage>
+#include <QList>
+#include <QRgb>
+#include <QtNumeric>
 
-#include "BinaryImage.h"
+#include <algorithm>
+#include <array>
+#include <cassert>
+#include <cstddef>
+#include <cstdint>
+#include <iterator>
+#include <list>
+#include <stdexcept>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+
+#include "ImageBits.h"
 
 namespace imageproc {
+namespace {
+constexpr int kMaxLevel = 255;
+constexpr double kMaxLevelD = 255.0;
+constexpr std::size_t kMaxPaletteSize = 256;
+constexpr std::uint32_t kBlackRgb = 0xFF000000U;
+constexpr std::uint32_t kWhiteRgb = 0xFFFFFFFFU;
+constexpr unsigned kRedShift = 16U;
+constexpr unsigned kGreenShift = 8U;
+constexpr double kNormThreshold = 0.0005;  // mustn't be larger than (1 / 256)
+constexpr double kGrayOffset = 0.28;
+constexpr double kGrayDivisor = 0.72;
+constexpr double kGrayFactor = 0.1;
+constexpr double kDarkLightness = 0.5;
+constexpr double kLightLightness = 0.8;
+}  // namespace
+
 Posterizer::Posterizer(int level,
                        bool normalize,
                        bool forceBlackAndWhite,
@@ -22,37 +50,37 @@ Posterizer::Posterizer(int level,
       m_forceBlackAndWhite(forceBlackAndWhite),
       m_normalizeBlackLevel(normalizeBlackLevel),
       m_normalizeWhiteLevel(normalizeWhiteLevel) {
-  if ((level < 2) || (level > 255)) {
+  if ((level < 2) || (level > kMaxLevel)) {
     throw std::invalid_argument("Posterizer: level must be a value between 2 and 255 inclusive");
   }
 }
 
 namespace {
-QVector<QRgb> paletteFromRgb(const QImage& image) {
-  std::unordered_set<uint32_t> colorSet;
+QList<QRgb> paletteFromRgb(const QImage& image) {
+  std::unordered_set<std::uint32_t> colorSet;
 
   const int width = image.width();
   const int height = image.height();
 
-  const auto* imgLine = reinterpret_cast<const uint32_t*>(image.bits());
-  const int imgStride = image.bytesPerLine() / sizeof(uint32_t);
+  const auto* imgLine = pixelData<std::uint32_t>(image);
+  const int imgStride = image.bytesPerLine() / static_cast<int>(sizeof(std::uint32_t));
 
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
-      uint32_t color = imgLine[x];
+      const std::uint32_t color = imgLine[x];
       colorSet.insert(color);
     }
     imgLine += imgStride;
   }
 
-  QVector<QRgb> palette(colorSet.size());
-  std::copy(colorSet.begin(), colorSet.end(), std::back_inserter(palette));
+  QList<QRgb> palette;
+  palette.reserve(static_cast<QList<QRgb>::size_type>(colorSet.size()));
+  std::ranges::copy(colorSet, std::back_inserter(palette));
   return palette;
 }
 }  // namespace
 
-QVector<QRgb> Posterizer::buildPalette(const QImage& image) {
-  std::unordered_map<uint32_t, int> paletteMap;
+QList<QRgb> Posterizer::buildPalette(const QImage& image) {
   switch (image.format()) {
     case QImage::Format_Indexed8:
       return image.colorTable();
@@ -71,11 +99,11 @@ QImage Posterizer::convertToIndexed(const QImage& image) {
   return convertToIndexed(image, buildPalette(image));
 }
 
-QImage Posterizer::convertToIndexed(const QImage& image, const QVector<QRgb>& palette) {
+QImage Posterizer::convertToIndexed(const QImage& image, const QList<QRgb>& palette) {
   if (image.format() == QImage::Format_Indexed8) {
     return image;
   }
-  if (palette.size() > 256) {
+  if (std::cmp_greater(palette.size(), kMaxPaletteSize)) {
     return image;
   }
 
@@ -85,15 +113,15 @@ QImage Posterizer::convertToIndexed(const QImage& image, const QVector<QRgb>& pa
   const int width = image.width();
   const int height = image.height();
 
-  const auto* imgLine = reinterpret_cast<const uint32_t*>(image.bits());
-  const int imgStride = image.bytesPerLine() / sizeof(uint32_t);
+  const auto* imgLine = pixelData<std::uint32_t>(image);
+  const int imgStride = image.bytesPerLine() / static_cast<int>(sizeof(std::uint32_t));
 
-  uint8_t* dstLine = dst.bits();
+  std::uint8_t* dstLine = dst.bits();
   const int dstStride = dst.bytesPerLine();
 
-  std::unordered_map<uint32_t, uint8_t> colorToIndex;
+  std::unordered_map<std::uint32_t, std::uint8_t> colorToIndex;
   for (int i = 0; i < palette.size(); ++i) {
-    colorToIndex[palette[i]] = static_cast<uint8_t>(i);
+    colorToIndex[palette[i]] = static_cast<std::uint8_t>(i);
   }
 
   for (int y = 0; y < height; ++y) {
@@ -110,21 +138,21 @@ QImage Posterizer::convertToIndexed(const QImage& image, const QVector<QRgb>& pa
 }
 
 namespace {
-std::unordered_map<uint32_t, int> paletteFromIndexedWithStatistics(const QImage& image) {
-  std::unordered_map<uint32_t, int> palette;
+std::unordered_map<std::uint32_t, int> paletteFromIndexedWithStatistics(const QImage& image) {
+  std::unordered_map<std::uint32_t, int> palette;
 
   const int width = image.width();
   const int height = image.height();
 
-  const uint8_t* imgLine = image.bits();
+  const std::uint8_t* imgLine = image.bits();
   const int imgStride = image.bytesPerLine();
 
-  QVector<QRgb> colorTable = image.colorTable();
+  const QList<QRgb> colorTable = image.colorTable();
 
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
-      uint8_t colorIndex = imgLine[x];
-      uint32_t color = colorTable[colorIndex];
+      const std::uint8_t colorIndex = imgLine[x];
+      const std::uint32_t color = colorTable[colorIndex];
       ++palette[color];
     }
     imgLine += imgStride;
@@ -132,18 +160,18 @@ std::unordered_map<uint32_t, int> paletteFromIndexedWithStatistics(const QImage&
   return palette;
 }
 
-std::unordered_map<uint32_t, int> paletteFromRgbWithStatistics(const QImage& image) {
-  std::unordered_map<uint32_t, int> palette;
+std::unordered_map<std::uint32_t, int> paletteFromRgbWithStatistics(const QImage& image) {
+  std::unordered_map<std::uint32_t, int> palette;
 
   const int width = image.width();
   const int height = image.height();
 
-  const auto* imgLine = reinterpret_cast<const uint32_t*>(image.bits());
-  const int imgStride = image.bytesPerLine() / sizeof(uint32_t);
+  const auto* imgLine = pixelData<std::uint32_t>(image);
+  const int imgStride = image.bytesPerLine() / static_cast<int>(sizeof(std::uint32_t));
 
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
-      uint32_t color = imgLine[x];
+      const std::uint32_t color = imgLine[x];
       ++palette[color];
     }
     imgLine += imgStride;
@@ -151,11 +179,11 @@ std::unordered_map<uint32_t, int> paletteFromRgbWithStatistics(const QImage& ima
   return palette;
 }
 
-void remapColorsInIndexedImage(QImage& image, const std::unordered_map<uint32_t, uint32_t>& colorMap) {
-  std::unordered_map<uint32_t, uint8_t> colorToIndexMap;
-  uint8_t index = 0;
+void remapColorsInIndexedImage(QImage& image, const std::unordered_map<std::uint32_t, std::uint32_t>& colorMap) {
+  std::unordered_map<std::uint32_t, std::uint8_t> colorToIndexMap;
+  std::uint8_t index = 0;
   for (const auto& srcAndDstColors : colorMap) {
-    if (colorToIndexMap.find(srcAndDstColors.second) == colorToIndexMap.end()) {
+    if (!colorToIndexMap.contains(srcAndDstColors.second)) {
       colorToIndexMap[srcAndDstColors.second] = index++;
     }
   }
@@ -164,22 +192,22 @@ void remapColorsInIndexedImage(QImage& image, const std::unordered_map<uint32_t,
     const int width = image.width();
     const int height = image.height();
 
-    uint8_t* imgLine = image.bits();
+    std::uint8_t* imgLine = image.bits();
     const int imgStride = image.bytesPerLine();
 
-    QVector<QRgb> colorTable = image.colorTable();
+    const QList<QRgb> colorTable = image.colorTable();
 
     for (int y = 0; y < height; ++y) {
       for (int x = 0; x < width; ++x) {
-        uint32_t color = colorTable[imgLine[x]];
-        uint32_t newColor = colorMap.at(color);
+        const std::uint32_t color = colorTable[imgLine[x]];
+        const std::uint32_t newColor = colorMap.at(color);
         imgLine[x] = colorToIndexMap[newColor];
       }
       imgLine += imgStride;
     }
   }
 
-  QVector<QRgb> newColorTable(colorToIndexMap.size());
+  QList<QRgb> newColorTable(static_cast<QList<QRgb>::size_type>(colorToIndexMap.size()));
   for (const auto& colorAndIndex : colorToIndexMap) {
     newColorTable[colorAndIndex.second] = colorAndIndex.first;
   }
@@ -187,58 +215,59 @@ void remapColorsInIndexedImage(QImage& image, const std::unordered_map<uint32_t,
   image.setColorTable(newColorTable);
 }
 
-void remapColorsInRgbImage(QImage& image, const std::unordered_map<uint32_t, uint32_t>& colorMap) {
+void remapColorsInRgbImage(QImage& image, const std::unordered_map<std::uint32_t, std::uint32_t>& colorMap) {
   const int width = image.width();
   const int height = image.height();
 
-  auto* imgLine = reinterpret_cast<uint32_t*>(image.bits());
-  const int imgStride = image.bytesPerLine() / sizeof(uint32_t);
+  auto* imgLine = pixelData<std::uint32_t>(image);
+  const int imgStride = image.bytesPerLine() / static_cast<int>(sizeof(std::uint32_t));
 
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
-      uint32_t color = imgLine[x];
+      const std::uint32_t color = imgLine[x];
       imgLine[x] = colorMap.at(color);
     }
     imgLine += imgStride;
   }
 }
 
-QVector<QRgb> paletteFromColorMap(const std::unordered_map<uint32_t, uint32_t>& colorMap) {
-  std::unordered_set<uint32_t> colorSet;
+QList<QRgb> paletteFromColorMap(const std::unordered_map<std::uint32_t, std::uint32_t>& colorMap) {
+  std::unordered_set<std::uint32_t> colorSet;
   for (const auto& srcAndDstColors : colorMap) {
     colorSet.insert(srcAndDstColors.second);
   }
 
-  QVector<QRgb> palette(static_cast<int>(colorSet.size()));
-  std::copy(colorSet.begin(), colorSet.end(), std::back_inserter(palette));
+  QList<QRgb> palette;
+  palette.reserve(static_cast<QList<QRgb>::size_type>(colorSet.size()));
+  std::ranges::copy(colorSet, std::back_inserter(palette));
   return palette;
 }
 
-std::unordered_map<uint32_t, uint32_t> normalizePalette(const QImage& image,
-                                                        const std::unordered_map<uint32_t, int>& palette,
-                                                        const int normalizeBlackLevel = 0,
-                                                        const int normalizeWhiteLevel = 255) {
+std::unordered_map<std::uint32_t, std::uint32_t> normalizePalette(
+    const QImage& image,
+    const std::unordered_map<std::uint32_t, int>& palette,
+    const int normalizeBlackLevel = 0,
+    const int normalizeWhiteLevel = kMaxLevel) {
   const int pixelCount = image.width() * image.height();
-  const double threshold = 0.0005;  // mustn't be larger than (1 / 256)
 
-  int minLevel = 255;
+  int minLevel = kMaxLevel;
   int maxLevel = 0;
   {
     // Build RGB histogram from colors with statistics
-    int red_hist[256] = {};
-    int green_hist[256] = {};
-    int blue_hist[256] = {};
+    std::array<int, kMaxPaletteSize> red_hist{};
+    std::array<int, kMaxPaletteSize> green_hist{};
+    std::array<int, kMaxPaletteSize> blue_hist{};
     for (const auto& colorAndStat : palette) {
-      const uint32_t color = colorAndStat.first;
+      const std::uint32_t color = colorAndStat.first;
       const int statistics = colorAndStat.second;
 
-      if (color == 0xff000000u) {
+      if (color == kBlackRgb) {
         red_hist[normalizeBlackLevel] += statistics;
         green_hist[normalizeBlackLevel] += statistics;
         blue_hist[normalizeBlackLevel] += statistics;
         continue;
       }
-      if (color == 0xffffffffu) {
+      if (color == kWhiteRgb) {
         red_hist[normalizeWhiteLevel] += statistics;
         green_hist[normalizeWhiteLevel] += statistics;
         blue_hist[normalizeWhiteLevel] += statistics;
@@ -251,40 +280,36 @@ std::unordered_map<uint32_t, uint32_t> normalizePalette(const QImage& image,
     }
 
     // Find the max and min levels discarding a noise
-    for (int level = 0; level < 256; ++level) {
-      if (((double(red_hist[level]) / pixelCount) >= threshold)
-          || ((double(green_hist[level]) / pixelCount) >= threshold)
-          || ((double(blue_hist[level]) / pixelCount) >= threshold)) {
-        if (level < minLevel) {
-          minLevel = level;
-        }
-        if (level > maxLevel) {
-          maxLevel = level;
-        }
+    for (int level = 0; std::cmp_less(level, kMaxPaletteSize); ++level) {
+      if (((static_cast<double>(red_hist[level]) / pixelCount) >= kNormThreshold)
+          || ((static_cast<double>(green_hist[level]) / pixelCount) >= kNormThreshold)
+          || ((static_cast<double>(blue_hist[level]) / pixelCount) >= kNormThreshold)) {
+        minLevel = std::min(minLevel, level);
+        maxLevel = std::max(maxLevel, level);
       }
     }
 
     assert(maxLevel >= minLevel);
   }
 
-  std::unordered_map<uint32_t, uint32_t> colorToNormalizedMap;
+  std::unordered_map<std::uint32_t, std::uint32_t> colorToNormalizedMap;
   for (const auto& colorAndStat : palette) {
-    const uint32_t color = colorAndStat.first;
-    if (color == 0xff000000u) {
-      colorToNormalizedMap[0xff000000u] = 0xff000000u;
+    const std::uint32_t color = colorAndStat.first;
+    if (color == kBlackRgb) {
+      colorToNormalizedMap[kBlackRgb] = kBlackRgb;
       continue;
     }
-    if (color == 0xffffffffu) {
-      colorToNormalizedMap[0xffffffffu] = 0xffffffffu;
+    if (color == kWhiteRgb) {
+      colorToNormalizedMap[kWhiteRgb] = kWhiteRgb;
       continue;
     }
 
-    int normalizedRed = qRound((double(qRed(color) - minLevel) / (maxLevel - minLevel)) * 255);
-    int normalizedGreen = qRound((double(qGreen(color) - minLevel) / (maxLevel - minLevel)) * 255);
-    int normalizedBlue = qRound((double(qBlue(color) - minLevel) / (maxLevel - minLevel)) * 255);
-    normalizedRed = qBound(0, normalizedRed, 255);
-    normalizedGreen = qBound(0, normalizedGreen, 255);
-    normalizedBlue = qBound(0, normalizedBlue, 255);
+    int normalizedRed = qRound((static_cast<double>(qRed(color) - minLevel) / (maxLevel - minLevel)) * kMaxLevel);
+    int normalizedGreen = qRound((static_cast<double>(qGreen(color) - minLevel) / (maxLevel - minLevel)) * kMaxLevel);
+    int normalizedBlue = qRound((static_cast<double>(qBlue(color) - minLevel) / (maxLevel - minLevel)) * kMaxLevel);
+    normalizedRed = std::clamp(normalizedRed, 0, kMaxLevel);
+    normalizedGreen = std::clamp(normalizedGreen, 0, kMaxLevel);
+    normalizedBlue = std::clamp(normalizedBlue, 0, kMaxLevel);
 
     colorToNormalizedMap[color] = qRgb(normalizedRed, normalizedGreen, normalizedBlue);
   }
@@ -295,8 +320,8 @@ bool isGray(const QColor& color) {
   const double saturation = color.saturationF();
   const double value = color.valueF();
 
-  const double coefficient = std::max(.0, ((std::max(saturation, value) - 0.28) / 0.72)) + 1;
-  return (saturation * value) < (0.1 * coefficient);
+  const double coefficient = std::max(0.0, ((std::max(saturation, value) - kGrayOffset) / kGrayDivisor)) + 1.0;
+  return (saturation * value) < (kGrayFactor * coefficient);
 }
 
 void makeGrayBlackOrWhiteInPlace(QRgb& rgb, const QRgb& normalized) {
@@ -305,26 +330,26 @@ void makeGrayBlackOrWhiteInPlace(QRgb& rgb, const QRgb& normalized) {
   if (isGray(color)) {
     const int grayLevel = qGray(normalized);
     const QColor grayColor = QColor(grayLevel, grayLevel, grayLevel).toHsl();
-    if (grayColor.lightnessF() <= 0.5) {
-      rgb = 0xff000000u;
-    } else if (grayColor.lightnessF() >= 0.8) {
-      rgb = 0xffffffffu;
+    if (grayColor.lightnessF() <= kDarkLightness) {
+      rgb = kBlackRgb;
+    } else if (grayColor.lightnessF() >= kLightLightness) {
+      rgb = kWhiteRgb;
     }
   }
 }
 }  // namespace
 
 QImage Posterizer::posterize(const QImage& image) const {
-  if ((m_level == 255) && !m_normalize && !m_forceBlackAndWhite) {
+  if ((m_level == kMaxLevel) && !m_normalize && !m_forceBlackAndWhite) {
     return image;
   }
 
-  std::unordered_map<uint32_t, uint32_t> oldToNewColorMap;
-  size_t newColorTableSize;
+  std::unordered_map<std::uint32_t, std::uint32_t> oldToNewColorMap;
+  std::size_t newColorTableSize = 0;
 
   {
     // Get the palette with statistics.
-    std::unordered_map<uint32_t, int> paletteStatMap;
+    std::unordered_map<std::uint32_t, int> paletteStatMap;
     switch (image.format()) {
       case QImage::Format_Indexed8:
         paletteStatMap = paletteFromIndexedWithStatistics(image);
@@ -338,31 +363,31 @@ QImage Posterizer::posterize(const QImage& image) const {
     }
 
     // We have to normalize palette in order posterization to work with pale images.
-    std::unordered_map<uint32_t, uint32_t> colorToNormalizedMap
+    std::unordered_map<std::uint32_t, std::uint32_t> colorToNormalizedMap
         = normalizePalette(image, paletteStatMap, m_normalizeBlackLevel, m_normalizeWhiteLevel);
 
     // Build color groups resulted from splitting RGB space
-    std::unordered_map<uint32_t, std::list<uint32_t>> groupMap;
-    const double levelStride = 255.0 / m_level;
+    std::unordered_map<std::uint32_t, std::list<std::uint32_t>> groupMap;
+    const double levelStride = kMaxLevelD / m_level;
     for (const auto& colorAndStat : paletteStatMap) {
-      const uint32_t color = colorAndStat.first;
-      const uint32_t normalizedColor = colorToNormalizedMap[color];
+      const std::uint32_t color = colorAndStat.first;
+      const std::uint32_t normalizedColor = colorToNormalizedMap[color];
 
-      const auto redGroupIdx = static_cast<int>(qRed(normalizedColor) / levelStride);
-      const auto blueGroupIdx = static_cast<int>(qGreen(normalizedColor) / levelStride);
-      const auto greenGroupIdx = static_cast<int>(qBlue(normalizedColor) / levelStride);
+      const auto redGroupIdx = static_cast<std::uint32_t>(qRed(normalizedColor) / levelStride);
+      const auto blueGroupIdx = static_cast<std::uint32_t>(qGreen(normalizedColor) / levelStride);
+      const auto greenGroupIdx = static_cast<std::uint32_t>(qBlue(normalizedColor) / levelStride);
 
-      auto group = static_cast<uint32_t>((redGroupIdx << 16) | (greenGroupIdx << 8) | (blueGroupIdx));
+      const std::uint32_t group = (redGroupIdx << kRedShift) | (greenGroupIdx << kGreenShift) | blueGroupIdx;
 
       groupMap[group].push_back(color);
     }
 
     // Find the most often occurring color in the group and map the other colors in the group to that.
     for (const auto& groupAndColors : groupMap) {
-      const std::list<uint32_t>& colors = groupAndColors.second;
+      const std::list<std::uint32_t>& colors = groupAndColors.second;
       assert(!colors.empty());
 
-      uint32_t mostOftenColorInGroup = *colors.begin();
+      std::uint32_t mostOftenColorInGroup = *colors.begin();
       for (auto it = ++colors.begin(); it != colors.end(); ++it) {
         if (paletteStatMap[*it] > paletteStatMap[mostOftenColorInGroup]) {
           mostOftenColorInGroup = *it;
@@ -371,13 +396,13 @@ QImage Posterizer::posterize(const QImage& image) const {
 
       if (m_forceBlackAndWhite) {
         if (m_normalize) {
-          colorToNormalizedMap[0xff000000u] = 0xff000000u;
-          colorToNormalizedMap[0xffffffffu] = 0xffffffffu;
+          colorToNormalizedMap[kBlackRgb] = kBlackRgb;
+          colorToNormalizedMap[kWhiteRgb] = kWhiteRgb;
         }
         makeGrayBlackOrWhiteInPlace(mostOftenColorInGroup, colorToNormalizedMap[mostOftenColorInGroup]);
       }
 
-      for (const uint32_t& color : colors) {
+      for (const std::uint32_t& color : colors) {
         oldToNewColorMap[color] = m_normalize ? colorToNormalizedMap[mostOftenColorInGroup] : mostOftenColorInGroup;
       }
     }
@@ -390,7 +415,7 @@ QImage Posterizer::posterize(const QImage& image) const {
     remapColorsInIndexedImage(dst, oldToNewColorMap);
   } else {
     remapColorsInRgbImage(dst, oldToNewColorMap);
-    if (newColorTableSize <= 256) {
+    if (newColorTableSize <= kMaxPaletteSize) {
       return Posterizer::convertToIndexed(dst, paletteFromColorMap(oldToNewColorMap));
     }
   }

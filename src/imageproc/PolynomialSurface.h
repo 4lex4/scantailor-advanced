@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_IMAGEPROC_POLYNOMIALSURFACE_H_
-#define SCANTAILOR_IMAGEPROC_POLYNOMIALSURFACE_H_
+#pragma once
 
 #include <QSize>
 #include <cstdint>
@@ -64,12 +63,12 @@ class PolynomialSurface {
    *
    * The surface will be stretched / shrunk to fit the new size.
    */
-  GrayImage render(const QSize& size) const;
+  [[nodiscard]] GrayImage render(const QSize& size) const;
 
  private:
   void maybeReduceDegrees(int numDataPoints);
 
-  int calcNumTerms() const;
+  [[nodiscard]] int calcNumTerms() const;
 
   static double calcScale(int dimension);
 
@@ -93,5 +92,3 @@ class PolynomialSurface {
   int m_vertDegree;
 };
 }  // namespace imageproc
-
-#endif  // ifndef SCANTAILOR_IMAGEPROC_POLYNOMIALSURFACE_H_

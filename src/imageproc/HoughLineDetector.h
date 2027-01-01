@@ -28,25 +28,25 @@ class HoughLine {
   HoughLine(const QPointF& normUv, double distance, unsigned quality)
       : m_normUnitVector(normUv), m_distance(distance), m_quality(quality) {}
 
-  const QPointF& normUnitVector() const { return m_normUnitVector; }
+  [[nodiscard]] const QPointF& normUnitVector() const { return m_normUnitVector; }
 
-  double distance() const { return m_distance; }
+  [[nodiscard]] double distance() const { return m_distance; }
 
   /**
    * \brief The sum of weights of points on the line.
    *
    * The weight of a point is an argument to HoughLineDetector::put().
    */
-  unsigned quality() const { return m_quality; }
+  [[nodiscard]] unsigned quality() const { return m_quality; }
 
-  QPointF pointAtY(double y) const;
+  [[nodiscard]] QPointF pointAtY(double y) const;
 
-  QPointF pointAtX(double x) const;
+  [[nodiscard]] QPointF pointAtX(double x) const;
 
   /**
    * \brief Returns an arbitrary line segment of length 1.
    */
-  QLineF unitSegment() const;
+  [[nodiscard]] QLineF unitSegment() const;
 
  private:
   QPointF m_normUnitVector;
@@ -86,7 +86,7 @@ class HoughLineDetector {
    */
   void process(int x, int y, unsigned weight = 1);
 
-  QImage visualizeHoughSpace(unsigned lowerBound) const;
+  [[nodiscard]] QImage visualizeHoughSpace(unsigned lowerBound) const;
 
   /**
    * \brief Returns the lines found among the input points.
@@ -96,7 +96,7 @@ class HoughLineDetector {
    *
    * \param qualityLowerBound The minimum acceptable line quality.
    */
-  std::vector<HoughLine> findLines(unsigned qualityLowerBound) const;
+  [[nodiscard]] std::vector<HoughLine> findLines(unsigned qualityLowerBound) const;
 
  private:
   class GreaterQualityFirst;

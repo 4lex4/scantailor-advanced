@@ -3,9 +3,9 @@
 
 #include "SeedFillGeneric.h"
 
-namespace imageproc {
-namespace detail {
-namespace seed_fill_generic {
+#include <vector>
+
+namespace imageproc::detail::seed_fill_generic {
 void initHorTransitions(std::vector<HTransition>& transitions, const int width) {
   transitions.reserve(width);
 
@@ -37,16 +37,14 @@ void initVertTransitions(std::vector<VTransition>& transitions, const int height
   }
 
   // Only south transition is allowed.
-  transitions.emplace_back(0, ~0);
+  transitions.emplace_back(0, 1);
 
   for (int i = 1; i < height - 1; ++i) {
     // Both transitions are allowed.
-    transitions.emplace_back(~0, ~0);
+    transitions.emplace_back(-1, 1);
   }
 
   // Only north transition is allowed.
-  transitions.emplace_back(~0, 0);
+  transitions.emplace_back(-1, 0);
 }
-}  // namespace seed_fill_generic
-}  // namespace detail
-}  // namespace imageproc
+}  // namespace imageproc::detail::seed_fill_generic

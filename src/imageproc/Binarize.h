@@ -2,7 +2,7 @@
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
 #pragma once
-// NOLINTBEGIN(cppcoreguidelines-avoid-magic-numbers)
+
 #include <QSize>
 
 class QImage;
@@ -31,7 +31,16 @@ BinaryImage binarizeOtsu(const QImage& src);
  * \param minEdgeMagnitude The minimum color difference in a gradient.
  * \return A black and white image.
  */
-BinaryImage binarizeMokji(const QImage& src, unsigned maxEdgeWidth = 3, unsigned minEdgeMagnitude = 20);
+inline constexpr unsigned kDefaultMokjiMaxEdgeWidth{3};
+inline constexpr unsigned kDefaultMokjiMinEdgeMagnitude{20};
+inline constexpr double kDefaultSauvolaK{0.34};
+inline constexpr unsigned char kDefaultWolfLowerBound{1};
+inline constexpr unsigned char kDefaultWolfUpperBound{254};
+inline constexpr double kDefaultWolfK{0.3};
+
+BinaryImage binarizeMokji(const QImage& src,
+                          unsigned maxEdgeWidth = kDefaultMokjiMaxEdgeWidth,
+                          unsigned minEdgeMagnitude = kDefaultMokjiMinEdgeMagnitude);
 
 /**
  * \brief Image binarization using Sauvola's local thresholding method.
@@ -39,7 +48,7 @@ BinaryImage binarizeMokji(const QImage& src, unsigned maxEdgeWidth = 3, unsigned
  * Sauvola, J. and M. Pietikainen. 2000. "Adaptive document image binarization".
  * http://www.mediateam.oulu.fi/publications/pdf/24.pdf
  */
-BinaryImage binarizeSauvola(const QImage& src, QSize windowSize, double k = 0.34);
+BinaryImage binarizeSauvola(const QImage& src, QSize windowSize, double k = kDefaultSauvolaK);
 
 /**
  * \brief Image binarization using Wolf's local thresholding method.
@@ -55,11 +64,9 @@ BinaryImage binarizeSauvola(const QImage& src, QSize windowSize, double k = 0.34
  */
 BinaryImage binarizeWolf(const QImage& src,
                          QSize windowSize,
-                         unsigned char lowerBound = 1,
-                         unsigned char upperBound = 254,
-                         double k = 0.3);
+                         unsigned char lowerBound = kDefaultWolfLowerBound,
+                         unsigned char upperBound = kDefaultWolfUpperBound,
+                         double k = kDefaultWolfK);
 
 BinaryImage peakThreshold(const QImage& image);
 }  // namespace imageproc
-
-// NOLINTEND(cppcoreguidelines-avoid-magic-numbers)

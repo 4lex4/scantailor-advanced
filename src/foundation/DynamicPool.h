@@ -102,6 +102,9 @@ T* DynamicPool<T>::alloc(size_t numElements) {
 
 template <typename T>
 size_t DynamicPool<T>::adviseChunkSize(size_t numElements) {
+  if (numElements == 0) {
+    return OVERALLOCATION_LIMIT;
+  }
   size_t factor = OVERALLOCATION_LIMIT / numElements;
   if (factor > OVERALLOCATION_FACTOR) {
     factor = OVERALLOCATION_FACTOR;

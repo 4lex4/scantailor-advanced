@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_IMAGEPROC_INFLUENCEMAP_H_
-#define SCANTAILOR_IMAGEPROC_INFLUENCEMAP_H_
+#pragma once
 
 #include <QSize>
 #include <cstdint>
@@ -70,9 +69,15 @@ class InfluenceMap {
 
   InfluenceMap(const InfluenceMap& other);
 
+  InfluenceMap(InfluenceMap&& other) noexcept;
+
+  ~InfluenceMap() = default;
+
   InfluenceMap& operator=(const InfluenceMap& other);
 
-  void swap(InfluenceMap& other);
+  InfluenceMap& operator=(InfluenceMap&& other) noexcept;
+
+  void swap(InfluenceMap& other) noexcept;
 
   /**
    * \brief Returns a pointer to the top-left corner of the map.
@@ -81,7 +86,7 @@ class InfluenceMap {
    * so moving to the next line requires adding stride() rather
    * than size().width().
    */
-  const Cell* data() const { return m_plainData; }
+  [[nodiscard]] const Cell* data() const { return m_plainData; }
 
   /**
    * \brief Returns a pointer to the top-left corner of the map.
@@ -99,7 +104,7 @@ class InfluenceMap {
    * labelled as background (label 0).  Sometimes it might be desirable
    * to access that data.
    */
-  const Cell* paddedData() const { return m_plainData ? &m_data[0] : nullptr; }
+  [[nodiscard]] const Cell* paddedData() const { return m_plainData ? &m_data[0] : nullptr; }
 
   /**
    * \brief Returns a pointer to the top-left corner of padding of the map.
@@ -113,7 +118,7 @@ class InfluenceMap {
   /**
    * \brief Returns non-padded dimensions of the map.
    */
-  QSize size() const { return m_size; }
+  [[nodiscard]] QSize size() const { return m_size; }
 
   /**
    * \brief Returns the number of units on a padded line.
@@ -121,12 +126,12 @@ class InfluenceMap {
    * Whether working with padded or non-padded maps, adding
    * this number to a data pointer will move it one line down.
    */
-  int stride() const { return m_stride; }
+  [[nodiscard]] int stride() const { return m_stride; }
 
   /**
    * \brief Returns the maximum label present on the map.
    */
-  uint32_t maxLabel() const { return m_maxLabel; }
+  [[nodiscard]] uint32_t maxLabel() const { return m_maxLabel; }
 
   /**
    * \brief Visualizes each label with a different color.
@@ -134,21 +139,20 @@ class InfluenceMap {
    * Label 0 (which is assigned to background) is represented
    * by transparent pixels.
    */
-  QImage visualized() const;
+  [[nodiscard]] QImage visualized() const;
 
  private:
   void init(const ConnectivityMap& cmap, const BinaryImage* mask = nullptr);
 
   std::vector<Cell> m_data;
-  Cell* m_plainData;
+  Cell* m_plainData{nullptr};
   QSize m_size;
-  int m_stride;
-  uint32_t m_maxLabel;
+  int m_stride{0};
+  uint32_t m_maxLabel{0};
 };
 
 
-inline void swap(InfluenceMap& o1, InfluenceMap& o2) {
+inline void swap(InfluenceMap& o1, InfluenceMap& o2) noexcept {
   o1.swap(o2);
 }
 }  // namespace imageproc
-#endif  // ifndef SCANTAILOR_IMAGEPROC_INFLUENCEMAP_H_

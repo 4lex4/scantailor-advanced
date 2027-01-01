@@ -36,7 +36,7 @@ class ReduceThreshold {
   /**
    * \brief Constructor.  Doesn't do any work by itself.
    */
-  explicit ReduceThreshold(const BinaryImage& image);
+  explicit ReduceThreshold(BinaryImage image);
 
   /**
    * \brief Implicit conversion to BinaryImage.

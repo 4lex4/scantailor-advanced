@@ -6,8 +6,18 @@
 #include <QImage>
 #include <QPainterPath>
 #include <QPolygonF>
+#include <Qt>
+#include <QtNumeric>
+#include <algorithm>
 #include <cassert>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <iterator>
+#include <stdexcept>
+#include <vector>
 
+#include "BWColor.h"
 #include "BinaryImage.h"
 #include "PolygonUtils.h"
 
@@ -21,17 +31,17 @@ class PolygonRasterizer::Edge {
 
   Edge(const QPointF& from, const QPointF& to);
 
-  const QPointF& top() const { return m_top; }
+  [[nodiscard]] const QPointF& top() const { return m_top; }
 
-  const QPointF& bottom() const { return m_bottom; }
+  [[nodiscard]] const QPointF& bottom() const { return m_bottom; }
 
-  double topY() const { return m_top.y(); }
+  [[nodiscard]] double topY() const { return m_top.y(); }
 
-  double bottomY() const { return m_bottom.y(); }
+  [[nodiscard]] double bottomY() const { return m_bottom.y(); }
 
-  double xForY(double y) const;
+  [[nodiscard]] double xForY(double y) const;
 
-  int vertDirection() const { return m_vertDirection; }
+  [[nodiscard]] int vertDirection() const { return m_vertDirection; }
 
  private:
   QPointF m_top;
@@ -47,22 +57,22 @@ class PolygonRasterizer::Edge {
  */
 class PolygonRasterizer::EdgeComponent {
  public:
-  EdgeComponent(const Edge* edge, double top, double bottom) : m_top(top), m_bottom(bottom), m_x(), m_edge(edge) {}
+  EdgeComponent(const Edge* edge, double top, double bottom) : m_top(top), m_bottom(bottom), m_edge(edge) {}
 
-  double top() const { return m_top; }
+  [[nodiscard]] double top() const { return m_top; }
 
-  double bottom() const { return m_bottom; }
+  [[nodiscard]] double bottom() const { return m_bottom; }
 
-  const Edge& edge() const { return *m_edge; }
+  [[nodiscard]] const Edge& edge() const { return *m_edge; }
 
-  double x() const { return m_x; }
+  [[nodiscard]] double x() const { return m_x; }
 
   void setX(double x) { m_x = x; }
 
  private:
   double m_top;
   double m_bottom;
-  double m_x;
+  double m_x{};
   const Edge* m_edge;
 };
 
@@ -76,6 +86,8 @@ class PolygonRasterizer::EdgeOrderY {
   }
 
   bool operator()(double lhs, const EdgeComponent& rhs) const { return lhs < rhs.top(); }
+
+  bool operator()(double lhs, double rhs) const { return lhs < rhs; }
 };
 
 
@@ -130,7 +142,7 @@ void PolygonRasterizer::fill(BinaryImage& image,
     throw std::invalid_argument("PolygonRasterizer: target image is null");
   }
 
-  Rasterizer rasterizer(image.rect(), poly, fillRule, false);
+  const Rasterizer rasterizer(image.rect(), poly, fillRule, false);
   rasterizer.fillBinary(image, color);
 }
 
@@ -142,7 +154,7 @@ void PolygonRasterizer::fillExcept(BinaryImage& image,
     throw std::invalid_argument("PolygonRasterizer: target image is null");
   }
 
-  Rasterizer rasterizer(image.rect(), poly, fillRule, true);
+  const Rasterizer rasterizer(image.rect(), poly, fillRule, true);
   rasterizer.fillBinary(image, color);
 }
 
@@ -157,7 +169,7 @@ void PolygonRasterizer::grayFill(QImage& image,
     throw std::invalid_argument("PolygonRasterizer: target image is not grayscale");
   }
 
-  Rasterizer rasterizer(image.rect(), poly, fillRule, false);
+  const Rasterizer rasterizer(image.rect(), poly, fillRule, false);
   rasterizer.fillGrayscale(image, color);
 }
 
@@ -172,7 +184,7 @@ void PolygonRasterizer::grayFillExcept(QImage& image,
     throw std::invalid_argument("PolygonRasterizer: target image is not grayscale");
   }
 
-  Rasterizer rasterizer(image.rect(), poly, fillRule, true);
+  const Rasterizer rasterizer(image.rect(), poly, fillRule, true);
   rasterizer.fillGrayscale(image, color);
 }
 
@@ -270,51 +282,50 @@ void PolygonRasterizer::Rasterizer::prepareEdges() {
   }
 
   // Sort and remove duplicates.
-  std::sort(yValues.begin(), yValues.end());
-  yValues.erase(std::unique(yValues.begin(), yValues.end()), yValues.end());
+  std::ranges::sort(yValues);
+  const auto duplicateRange = std::ranges::unique(yValues);
+  yValues.erase(duplicateRange.begin(), duplicateRange.end());
 
   // Break edges into non-overlaping components, then sort them.
   m_edgeComponents.reserve(m_edges.size());
   for (const Edge& edge : m_edges) {
-    auto it(std::lower_bound(yValues.begin(), yValues.end(), edge.topY()));
+    auto it = std::ranges::lower_bound(yValues, edge.topY());
 
     assert(*it == edge.topY());
 
-    do {
-      auto next(it);
+    while (*it != edge.bottomY()) {
+      auto next = it;
       ++next;
       assert(next != yValues.end());
       m_edgeComponents.emplace_back(&edge, *it, *next);
       it = next;
-    } while (*it != edge.bottomY());
+    }
   }
 
-  std::sort(m_edgeComponents.begin(), m_edgeComponents.end(), EdgeOrderY());
+  std::ranges::sort(m_edgeComponents, EdgeOrderY());
 }  // PolygonRasterizer::Rasterizer::prepareEdges
 
 void PolygonRasterizer::Rasterizer::fillBinary(BinaryImage& image, const BWColor color) const {
   std::vector<EdgeComponent> edgesForLine;
-  using EdgeIter = std::vector<EdgeComponent>::const_iterator;
 
   uint32_t* line = image.data();
   const int wpl = image.wordsPerLine();
   const uint32_t pattern = (color == BWColor::WHITE) ? 0 : ~uint32_t{0};
 
   int i = qRound(m_boundingBox.top());
-  line += i * wpl;
+  line += static_cast<std::ptrdiff_t>(i) * wpl;
   const int limit = qRound(m_boundingBox.bottom());
   for (; i < limit; ++i, line += wpl, edgesForLine.clear()) {
     const double y = i + 0.5;
 
     // Get edges intersecting this horizontal line.
-    const std::pair<EdgeIter, EdgeIter> range(
-        std::equal_range(m_edgeComponents.begin(), m_edgeComponents.end(), y, EdgeOrderY()));
+    const auto range = std::ranges::equal_range(m_edgeComponents, y, EdgeOrderY());
 
-    if (range.first == range.second) {
+    if (range.empty()) {
       continue;
     }
 
-    std::copy(range.first, range.second, std::back_inserter(edgesForLine));
+    std::ranges::copy(range, std::back_inserter(edgesForLine));
 
     // Calculate the intersection point of each edge with
     // the current horizontal line.
@@ -322,7 +333,7 @@ void PolygonRasterizer::Rasterizer::fillBinary(BinaryImage& image, const BWColor
       ecomp.setX(ecomp.edge().xForY(y));
     }
     // Sort edge components by the x value of the intersection point.
-    std::sort(edgesForLine.begin(), edgesForLine.end(), EdgeOrderX());
+    std::ranges::sort(edgesForLine, EdgeOrderX());
 
     if (m_fillRule == Qt::OddEvenFill) {
       oddEvenLineBinary(&edgesForLine.front(), static_cast<int>(edgesForLine.size()), line, pattern);
@@ -334,26 +345,24 @@ void PolygonRasterizer::Rasterizer::fillBinary(BinaryImage& image, const BWColor
 
 void PolygonRasterizer::Rasterizer::fillGrayscale(QImage& image, const uint8_t color) const {
   std::vector<EdgeComponent> edgesForLine;
-  using EdgeIter = std::vector<EdgeComponent>::const_iterator;
 
   uint8_t* line = image.bits();
   const int bpl = image.bytesPerLine();
 
   int i = qRound(m_boundingBox.top());
-  line += i * bpl;
+  line += static_cast<std::ptrdiff_t>(i) * bpl;
   const int limit = qRound(m_boundingBox.bottom());
   for (; i < limit; ++i, line += bpl, edgesForLine.clear()) {
     const double y = i + 0.5;
 
     // Get edges intersecting this horizontal line.
-    const std::pair<EdgeIter, EdgeIter> range(
-        std::equal_range(m_edgeComponents.begin(), m_edgeComponents.end(), y, EdgeOrderY()));
+    const auto range = std::ranges::equal_range(m_edgeComponents, y, EdgeOrderY());
 
-    if (range.first == range.second) {
+    if (range.empty()) {
       continue;
     }
 
-    std::copy(range.first, range.second, std::back_inserter(edgesForLine));
+    std::ranges::copy(range, std::back_inserter(edgesForLine));
 
     // Calculate the intersection point of each edge with
     // the current horizontal line.
@@ -361,7 +370,7 @@ void PolygonRasterizer::Rasterizer::fillGrayscale(QImage& image, const uint8_t c
       ecomp.setX(ecomp.edge().xForY(y));
     }
     // Sort edge components by the x value of the intersection point.
-    std::sort(edgesForLine.begin(), edgesForLine.end(), EdgeOrderX());
+    std::ranges::sort(edgesForLine, EdgeOrderX());
 
     if (m_fillRule == Qt::OddEvenFill) {
       oddEvenLineGrayscale(&edgesForLine.front(), static_cast<int>(edgesForLine.size()), line, color);
@@ -433,11 +442,15 @@ void PolygonRasterizer::Rasterizer::fillBinarySegment(const int xFrom,
     return;
   }
 
+  constexpr unsigned int kBitsPerWordShift{5U};
+  constexpr unsigned int kBitsPerWordMask{31U};
   const uint32_t fullMask = ~uint32_t{0};
-  const uint32_t firstWordMask = fullMask >> (xFrom & 31);
-  const uint32_t lastWordMask = fullMask << (31 - ((xTo - 1) & 31));
-  const int firstWordIdx = xFrom >> 5;
-  const int lastWordIdx = (xTo - 1) >> 5;  // xTo is exclusive
+  const auto fromBit = static_cast<unsigned int>(xFrom);
+  const auto lastBit = static_cast<unsigned int>(xTo - 1);
+  const uint32_t firstWordMask = fullMask >> (fromBit & kBitsPerWordMask);
+  const uint32_t lastWordMask = fullMask << (kBitsPerWordMask - (lastBit & kBitsPerWordMask));
+  const int firstWordIdx = static_cast<int>(fromBit >> kBitsPerWordShift);
+  const int lastWordIdx = static_cast<int>(lastBit >> kBitsPerWordShift);  // xTo is exclusive
   if (firstWordIdx == lastWordIdx) {
     const uint32_t mask = firstWordMask & lastWordMask;
     uint32_t& word = line[firstWordIdx];

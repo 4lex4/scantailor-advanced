@@ -2,16 +2,32 @@
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
 #include "Binarize.h"
-// NOLINTBEGIN(cppcoreguidelines-avoid-magic-numbers)
-#include <QDebug>
+
+#include <QImage>
+#include <QRect>
+#include <QSize>
+
+#include <algorithm>
 #include <cassert>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <stdexcept>
+#include <vector>
 
 #include "BinaryImage.h"
+#include "BinaryThreshold.h"
 #include "Grayscale.h"
 #include "IntegralImage.h"
 
 namespace imageproc {
+namespace {
+constexpr double kSauvolaDynamicRange{128.0};
+constexpr std::uint32_t kMaxGrayLevel{255U};
+constexpr unsigned int kBitsPerWordShift{5U};
+constexpr unsigned int kBitsPerWordMask{31U};
+}  // namespace
+
 BinaryImage binarizeOtsu(const QImage& src) {
   return BinaryImage(src, BinaryThreshold::otsuThreshold(src));
 }
@@ -27,36 +43,36 @@ BinaryImage binarizeSauvola(const QImage& src, const QSize windowSize, const dou
   }
 
   if (src.isNull()) {
-    return BinaryImage();
+    return {};
   }
 
   const QImage gray(toGrayscale(src));
   const int w = gray.width();
   const int h = gray.height();
 
-  IntegralImage<uint32_t> integralImage(w, h);
-  IntegralImage<uint64_t> integralSqimage(w, h);
+  IntegralImage<std::uint32_t> integralImage(w, h);
+  IntegralImage<std::uint64_t> integralSqimage(w, h);
 
-  const uint8_t* grayLine = gray.bits();
+  const std::uint8_t* grayLine = gray.bits();
   const int grayBpl = gray.bytesPerLine();
 
   for (int y = 0; y < h; ++y, grayLine += grayBpl) {
     integralImage.beginRow();
     integralSqimage.beginRow();
     for (int x = 0; x < w; ++x) {
-      const uint32_t pixel = grayLine[x];
+      const std::uint32_t pixel = grayLine[x];
       integralImage.push(pixel);
-      integralSqimage.push(pixel * pixel);
+      integralSqimage.push(static_cast<std::uint64_t>(pixel) * pixel);
     }
   }
 
-  const int windowLowerHalf = windowSize.height() >> 1;
+  const int windowLowerHalf = windowSize.height() / 2;
   const int windowUpperHalf = windowSize.height() - windowLowerHalf;
-  const int windowLeftHalf = windowSize.width() >> 1;
+  const int windowLeftHalf = windowSize.width() / 2;
   const int windowRightHalf = windowSize.width() - windowLeftHalf;
 
   BinaryImage bwImg(w, h);
-  uint32_t* bwLine = bwImg.data();
+  std::uint32_t* bwLine = bwImg.data();
   const int bwWpl = bwImg.wordsPerLine();
 
   grayLine = gray.bits();
@@ -70,7 +86,7 @@ BinaryImage binarizeSauvola(const QImage& src, const QSize windowSize, const dou
       assert(area > 0);  // because windowSize > 0 and w > 0 and h > 0
       const QRect rect(left, top, right - left, bottom - top);
       const double windowSum = integralImage.sum(rect);
-      const double windowSqsum = integralSqimage.sum(rect);
+      const auto windowSqsum = static_cast<double>(integralSqimage.sum(rect));
 
       const double rArea = 1.0 / area;
       const double mean = windowSum * rArea;
@@ -79,16 +95,17 @@ BinaryImage binarizeSauvola(const QImage& src, const QSize windowSize, const dou
       const double variance = sqmean - mean * mean;
       const double deviation = std::sqrt(std::fabs(variance));
 
-      const double threshold = mean * (1.0 + k * (deviation / 128.0 - 1.0));
+      const double threshold = mean * (1.0 + k * (deviation / kSauvolaDynamicRange - 1.0));
 
-      const uint32_t msb = uint32_t{1} << 31;
-      const uint32_t mask = msb >> (x & 31);
-      if (int(grayLine[x]) < threshold) {
+      const auto ux = static_cast<unsigned>(x);
+      const std::uint32_t msb = std::uint32_t{1} << kBitsPerWordMask;
+      const std::uint32_t mask = msb >> (ux & kBitsPerWordMask);
+      if (static_cast<int>(grayLine[x]) < threshold) {
         // black
-        bwLine[x >> 5] |= mask;
+        bwLine[ux >> kBitsPerWordShift] |= mask;
       } else {
         // white
-        bwLine[x >> 5] &= ~mask;
+        bwLine[ux >> kBitsPerWordShift] &= ~mask;
       }
     }
 
@@ -108,39 +125,40 @@ BinaryImage binarizeWolf(const QImage& src,
   }
 
   if (src.isNull()) {
-    return BinaryImage();
+    return {};
   }
 
   const QImage gray(toGrayscale(src));
   const int w = gray.width();
   const int h = gray.height();
 
-  IntegralImage<uint32_t> integralImage(w, h);
-  IntegralImage<uint64_t> integralSqimage(w, h);
+  IntegralImage<std::uint32_t> integralImage(w, h);
+  IntegralImage<std::uint64_t> integralSqimage(w, h);
 
-  const uint8_t* grayLine = gray.bits();
+  const std::uint8_t* grayLine = gray.bits();
   const int grayBpl = gray.bytesPerLine();
 
-  uint32_t minGrayLevel = 255;
+  std::uint32_t minGrayLevel = kMaxGrayLevel;
 
   for (int y = 0; y < h; ++y, grayLine += grayBpl) {
     integralImage.beginRow();
     integralSqimage.beginRow();
     for (int x = 0; x < w; ++x) {
-      const uint32_t pixel = grayLine[x];
+      const std::uint32_t pixel = grayLine[x];
       integralImage.push(pixel);
-      integralSqimage.push(pixel * pixel);
+      integralSqimage.push(static_cast<std::uint64_t>(pixel) * pixel);
       minGrayLevel = std::min(minGrayLevel, pixel);
     }
   }
 
-  const int windowLowerHalf = windowSize.height() >> 1;
+  const int windowLowerHalf = windowSize.height() / 2;
   const int windowUpperHalf = windowSize.height() - windowLowerHalf;
-  const int windowLeftHalf = windowSize.width() >> 1;
+  const int windowLeftHalf = windowSize.width() / 2;
   const int windowRightHalf = windowSize.width() - windowLeftHalf;
 
-  std::vector<float> means(w * h, 0);
-  std::vector<float> deviations(w * h, 0);
+  const auto numPixels = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);
+  std::vector<float> means(numPixels, 0.0F);
+  std::vector<float> deviations(numPixels, 0.0F);
 
   double maxDeviation = 0;
 
@@ -154,7 +172,7 @@ BinaryImage binarizeWolf(const QImage& src,
       assert(area > 0);  // because windowSize > 0 and w > 0 and h > 0
       const QRect rect(left, top, right - left, bottom - top);
       const double windowSum = integralImage.sum(rect);
-      const double windowSqsum = integralSqimage.sum(rect);
+      const auto windowSqsum = static_cast<double>(integralSqimage.sum(rect));
 
       const double rArea = 1.0 / area;
       const double mean = windowSum * rArea;
@@ -163,33 +181,36 @@ BinaryImage binarizeWolf(const QImage& src,
       const double variance = sqmean - mean * mean;
       const double deviation = std::sqrt(std::fabs(variance));
       maxDeviation = std::max(maxDeviation, deviation);
-      means[w * y + x] = (float) mean;
-      deviations[w * y + x] = (float) deviation;
+      const auto idx = static_cast<std::size_t>(w) * static_cast<std::size_t>(y) + static_cast<std::size_t>(x);
+      means[idx] = static_cast<float>(mean);
+      deviations[idx] = static_cast<float>(deviation);
     }
   }
 
   // TODO: integral images can be disposed at this point.
 
   BinaryImage bwImg(w, h);
-  uint32_t* bwLine = bwImg.data();
+  std::uint32_t* bwLine = bwImg.data();
   const int bwWpl = bwImg.wordsPerLine();
 
   grayLine = gray.bits();
   for (int y = 0; y < h; ++y, grayLine += grayBpl, bwLine += bwWpl) {
     for (int x = 0; x < w; ++x) {
-      const float mean = means[y * w + x];
-      const float deviation = deviations[y * w + x];
+      const auto idx = static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
+      const float mean = means[idx];
+      const float deviation = deviations[idx];
       const double a = 1.0 - deviation / maxDeviation;
       const double threshold = mean - k * a * (mean - minGrayLevel);
 
-      const uint32_t msb = uint32_t{1} << 31;
-      const uint32_t mask = msb >> (x & 31);
-      if ((grayLine[x] < lowerBound) || ((grayLine[x] <= upperBound) && (int(grayLine[x]) < threshold))) {
+      const auto ux = static_cast<unsigned>(x);
+      const std::uint32_t msb = std::uint32_t{1} << kBitsPerWordMask;
+      const std::uint32_t mask = msb >> (ux & kBitsPerWordMask);
+      if ((grayLine[x] < lowerBound) || ((grayLine[x] <= upperBound) && (static_cast<int>(grayLine[x]) < threshold))) {
         // black
-        bwLine[x >> 5] |= mask;
+        bwLine[ux >> kBitsPerWordShift] |= mask;
       } else {
         // white
-        bwLine[x >> 5] &= ~mask;
+        bwLine[ux >> kBitsPerWordShift] &= ~mask;
       }
     }
   }
@@ -200,4 +221,3 @@ BinaryImage peakThreshold(const QImage& image) {
   return BinaryImage(image, BinaryThreshold::peakThreshold(image));
 }
 }  // namespace imageproc
-// NOLINTEND(cppcoreguidelines-avoid-magic-numbers)

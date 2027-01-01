@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_IMAGEPROC_IMAGECOMBINATION_H_
-#define SCANTAILOR_IMAGEPROC_IMAGECOMBINATION_H_
+#pragma once
 
 #include "BWColor.h"
 
@@ -21,6 +20,3 @@ void combineImages(QImage& mixedImage, const QImage& foreground, const BinaryIma
 
 void applyMask(QImage& image, const BinaryImage& bwMask, BWColor fillingColor = BWColor::WHITE);
 }  // namespace imageproc
-
-
-#endif  // SCANTAILOR_IMAGEPROC_IMAGECOMBINATION_H_

@@ -4,12 +4,26 @@
 #include "ColorSegmenter.h"
 
 #include <QImage>
+#include <QRgb>
+#include <QSize>
+#include <Qt>
+#include <QtNumeric>
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <limits>
+#include <numbers>
+#include <stdexcept>
+#include <unordered_set>
+#include <vector>
 
 #include "BinaryImage.h"
 #include "BinaryThreshold.h"
+#include "Connectivity.h"
 #include "ConnectivityMap.h"
+#include "Dpi.h"
 #include "GrayImage.h"
+#include "ImageBits.h"
 #include "ImageCombination.h"
 #include "InfluenceMap.h"
 #include "RasterOp.h"
@@ -30,42 +44,43 @@ ColorSegmenter::ColorSegmenter(const Dpi& dpi, const int noiseThreshold)
     : ColorSegmenter(dpi, noiseThreshold, 0, 0, 0) {}
 
 namespace {
-struct Component {
-  uint32_t size;
+class Component {
+ public:
+  [[nodiscard]] uint32_t size() const { return m_size; }
 
-  Component() : size(0) {}
+  [[nodiscard]] uint32_t square() const { return m_size; }
 
-  inline uint32_t square() const { return size; }
+  void increment() { ++m_size; }
+
+ private:
+  uint32_t m_size{0};
 };
 
-struct BoundingBox {
-  int top;
-  int left;
-  int bottom;
-  int right;
+class BoundingBox {
+ public:
+  [[nodiscard]] int width() const { return m_right - m_left + 1; }
 
-  BoundingBox() {
-    top = left = std::numeric_limits<int>::max();
-    bottom = right = std::numeric_limits<int>::min();
+  [[nodiscard]] int height() const { return m_bottom - m_top + 1; }
+
+  void extend(int x, int y) {
+    m_top = std::min(m_top, y);
+    m_left = std::min(m_left, x);
+    m_bottom = std::max(m_bottom, y);
+    m_right = std::max(m_right, x);
   }
 
-  inline int width() const { return right - left + 1; }
-
-  inline int height() const { return bottom - top + 1; }
-
-  inline void extend(int x, int y) {
-    top = std::min(top, y);
-    left = std::min(left, x);
-    bottom = std::max(bottom, y);
-    right = std::max(right, x);
-  }
+ private:
+  int m_top{std::numeric_limits<int>::max()};
+  int m_left{std::numeric_limits<int>::max()};
+  int m_bottom{std::numeric_limits<int>::min()};
+  int m_right{std::numeric_limits<int>::min()};
 };
 
 class ComponentCleaner {
  public:
   explicit ComponentCleaner(const Dpi& dpi, int noiseThreshold);
 
-  inline bool eligibleForDelete(const Component& component, const BoundingBox& boundingBox) const;
+  [[nodiscard]] inline bool eligibleForDelete(const Component& component, const BoundingBox& boundingBox) const;
 
  private:
   /**
@@ -82,24 +97,25 @@ class ComponentCleaner {
 };
 
 ComponentCleaner::ComponentCleaner(const Dpi& dpi, const int noiseThreshold) {
+  constexpr double kMinAverageWidthBase{1.5};
   const int averageDpi = (dpi.horizontal() + dpi.vertical()) / 2;
   const double dpiFactor = averageDpi / 300.0;
 
-  m_minAverageWidthThreshold = 1.5 * dpiFactor;
-  m_bigObjectThreshold = qRound(std::pow(noiseThreshold, std::sqrt(2)) * dpiFactor);
+  m_minAverageWidthThreshold = kMinAverageWidthBase * dpiFactor;
+  m_bigObjectThreshold = qRound(std::pow(noiseThreshold, std::numbers::sqrt2) * dpiFactor);
 }
 
 bool ComponentCleaner::eligibleForDelete(const Component& component, const BoundingBox& boundingBox) const {
-  if (component.size <= m_bigObjectThreshold) {
+  if (component.size() <= m_bigObjectThreshold) {
     return true;
   }
 
-  double squareRelation = double(component.square()) / (boundingBox.height() * boundingBox.width());
-  double averageWidth = std::min(boundingBox.height(), boundingBox.width()) * squareRelation;
+  const double squareRelation = static_cast<double>(component.square()) / (boundingBox.height() * boundingBox.width());
+  const double averageWidth = std::min(boundingBox.height(), boundingBox.width()) * squareRelation;
   return (averageWidth <= m_minAverageWidthThreshold);
 }
 
-enum RgbChannel { RED_CHANNEL, GREEN_CHANNEL, BLUE_CHANNEL };
+enum class RgbChannel : std::uint8_t { RED_CHANNEL, GREEN_CHANNEL, BLUE_CHANNEL };
 
 GrayImage extractRgbChannel(const QImage& image, const RgbChannel channel) {
   if ((image.format() != QImage::Format_RGB32) && (image.format() != QImage::Format_ARGB32)) {
@@ -107,24 +123,27 @@ GrayImage extractRgbChannel(const QImage& image, const RgbChannel channel) {
   }
 
   GrayImage dst(image.size());
-  const auto* imgLine = reinterpret_cast<const uint32_t*>(image.bits());
+  const auto* imgLine = pixelData<uint32_t>(image);
   const int imgStride = image.bytesPerLine() / sizeof(uint32_t);
   uint8_t* dstLine = dst.data();
   const int dstStride = dst.stride();
   const int width = image.width();
   const int height = image.height();
 
+  constexpr unsigned int kRedShift{16U};
+  constexpr unsigned int kGreenShift{8U};
+  constexpr uint32_t kChannelMask{0xffU};
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
       switch (channel) {
-        case RED_CHANNEL:
-          dstLine[x] = static_cast<uint8_t>((imgLine[x] >> 16) & 0xff);
+        case RgbChannel::RED_CHANNEL:
+          dstLine[x] = static_cast<uint8_t>((imgLine[x] >> kRedShift) & kChannelMask);
           break;
-        case GREEN_CHANNEL:
-          dstLine[x] = static_cast<uint8_t>((imgLine[x] >> 8) & 0xff);
+        case RgbChannel::GREEN_CHANNEL:
+          dstLine[x] = static_cast<uint8_t>((imgLine[x] >> kGreenShift) & kChannelMask);
           break;
-        case BLUE_CHANNEL:
-          dstLine[x] = static_cast<uint8_t>(imgLine[x] & 0xff);
+        case RgbChannel::BLUE_CHANNEL:
+          dstLine[x] = static_cast<uint8_t>(imgLine[x] & kChannelMask);
           break;
       }
     }
@@ -135,7 +154,8 @@ GrayImage extractRgbChannel(const QImage& image, const RgbChannel channel) {
 }
 
 inline BinaryThreshold adjustThreshold(const BinaryThreshold threshold, const int adjustment) {
-  return static_cast<BinaryThreshold>(qBound(1, int(threshold) + adjustment, 255));
+  constexpr int kMaxThreshold{255};
+  return static_cast<BinaryThreshold>(std::clamp(static_cast<int>(threshold) + adjustment, 1, kMaxThreshold));
 }
 
 void reduceNoise(ConnectivityMap& segmentsMap, const Dpi& dpi, const int noiseThreshold) {
@@ -153,7 +173,7 @@ void reduceNoise(ConnectivityMap& segmentsMap, const Dpi& dpi, const int noiseTh
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
       const uint32_t label = mapLine[x];
-      ++components[label].size;
+      components[label].increment();
       boundingBoxes[label].extend(x, y);
     }
     mapLine += mapStride;
@@ -177,8 +197,8 @@ QImage prepareToMap(const QImage& colorImage, const BinaryImage& image) {
 }
 
 BinaryImage componentFromChannel(const QImage& colorImage, const RgbChannel channel, const int adjustment) {
-  GrayImage channelImage = extractRgbChannel(colorImage, channel);
-  BinaryThreshold threshold = BinaryThreshold::otsuThreshold(static_cast<const QImage&>(channelImage));
+  const GrayImage channelImage = extractRgbChannel(colorImage, channel);
+  const BinaryThreshold threshold = BinaryThreshold::otsuThreshold(static_cast<const QImage&>(channelImage));
   BinaryImage component = BinaryImage(static_cast<const QImage&>(channelImage), adjustThreshold(threshold, adjustment));
   return component;
 }
@@ -190,11 +210,11 @@ ConnectivityMap buildMapFromRgb(const BinaryImage& image,
                                 const int redThresholdAdjustment,
                                 const int greenThresholdAdjustment,
                                 const int blueThresholdAdjustment) {
-  QImage imageToMap = prepareToMap(colorImage, image);
+  const QImage imageToMap = prepareToMap(colorImage, image);
 
-  BinaryImage redComponent = componentFromChannel(imageToMap, RED_CHANNEL, redThresholdAdjustment);
-  BinaryImage greenComponent = componentFromChannel(imageToMap, GREEN_CHANNEL, greenThresholdAdjustment);
-  BinaryImage blueComponent = componentFromChannel(imageToMap, BLUE_CHANNEL, blueThresholdAdjustment);
+  BinaryImage redComponent = componentFromChannel(imageToMap, RgbChannel::RED_CHANNEL, redThresholdAdjustment);
+  BinaryImage greenComponent = componentFromChannel(imageToMap, RgbChannel::GREEN_CHANNEL, greenThresholdAdjustment);
+  BinaryImage blueComponent = componentFromChannel(imageToMap, RgbChannel::BLUE_CHANNEL, blueThresholdAdjustment);
 
   BinaryImage yellowComponent(redComponent);
   rasterOp<RopAnd<RopSrc, RopDst>>(yellowComponent, greenComponent);
@@ -240,7 +260,7 @@ ConnectivityMap buildMapFromRgb(const BinaryImage& image,
 }
 
 ConnectivityMap buildMapFromGrayscale(const BinaryImage& image) {
-  return ConnectivityMap(image, Connectivity::CONN8);
+  return {image, Connectivity::CONN8};
 }
 
 class ComponentColor {
@@ -259,7 +279,7 @@ class ComponentColor {
  private:
   static inline int getAverage(uint64_t sum, uint32_t size) {
     int average = sum / size;
-    uint32_t reminder = sum % size;
+    const uint32_t reminder = sum % size;
     if (reminder >= (size - reminder)) {
       average++;
     }
@@ -281,7 +301,7 @@ QImage buildRgbImage(const ConnectivityMap& segmentsMap, const QImage& colorImag
     const uint32_t* mapLine = segmentsMap.data();
     const int mapStride = segmentsMap.stride();
 
-    const auto* imgLine = reinterpret_cast<const uint32_t*>(colorImage.bits());
+    const auto* imgLine = pixelData<uint32_t>(colorImage);
     const int imgStride = colorImage.bytesPerLine() / sizeof(uint32_t);
 
     for (int y = 0; y < height; ++y) {
@@ -300,7 +320,7 @@ QImage buildRgbImage(const ConnectivityMap& segmentsMap, const QImage& colorImag
   QImage dst(colorImage.size(), QImage::Format_RGB32);
   dst.fill(Qt::white);
 
-  auto* dstLine = reinterpret_cast<uint32_t*>(dst.bits());
+  auto* dstLine = pixelData<uint32_t>(dst);
   const int dstStride = dst.bytesPerLine() / sizeof(uint32_t);
 
   const uint32_t* mapLine = segmentsMap.data();
@@ -342,7 +362,7 @@ GrayImage buildGrayImage(const ConnectivityMap& segmentsMap, const GrayImage& gr
           continue;
         }
 
-        ++components[label].size;
+        components[label].increment();
         graySumMap[label] += imgLine[x];
       }
       mapLine += mapStride;
@@ -350,12 +370,14 @@ GrayImage buildGrayImage(const ConnectivityMap& segmentsMap, const GrayImage& gr
     }
 
     for (uint32_t label = 1; label <= segmentsMap.maxLabel(); label++) {
-      colorMap[label] = static_cast<uint8_t>(std::round(double(graySumMap[label]) / components[label].size));
+      colorMap[label] =
+          static_cast<uint8_t>(std::round(static_cast<double>(graySumMap[label]) / components[label].size()));
     }
   }
 
+  constexpr uint8_t kWhiteGray{0xffU};
   GrayImage dst(grayImage.size());
-  dst.fill(0xff);
+  dst.fill(kWhiteGray);
 
   uint8_t* dstLine = dst.data();
   const int dstStride = dst.stride();
@@ -390,8 +412,9 @@ QImage ColorSegmenter::segment(const BinaryImage& image, const QImage& colorImag
     throw std::invalid_argument("ColorSegmenter: wrong image format.");
   }
 
-  ConnectivityMap segmentsMap = buildMapFromRgb(image, colorImage, m_dpi, m_noiseThreshold, m_redThresholdAdjustment,
-                                                m_greenThresholdAdjustment, m_blueThresholdAdjustment);
+  const ConnectivityMap segmentsMap = buildMapFromRgb(image, colorImage, m_dpi, m_noiseThreshold,
+                                                      m_redThresholdAdjustment, m_greenThresholdAdjustment,
+                                                      m_blueThresholdAdjustment);
   return buildRgbImage(segmentsMap, colorImage);
 }
 
@@ -400,7 +423,7 @@ GrayImage ColorSegmenter::segment(const BinaryImage& image, const GrayImage& gra
     throw std::invalid_argument("ColorSegmenter: images size doesn't match.");
   }
 
-  ConnectivityMap segmentsMap = buildMapFromGrayscale(image);
+  const ConnectivityMap segmentsMap = buildMapFromGrayscale(image);
   return buildGrayImage(segmentsMap, grayImage);
 }
 }  // namespace imageproc

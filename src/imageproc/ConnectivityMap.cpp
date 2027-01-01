@@ -3,20 +3,41 @@
 
 #include "ConnectivityMap.h"
 
-#include <QDebug>
+#include <QColor>
 #include <QImage>
+#include <QSize>
 
+#include <algorithm>
+#include <cassert>
+#include <cstddef>
+#include <cstdint>
+#include <stdexcept>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+#include "BWColor.h"
 #include "BinaryImage.h"
 #include "BitOps.h"
+#include "Connectivity.h"
+#include "FastQueue.h"
+#include "ImageBits.h"
 #include "InfluenceMap.h"
 
 namespace imageproc {
-const uint32_t ConnectivityMap::BACKGROUND = ~uint32_t{0};
-const uint32_t ConnectivityMap::UNTAGGED_FG = BACKGROUND - 1;
+namespace {
+constexpr unsigned kWordShift = 5U;
+constexpr unsigned kWordMask = 31U;
+constexpr unsigned kMsbShift = 31U;
+constexpr double kMaxHue = 0.99;
+}  // namespace
 
-ConnectivityMap::ConnectivityMap() : m_plainData(nullptr), m_size(), m_stride(0), m_maxLabel(0) {}
+const std::uint32_t ConnectivityMap::BACKGROUND = ~std::uint32_t{0};
+const std::uint32_t ConnectivityMap::UNTAGGED_FG = BACKGROUND - 1;
 
-ConnectivityMap::ConnectivityMap(const QSize& size) : m_plainData(nullptr), m_size(size), m_stride(0), m_maxLabel(0) {
+ConnectivityMap::ConnectivityMap() = default;
+
+ConnectivityMap::ConnectivityMap(const QSize& size) : m_size(size) {
   if (m_size.isEmpty()) {
     return;
   }
@@ -24,13 +45,12 @@ ConnectivityMap::ConnectivityMap(const QSize& size) : m_plainData(nullptr), m_si
   const int width = m_size.width();
   const int height = m_size.height();
 
-  m_data.resize((width + 2) * (height + 2), 0);
+  m_data.resize(static_cast<std::size_t>(width + 2) * static_cast<std::size_t>(height + 2), 0);
   m_stride = width + 2;
   m_plainData = &m_data[0] + 1 + m_stride;
 }
 
-ConnectivityMap::ConnectivityMap(const BinaryImage& image, const Connectivity conn)
-    : m_plainData(nullptr), m_size(image.size()), m_stride(0), m_maxLabel(0) {
+ConnectivityMap::ConnectivityMap(const BinaryImage& image, const Connectivity conn) : m_size(image.size()) {
   if (m_size.isEmpty()) {
     return;
   }
@@ -38,20 +58,21 @@ ConnectivityMap::ConnectivityMap(const BinaryImage& image, const Connectivity co
   const int width = m_size.width();
   const int height = m_size.height();
 
-  m_data.resize((width + 2) * (height + 2), BACKGROUND);
+  m_data.resize(static_cast<std::size_t>(width + 2) * static_cast<std::size_t>(height + 2), BACKGROUND);
   m_stride = width + 2;
   m_plainData = &m_data[0] + 1 + m_stride;
 
-  uint32_t* dst = m_plainData;
+  std::uint32_t* dst = m_plainData;
   const int dstStride = m_stride;
 
-  const uint32_t* src = image.data();
+  const std::uint32_t* src = image.data();
   const int srcStride = image.wordsPerLine();
 
-  const uint32_t msb = uint32_t{1} << 31;
+  const std::uint32_t msb = std::uint32_t{1} << kMsbShift;
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
-      if (src[x >> 5] & (msb >> (x & 31))) {
+      const auto ux = static_cast<unsigned>(x);
+      if ((src[ux >> kWordShift] & (msb >> (ux & kWordMask))) != 0U) {
         dst[x] = UNTAGGED_FG;
       }
     }
@@ -64,7 +85,6 @@ ConnectivityMap::ConnectivityMap(const BinaryImage& image, const Connectivity co
 
 ConnectivityMap::ConnectivityMap(const ConnectivityMap& other)
     : m_data(other.m_data),
-      m_plainData(nullptr),
       m_size(other.size()),
       m_stride(other.stride()),
       m_maxLabel(other.m_maxLabel) {
@@ -73,18 +93,40 @@ ConnectivityMap::ConnectivityMap(const ConnectivityMap& other)
   }
 }
 
+ConnectivityMap::ConnectivityMap(ConnectivityMap&& other) noexcept
+    : m_data(std::move(other.m_data)),
+      m_plainData(other.m_plainData),
+      m_size(other.m_size),
+      m_stride(other.m_stride),
+      m_maxLabel(other.m_maxLabel) {
+  other.m_plainData = nullptr;
+  other.m_size = {};
+  other.m_stride = 0;
+  other.m_maxLabel = 0;
+}
+
 ConnectivityMap::ConnectivityMap(const InfluenceMap& imap)
-    : m_plainData(nullptr), m_size(imap.size()), m_stride(imap.stride()), m_maxLabel(imap.maxLabel()) {
+    : m_size(imap.size()), m_stride(imap.stride()), m_maxLabel(imap.maxLabel()) {
   if (m_size.isEmpty()) {
     return;
   }
 
-  m_data.resize((m_size.width() + 2) * (m_size.height() + 2));
+  m_data.resize(static_cast<std::size_t>(m_size.width() + 2) * static_cast<std::size_t>(m_size.height() + 2));
+  m_plainData = &m_data[0] + m_stride + 1;
   copyFromInfluenceMap(imap);
 }
 
 ConnectivityMap& ConnectivityMap::operator=(const ConnectivityMap& other) {
-  ConnectivityMap(other).swap(*this);
+  if (this != &other) {
+    ConnectivityMap(other).swap(*this);
+  }
+  return *this;
+}
+
+ConnectivityMap& ConnectivityMap::operator=(ConnectivityMap&& other) noexcept {
+  if (this != &other) {
+    ConnectivityMap(std::move(other)).swap(*this);
+  }
   return *this;
 }
 
@@ -98,7 +140,7 @@ ConnectivityMap& ConnectivityMap::operator=(const InfluenceMap& imap) {
   return *this;
 }
 
-void ConnectivityMap::swap(ConnectivityMap& other) {
+void ConnectivityMap::swap(ConnectivityMap& other) noexcept {
   m_data.swap(other.m_data);
   std::swap(m_plainData, other.m_plainData);
   std::swap(m_size, other.m_size);
@@ -117,17 +159,18 @@ void ConnectivityMap::addComponent(const BinaryImage& image) {
   const int width = m_size.width();
   const int height = m_size.height();
 
-  uint32_t* dst = m_plainData;
+  std::uint32_t* dst = m_plainData;
   const int dstStride = m_stride;
 
-  const uint32_t* src = image.data();
+  const std::uint32_t* src = image.data();
   const int srcStride = image.wordsPerLine();
 
-  const uint32_t newLabel = m_maxLabel + 1;
-  const uint32_t msb = uint32_t{1} << 31;
+  const std::uint32_t newLabel = m_maxLabel + 1;
+  const std::uint32_t msb = std::uint32_t{1} << kMsbShift;
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
-      if (src[x >> 5] & (msb >> (x & 31))) {
+      const auto ux = static_cast<unsigned>(x);
+      if ((src[ux >> kWordShift] & (msb >> (ux & kWordMask))) != 0U) {
         dst[x] = newLabel;
       }
     }
@@ -160,21 +203,21 @@ void ConnectivityMap::addComponents(const ConnectivityMap& other) {
   const int width = m_size.width();
   const int height = m_size.height();
 
-  uint32_t* dstLine = m_plainData;
+  std::uint32_t* dstLine = m_plainData;
   const int dstStride = m_stride;
 
-  const uint32_t* srcLine = other.m_plainData;
+  const std::uint32_t* srcLine = other.m_plainData;
   const int srcStride = other.m_stride;
 
-  uint32_t newMaxLabel = m_maxLabel;
+  std::uint32_t newMaxLabel = m_maxLabel;
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
-      const uint32_t srcLabel = srcLine[x];
+      const std::uint32_t srcLabel = srcLine[x];
       if (srcLabel == 0) {
         continue;
       }
 
-      const uint32_t dstLabel = m_maxLabel + srcLabel;
+      const std::uint32_t dstLabel = m_maxLabel + srcLabel;
       newMaxLabel = std::max(newMaxLabel, dstLabel);
 
       dstLine[x] = dstLabel;
@@ -186,21 +229,21 @@ void ConnectivityMap::addComponents(const ConnectivityMap& other) {
   m_maxLabel = newMaxLabel;
 }
 
-void ConnectivityMap::removeComponents(const std::unordered_set<uint32_t>& labelsSet) {
+void ConnectivityMap::removeComponents(const std::unordered_set<std::uint32_t>& labelsSet) {
   if (m_size.isEmpty() || labelsSet.empty()) {
     return;
   }
 
-  std::vector<uint32_t> map(m_maxLabel, 0);
-  uint32_t nextLabel = 1;
-  for (uint32_t i = 0; i < m_maxLabel; i++) {
-    if (labelsSet.find(i + 1) == labelsSet.end()) {
+  std::vector<std::uint32_t> map(m_maxLabel, 0);
+  std::uint32_t nextLabel = 1;
+  for (std::uint32_t i = 0; i < m_maxLabel; i++) {
+    if (!labelsSet.contains(i + 1)) {
       map[i] = nextLabel;
       nextLabel++;
     }
   }
 
-  for (uint32_t& label : m_data) {
+  for (std::uint32_t& label : m_data) {
     if (label != 0) {
       label = map[label - 1];
     }
@@ -211,7 +254,7 @@ void ConnectivityMap::removeComponents(const std::unordered_set<uint32_t>& label
 
 BinaryImage ConnectivityMap::getBinaryMask() const {
   if (m_size.isEmpty()) {
-    return BinaryImage();
+    return {};
   }
 
   BinaryImage dst(m_size, BWColor::WHITE);
@@ -219,17 +262,18 @@ BinaryImage ConnectivityMap::getBinaryMask() const {
   const int width = m_size.width();
   const int height = m_size.height();
 
-  uint32_t* dstLine = dst.data();
+  std::uint32_t* dstLine = dst.data();
   const int dstStride = dst.wordsPerLine();
 
-  const uint32_t* srcLine = m_plainData;
+  const std::uint32_t* srcLine = m_plainData;
   const int srcStride = m_stride;
 
-  const uint32_t msb = uint32_t{1} << 31;
+  const std::uint32_t msb = std::uint32_t{1} << kMsbShift;
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
       if (srcLine[x] != 0) {
-        dstLine[x >> 5] |= (msb >> (x & 31));
+        const auto ux = static_cast<unsigned>(x);
+        dstLine[ux >> kWordShift] |= (msb >> (ux & kWordMask));
       }
     }
     srcLine += srcStride;
@@ -240,7 +284,7 @@ BinaryImage ConnectivityMap::getBinaryMask() const {
 
 QImage ConnectivityMap::visualized(QColor bgColor) const {
   if (m_size.isEmpty()) {
-    return QImage();
+    return {};
   }
 
   const int width = m_size.width();
@@ -254,28 +298,28 @@ QImage ConnectivityMap::visualized(QColor bgColor) const {
   QImage dst(m_size, QImage::Format_ARGB32);
   dst.fill(bgColor.rgba());
 
-  const uint32_t* srcLine = m_plainData;
+  const std::uint32_t* srcLine = m_plainData;
   const int srcStride = m_stride;
 
-  auto* dstLine = reinterpret_cast<uint32_t*>(dst.bits());
-  const int dstStride = dst.bytesPerLine() / sizeof(uint32_t);
+  auto* dstLine = pixelData<std::uint32_t>(dst);
+  const int dstStride = dst.bytesPerLine() / static_cast<int>(sizeof(std::uint32_t));
 
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
-      const uint32_t val = srcLine[x];
+      const std::uint32_t val = srcLine[x];
       if (val == 0) {
         continue;
       }
 
-      const int bitsUnused = countMostSignificantZeroes(val);
-      const uint32_t reversed = reverseBits(val) >> bitsUnused;
-      const uint32_t mask = ~uint32_t{0} >> bitsUnused;
+      const auto bitsUnused = static_cast<unsigned>(countMostSignificantZeroes(val));
+      const std::uint32_t reversed = reverseBits(val) >> bitsUnused;
+      const std::uint32_t mask = ~std::uint32_t{0} >> bitsUnused;
 
-      const double H = 0.99 * (double(reversed) / mask);
+      const double H = kMaxHue * (static_cast<double>(reversed) / mask);
       const double S = 1.0;
       const double V = 1.0;
       QColor color;
-      color.setHsvF(H, S, V, 1.0);
+      color.setHsvF(static_cast<float>(H), static_cast<float>(S), static_cast<float>(V), 1.0F);
 
       dstLine[x] = color.rgba();
     }
@@ -292,7 +336,7 @@ void ConnectivityMap::copyFromInfluenceMap(const InfluenceMap& imap) {
   const int width = m_size.width() + 2;
   const int height = m_size.height() + 2;
 
-  uint32_t* dst = &m_data[0];
+  std::uint32_t* dst = &m_data[0];
   const InfluenceMap::Cell* src = imap.paddedData();
   for (int todo = width * height; todo > 0; --todo) {
     *dst = src->label;
@@ -302,8 +346,8 @@ void ConnectivityMap::copyFromInfluenceMap(const InfluenceMap& imap) {
 }
 
 void ConnectivityMap::assignIds(const Connectivity conn) {
-  const uint32_t numInitialTags = initialTagging();
-  std::vector<uint32_t> table(numInitialTags, 0);
+  const std::uint32_t numInitialTags = initialTagging();
+  std::vector<std::uint32_t> table(numInitialTags, 0);
 
   switch (conn) {
     case Connectivity::CONN4:
@@ -316,9 +360,9 @@ void ConnectivityMap::assignIds(const Connectivity conn) {
 
   markUsedIds(table);
 
-  uint32_t nextLabel = 1;
-  for (uint32_t i = 0; i < numInitialTags; ++i) {
-    if (table[i]) {
+  std::uint32_t nextLabel = 1;
+  for (std::uint32_t i = 0; i < numInitialTags; ++i) {
+    if (table[i] != 0U) {
       table[i] = nextLabel;
       ++nextLabel;
     }
@@ -332,13 +376,13 @@ void ConnectivityMap::assignIds(const Connectivity conn) {
 /**
  * Tags every object pixel that has a non-object pixel to the left.
  */
-uint32_t ConnectivityMap::initialTagging() {
+std::uint32_t ConnectivityMap::initialTagging() {
   const int width = m_size.width();
   const int height = m_size.height();
 
-  uint32_t nextLabel = 1;
+  std::uint32_t nextLabel = 1;
 
-  uint32_t* line = m_plainData;
+  std::uint32_t* line = m_plainData;
   const int stride = m_stride;
 
   for (int y = 0; y < height; ++y, line += stride) {
@@ -357,8 +401,8 @@ void ConnectivityMap::spreadMin4() {
   const int height = m_size.height();
   const int stride = m_stride;
 
-  uint32_t* line = m_plainData;
-  uint32_t* prevLine = m_plainData - stride;
+  std::uint32_t* line = m_plainData;
+  std::uint32_t* prevLine = m_plainData - stride;
   // Top to bottom.
   for (int y = 0; y < height; ++y) {
     // Left to right.
@@ -366,7 +410,7 @@ void ConnectivityMap::spreadMin4() {
       if (line[x] == BACKGROUND) {
         continue;
       }
-      line[x] = std::min(prevLine[x], std::min(line[x - 1], line[x]));
+      line[x] = std::min({prevLine[x], line[x - 1], line[x]});
     }
 
     prevLine = line;
@@ -376,7 +420,7 @@ void ConnectivityMap::spreadMin4() {
   prevLine = line;
   line -= stride;
 
-  FastQueue<uint32_t*> queue;
+  FastQueue<std::uint32_t*> queue;
 
   // Bottom to top.
   for (int y = height - 1; y >= 0; --y) {
@@ -386,7 +430,7 @@ void ConnectivityMap::spreadMin4() {
         continue;
       }
 
-      const uint32_t newVal = std::min(line[x + 1], prevLine[x]);
+      const std::uint32_t newVal = std::min(line[x + 1], prevLine[x]);
 
       if (newVal >= line[x]) {
         continue;
@@ -396,7 +440,7 @@ void ConnectivityMap::spreadMin4() {
       // We compare newVal + 1 < neighbor + 1 to
       // make BACKGROUND neighbors overflow and become
       // zero.
-      const uint32_t nvp1 = newVal + 1;
+      const std::uint32_t nvp1 = newVal + 1;
       if ((nvp1 < line[x + 1] + 1) || (nvp1 < prevLine[x] + 1)) {
         queue.push(&line[x]);
       }
@@ -413,8 +457,8 @@ void ConnectivityMap::spreadMin8() {
   const int height = m_size.height();
   const int stride = m_stride;
 
-  uint32_t* line = m_plainData;
-  uint32_t* prevLine = m_plainData - stride;
+  std::uint32_t* line = m_plainData;
+  std::uint32_t* prevLine = m_plainData - stride;
   // Top to bottom.
   for (int y = 0; y < height; ++y) {
     // Left to right.
@@ -422,8 +466,7 @@ void ConnectivityMap::spreadMin8() {
       if (line[x] == BACKGROUND) {
         continue;
       }
-      line[x]
-          = std::min(std::min(std::min(prevLine[x - 1], prevLine[x]), std::min(prevLine[x + 1], line[x - 1])), line[x]);
+      line[x] = std::min({prevLine[x - 1], prevLine[x], prevLine[x + 1], line[x - 1], line[x]});
     }
 
     prevLine = line;
@@ -433,7 +476,7 @@ void ConnectivityMap::spreadMin8() {
   prevLine = line;
   line -= stride;
 
-  FastQueue<uint32_t*> queue;
+  FastQueue<std::uint32_t*> queue;
 
   // Bottom to top.
   for (int y = height - 1; y >= 0; --y) {
@@ -442,7 +485,7 @@ void ConnectivityMap::spreadMin8() {
         continue;
       }
 
-      const uint32_t newVal = std::min(std::min(prevLine[x - 1], prevLine[x]), std::min(prevLine[x + 1], line[x + 1]));
+      const std::uint32_t newVal = std::min({prevLine[x - 1], prevLine[x], prevLine[x + 1], line[x + 1]});
 
       if (newVal >= line[x]) {
         continue;
@@ -453,7 +496,7 @@ void ConnectivityMap::spreadMin8() {
       // We compare newVal + 1 < neighbor + 1 to
       // make BACKGROUND neighbors overflow and become
       // zero.
-      const uint32_t nvp1 = newVal + 1;
+      const std::uint32_t nvp1 = newVal + 1;
       if ((nvp1 < prevLine[x - 1] + 1) || (nvp1 < prevLine[x] + 1) || (nvp1 < prevLine[x + 1] + 1)
           || (nvp1 < line[x + 1] + 1)) {
         queue.push(&line[x]);
@@ -467,7 +510,9 @@ void ConnectivityMap::spreadMin8() {
   processQueue8(queue);
 }  // ConnectivityMap::spreadMin8
 
-void ConnectivityMap::processNeighbor(FastQueue<uint32_t*>& queue, const uint32_t thisVal, uint32_t* neighbor) {
+void ConnectivityMap::processNeighbor(FastQueue<std::uint32_t*>& queue,
+                                      const std::uint32_t thisVal,
+                                      std::uint32_t* neighbor) {
   // *neighbor + 1 will overflow if *neighbor == BACKGROUND,
   // which is what we want.
   if (thisVal + 1 < *neighbor + 1) {
@@ -476,14 +521,14 @@ void ConnectivityMap::processNeighbor(FastQueue<uint32_t*>& queue, const uint32_
   }
 }
 
-void ConnectivityMap::processQueue4(FastQueue<uint32_t*>& queue) {
+void ConnectivityMap::processQueue4(FastQueue<std::uint32_t*>& queue) {
   const int stride = m_stride;
 
   while (!queue.empty()) {
-    uint32_t* p = queue.front();
+    std::uint32_t* p = queue.front();
     queue.pop();
 
-    const uint32_t thisVal = *p;
+    const std::uint32_t thisVal = *p;
 
     // Northern neighbor.
     p -= stride;
@@ -502,14 +547,14 @@ void ConnectivityMap::processQueue4(FastQueue<uint32_t*>& queue) {
   }
 }
 
-void ConnectivityMap::processQueue8(FastQueue<uint32_t*>& queue) {
+void ConnectivityMap::processQueue8(FastQueue<std::uint32_t*>& queue) {
   const int stride = m_stride;
 
   while (!queue.empty()) {
-    uint32_t* p = queue.front();
+    std::uint32_t* p = queue.front();
     queue.pop();
 
-    const uint32_t thisVal = *p;
+    const std::uint32_t thisVal = *p;
 
     // Northern neighbor.
     p -= stride;
@@ -544,12 +589,12 @@ void ConnectivityMap::processQueue8(FastQueue<uint32_t*>& queue) {
   }
 }  // ConnectivityMap::processQueue8
 
-void ConnectivityMap::markUsedIds(std::vector<uint32_t>& usedMap) const {
+void ConnectivityMap::markUsedIds(std::vector<std::uint32_t>& usedMap) const {
   const int width = m_size.width();
   const int height = m_size.height();
   const int stride = m_stride;
 
-  const uint32_t* line = m_plainData;
+  const std::uint32_t* line = m_plainData;
   // Top to bottom.
   for (int y = 0; y < height; ++y, line += stride) {
     // Left to right.
@@ -562,8 +607,8 @@ void ConnectivityMap::markUsedIds(std::vector<uint32_t>& usedMap) const {
   }
 }
 
-void ConnectivityMap::remapIds(const std::vector<uint32_t>& map) {
-  for (uint32_t& label : m_data) {
+void ConnectivityMap::remapIds(const std::vector<std::uint32_t>& map) {
+  for (std::uint32_t& label : m_data) {
     if (label == BACKGROUND) {
       label = 0;
     } else {

@@ -5,18 +5,47 @@
 
 #include <core/ApplicationSettings.h>
 #include <core/IconProvider.h>
+#include <filters/output/BlackWhiteOptions.h>
+#include <filters/output/ColorCommonOptions.h>
 #include <filters/output/ColorParams.h>
+#include <filters/output/DepthPerception.h>
 #include <filters/output/DewarpingOptions.h>
 #include <filters/output/PictureShapeOptions.h>
+#include <filters/output/SplittingOptions.h>
 #include <filters/page_split/LayoutType.h>
 
+#include <QButtonGroup>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QCursor>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QDoubleSpinBox>
+#include <QIntValidator>
+#include <QLabel>
 #include <QLineEdit>
+#include <QMetaObject>
+#include <QPoint>
+#include <QPushButton>
+#include <QRadioButton>
+#include <QSizeF>
+#include <QSlider>
+#include <QToolButton>
+#include <QVariant>
+#include <QWidget>
+#include <QtNumeric>
 #include <QtWidgets/QMessageBox>
 #include <QtWidgets/QToolTip>
+#include <algorithm>
 #include <cassert>
+#include <list>
 #include <memory>
+#include <utility>
 
+#include "AutoManualMode.h"
 #include "DefaultParamsProvider.h"
+#include "Margins.h"
+#include "Units.h"
 #include "UnitsProvider.h"
 #include "Utils.h"
 
@@ -25,12 +54,25 @@ using namespace page_split;
 using namespace output;
 using namespace page_layout;
 
+namespace {
+constexpr int kMinThresholdAdjustment{ -100 };
+constexpr int kMaxThresholdAdjustment{ 100 };
+constexpr double kSliderScale{ 10.0 };
+constexpr double kSliderStep{ 0.1 };
+constexpr double kMinDespeckleLevel{ 1.0 };
+constexpr double kMaxDespeckleLevel{ 3.0 };
+constexpr int kRotation90{ 90 };
+constexpr int kRotation180{ 180 };
+constexpr int kRotation270{ 270 };
+constexpr int kRotationIconSize{ 32 };
+constexpr double kFineUnitStep{ 0.01 };
+constexpr int kMaxCustomDpiInput{ 9999 };
+}  // namespace
+
 DefaultParamsDialog::DefaultParamsDialog(QWidget* parent)
     : QDialog(parent),
-      m_leftRightLinkEnabled(true),
-      m_topBottomLinkEnabled(true),
-      m_currentUnits(Units::MILLIMETRES),
-      m_connectionManager(std::bind(&DefaultParamsDialog::setupUiConnections, this)) {
+      m_alignmentButtonGroup(std::make_unique<QButtonGroup>(this).release()),
+      m_connectionManager([this]() { setupUiConnections(); }) {
   setupUi(this);
   setupIcons();
 
@@ -52,36 +94,7 @@ DefaultParamsDialog::DefaultParamsDialog(QWidget* parent)
   pictureShapeSelector->addItem(tr("Free"), QVariant::fromValue(PictureShape::FREE_SHAPE));
   pictureShapeSelector->addItem(tr("Rectangular"), QVariant::fromValue(PictureShape::RECTANGULAR_SHAPE));
 
-  dpiSelector->addItem("300", "300");
-  dpiSelector->addItem("400", "400");
-  dpiSelector->addItem("600", "600");
-  m_customDpiItemIdx = dpiSelector->count();
-  m_customDpiValue = "200";
-  dpiSelector->addItem(tr("Custom"), m_customDpiValue);
-
-  dewarpingModeCB->addItem(tr("Off"), QVariant::fromValue(DewarpingMode::OFF));
-  dewarpingModeCB->addItem(tr("Auto"), QVariant::fromValue(DewarpingMode::AUTO));
-  dewarpingModeCB->addItem(tr("Manual"), QVariant::fromValue(DewarpingMode::MANUAL));
-  dewarpingModeCB->addItem(tr("Marginal"), QVariant::fromValue(DewarpingMode::MARGINAL));
-
-  m_reservedProfileNames.insert("Default");
-  m_reservedProfileNames.insert("Source");
-  m_reservedProfileNames.insert("Custom");
-
-  profileCB->addItem(tr("Default"), "Default");
-  profileCB->addItem(tr("Source"), "Source");
-  const std::list<QString> profileList = m_profileManager.getProfileList();
-  for (const QString& profileName : profileList) {
-    if (!isProfileNameReserved(profileName)) {
-      profileCB->addItem(profileName, profileName);
-    }
-  }
-  m_customProfileItemIdx = profileCB->count();
-  profileCB->addItem(tr("Custom"), "Custom");
-
-  m_reservedProfileNames.insert(profileCB->itemText(profileCB->findData("Default")));
-  m_reservedProfileNames.insert(profileCB->itemText(profileCB->findData("Source")));
-  m_reservedProfileNames.insert(profileCB->itemText(profileCB->findData("Custom")));
+  initDpiAndProfileSelectors();
 
   setLinkButtonLinked(topBottomLink, m_topBottomLinkEnabled);
   setLinkButtonLinked(leftRightLink, m_leftRightLinkEnabled);
@@ -96,7 +109,6 @@ DefaultParamsDialog::DefaultParamsDialog(QWidget* parent)
   Utils::mapSetValue(m_alignmentByButton, alignBottomBtn, Alignment(Alignment::Vertical::BOTTOM, Alignment::Horizontal::HCENTER));
   Utils::mapSetValue(m_alignmentByButton, alignBottomRightBtn, Alignment(Alignment::Vertical::BOTTOM, Alignment::Horizontal::RIGHT));
 
-  m_alignmentButtonGroup = new QButtonGroup(this);
   for (const auto& buttonAndAlignment : m_alignmentByButton) {
     m_alignmentButtonGroup->addButton(buttonAndAlignment.first);
   }
@@ -105,15 +117,15 @@ DefaultParamsDialog::DefaultParamsDialog(QWidget* parent)
   lighterThresholdLink->setText(Utils::richTextForLink(lighterThresholdLink->text()));
   thresholdSlider->setToolTip(QString::number(thresholdSlider->value()));
 
-  thresholdSlider->setMinimum(-100);
-  thresholdSlider->setMaximum(100);
+  thresholdSlider->setMinimum(kMinThresholdAdjustment);
+  thresholdSlider->setMaximum(kMaxThresholdAdjustment);
   thresholLabel->setText(QString::number(thresholdSlider->value()));
 
-  depthPerceptionSlider->setMinimum(qRound(DepthPerception::minValue() * 10));
-  depthPerceptionSlider->setMaximum(qRound(DepthPerception::maxValue() * 10));
+  depthPerceptionSlider->setMinimum(qRound(DepthPerception::minValue() * kSliderScale));
+  depthPerceptionSlider->setMaximum(qRound(DepthPerception::maxValue() * kSliderScale));
 
-  despeckleSlider->setMinimum(qRound(1.0 * 10));
-  despeckleSlider->setMaximum(qRound(3.0 * 10));
+  despeckleSlider->setMinimum(qRound(kMinDespeckleLevel * kSliderScale));
+  despeckleSlider->setMaximum(qRound(kMaxDespeckleLevel * kSliderScale));
 
   const int index = profileCB->findData(DefaultParamsProvider::getInstance().getProfileName());
   if (index != -1) {
@@ -121,7 +133,7 @@ DefaultParamsDialog::DefaultParamsDialog(QWidget* parent)
   }
   profileChanged(profileCB->currentIndex());
 
-  connect(buttonBox, SIGNAL(accepted()), this, SLOT(commitChanges()));
+  connect(buttonBox, &QDialogButtonBox::accepted, this, &DefaultParamsDialog::commitChanges);
 
   setupUiConnections();
 }
@@ -132,12 +144,12 @@ void DefaultParamsDialog::updateFixOrientationDisplay(const DefaultParams::FixOr
 }
 
 void DefaultParamsDialog::updatePageSplitDisplay(const DefaultParams::PageSplitParams& params) {
-  LayoutType layoutType = params.getLayoutType();
+  const LayoutType layoutType = params.getLayoutType();
   if (layoutType == LayoutType::AUTO_LAYOUT_TYPE) {
-    layoutModeCB->setCurrentIndex(layoutModeCB->findData(static_cast<int>(AutoManualMode::MODE_AUTO)));
+    layoutModeCB->setCurrentIndex(layoutModeCB->findData(std::to_underlying(AutoManualMode::MODE_AUTO)));
     pageLayoutGroup->setEnabled(false);
   } else {
-    layoutModeCB->setCurrentIndex(layoutModeCB->findData(static_cast<int>(AutoManualMode::MODE_MANUAL)));
+    layoutModeCB->setCurrentIndex(layoutModeCB->findData(std::to_underlying(AutoManualMode::MODE_MANUAL)));
     pageLayoutGroup->setEnabled(true);
   }
 
@@ -163,7 +175,7 @@ void DefaultParamsDialog::updatePageSplitDisplay(const DefaultParams::PageSplitP
 }
 
 void DefaultParamsDialog::updateDeskewDisplay(const DefaultParams::DeskewParams& params) {
-  AutoManualMode mode = params.getMode();
+  const AutoManualMode mode = params.getMode();
   if (mode == AutoManualMode::MODE_AUTO) {
     deskewAutoBtn->setChecked(true);
   } else {
@@ -196,7 +208,7 @@ void DefaultParamsDialog::updateSelectContentDisplay(const DefaultParams::Select
     contentDetectDisableBtn->setChecked(true);
   }
 
-  QSizeF pageRectSize = params.getPageRectSize();
+  const QSizeF pageRectSize = params.getPageRectSize();
   widthSpinBox->setValue(pageRectSize.width());
   heightSpinBox->setValue(pageRectSize.height());
   fineTuneBtn->setChecked(params.isFineTuneCorners());
@@ -295,7 +307,7 @@ void DefaultParamsDialog::updateOutputDisplay(const DefaultParams::OutputParams&
   pictureShapeSensitivitySB->setValue(pictureshapeOptions.getSensitivity());
   higherSearchSensitivityCB->setChecked(pictureshapeOptions.isHigherSearchSensitivity());
 
-  int dpiIndex = dpiSelector->findData(QString::number(params.getDpi().vertical()));
+  const int dpiIndex = dpiSelector->findData(QString::number(params.getDpi().vertical()));
   if (dpiIndex != -1) {
     dpiSelector->setCurrentIndex(dpiIndex);
   } else {
@@ -318,15 +330,15 @@ void DefaultParamsDialog::updateOutputDisplay(const DefaultParams::OutputParams&
   const double despeckleLevel = params.getDespeckleLevel();
   if (despeckleLevel != 0) {
     despeckleCB->setChecked(true);
-    despeckleSlider->setValue(qRound(10 * despeckleLevel));
+    despeckleSlider->setValue(qRound(kSliderScale * despeckleLevel));
   } else {
     despeckleCB->setChecked(false);
   }
-  despeckleSlider->setToolTip(QString::number(0.1 * despeckleSlider->value()));
+  despeckleSlider->setToolTip(QString::number(kSliderStep * despeckleSlider->value()));
 
   dewarpingModeCB->setCurrentIndex(dewarpingModeCB->findData(QVariant::fromValue(params.getDewarpingOptions().dewarpingMode())));
   dewarpingPostDeskewCB->setChecked(params.getDewarpingOptions().needPostDeskew());
-  depthPerceptionSlider->setValue(qRound(params.getDepthPerception().value() * 10));
+  depthPerceptionSlider->setValue(qRound(params.getDepthPerception().value() * kSliderScale));
 
   // update the display
   colorModeChanged(colorModeSelector->currentIndex());
@@ -338,51 +350,53 @@ void DefaultParamsDialog::updateOutputDisplay(const DefaultParams::OutputParams&
   despeckleToggled(despeckleCB->isChecked());
 }
 
-#define CONNECT(...) m_connectionManager.addConnection(connect(__VA_ARGS__))
-
 void DefaultParamsDialog::setupUiConnections() {
-  CONNECT(rotateLeftBtn, SIGNAL(clicked()), this, SLOT(rotateLeft()));
-  CONNECT(rotateRightBtn, SIGNAL(clicked()), this, SLOT(rotateRight()));
-  CONNECT(resetBtn, SIGNAL(clicked()), this, SLOT(resetRotation()));
-  CONNECT(layoutModeCB, SIGNAL(currentIndexChanged(int)), this, SLOT(layoutModeChanged(int)));
-  CONNECT(deskewAutoBtn, SIGNAL(toggled(bool)), this, SLOT(deskewModeChanged(bool)));
-  CONNECT(pageDetectAutoBtn, SIGNAL(pressed()), this, SLOT(pageDetectAutoToggled()));
-  CONNECT(pageDetectManualBtn, SIGNAL(pressed()), this, SLOT(pageDetectManualToggled()));
-  CONNECT(pageDetectDisableBtn, SIGNAL(pressed()), this, SLOT(pageDetectDisableToggled()));
-  CONNECT(autoMargins, SIGNAL(toggled(bool)), this, SLOT(autoMarginsToggled(bool)));
-  CONNECT(hAlignmentModeCB, SIGNAL(currentIndexChanged(int)), this, SLOT(alignmentModeChanged(int)));
-  CONNECT(vAlignmentModeCB, SIGNAL(currentIndexChanged(int)), this, SLOT(alignmentModeChanged(int)));
-  CONNECT(alignWithOthersCB, SIGNAL(toggled(bool)), this, SLOT(alignWithOthersToggled(bool)));
-  CONNECT(topBottomLink, SIGNAL(clicked()), this, SLOT(topBottomLinkClicked()));
-  CONNECT(leftRightLink, SIGNAL(clicked()), this, SLOT(leftRightLinkClicked()));
-  CONNECT(topMarginSpinBox, SIGNAL(valueChanged(double)), this, SLOT(vertMarginsChanged(double)));
-  CONNECT(bottomMarginSpinBox, SIGNAL(valueChanged(double)), this, SLOT(vertMarginsChanged(double)));
-  CONNECT(leftMarginSpinBox, SIGNAL(valueChanged(double)), this, SLOT(horMarginsChanged(double)));
-  CONNECT(rightMarginSpinBox, SIGNAL(valueChanged(double)), this, SLOT(horMarginsChanged(double)));
-  CONNECT(colorModeSelector, SIGNAL(currentIndexChanged(int)), this, SLOT(colorModeChanged(int)));
-  CONNECT(thresholdMethodBox, SIGNAL(currentIndexChanged(int)), this, SLOT(thresholdMethodChanged(int)));
-  CONNECT(pictureShapeSelector, SIGNAL(currentIndexChanged(int)), this, SLOT(pictureShapeChanged(int)));
-  CONNECT(equalizeIlluminationCB, SIGNAL(clicked(bool)), this, SLOT(equalizeIlluminationToggled(bool)));
-  CONNECT(splittingCB, SIGNAL(clicked(bool)), this, SLOT(splittingToggled(bool)));
-  CONNECT(bwForegroundRB, SIGNAL(clicked(bool)), this, SLOT(bwForegroundToggled(bool)));
-  CONNECT(colorForegroundRB, SIGNAL(clicked(bool)), this, SLOT(colorForegroundToggled(bool)));
-  CONNECT(lighterThresholdLink, SIGNAL(linkActivated(const QString&)), this, SLOT(setLighterThreshold()));
-  CONNECT(darkerThresholdLink, SIGNAL(linkActivated(const QString&)), this, SLOT(setDarkerThreshold()));
-  CONNECT(thresholdSlider, SIGNAL(valueChanged(int)), this, SLOT(thresholdSliderValueChanged(int)));
-  CONNECT(neutralThresholdBtn, SIGNAL(clicked()), this, SLOT(setNeutralThreshold()));
-  CONNECT(dpiSelector, SIGNAL(activated(int)), this, SLOT(dpiSelectionChanged(int)));
-  CONNECT(dpiSelector, SIGNAL(editTextChanged(const QString&)), this, SLOT(dpiEditTextChanged(const QString&)));
-  CONNECT(depthPerceptionSlider, SIGNAL(valueChanged(int)), this, SLOT(depthPerceptionChangedSlot(int)));
-  CONNECT(profileCB, SIGNAL(currentIndexChanged(int)), this, SLOT(profileChanged(int)));
-  CONNECT(profileSaveButton, SIGNAL(pressed()), this, SLOT(profileSavePressed()));
-  CONNECT(profileDeleteButton, SIGNAL(pressed()), this, SLOT(profileDeletePressed()));
-  CONNECT(colorSegmentationCB, SIGNAL(clicked(bool)), this, SLOT(colorSegmentationToggled(bool)));
-  CONNECT(posterizeCB, SIGNAL(clicked(bool)), this, SLOT(posterizeToggled(bool)));
-  CONNECT(despeckleCB, SIGNAL(clicked(bool)), this, SLOT(despeckleToggled(bool)));
-  CONNECT(despeckleSlider, SIGNAL(valueChanged(int)), this, SLOT(despeckleSliderValueChanged(int)));
-}
+  const auto addConn = [this](const QMetaObject::Connection& conn) { m_connectionManager.addConnection(conn); };
 
-#undef CONNECT
+  addConn(connect(rotateLeftBtn, &QPushButton::clicked, this, &DefaultParamsDialog::rotateLeft));
+  addConn(connect(rotateRightBtn, &QPushButton::clicked, this, &DefaultParamsDialog::rotateRight));
+  addConn(connect(resetBtn, &QPushButton::clicked, this, &DefaultParamsDialog::resetRotation));
+  addConn(connect(layoutModeCB, &QComboBox::currentIndexChanged, this, &DefaultParamsDialog::layoutModeChanged));
+  addConn(connect(deskewAutoBtn, &QPushButton::toggled, this, &DefaultParamsDialog::deskewModeChanged));
+  addConn(connect(pageDetectAutoBtn, &QPushButton::pressed, this, &DefaultParamsDialog::pageDetectAutoToggled));
+  addConn(connect(pageDetectManualBtn, &QPushButton::pressed, this, &DefaultParamsDialog::pageDetectManualToggled));
+  addConn(connect(pageDetectDisableBtn, &QPushButton::pressed, this, &DefaultParamsDialog::pageDetectDisableToggled));
+  addConn(connect(autoMargins, &QCheckBox::toggled, this, &DefaultParamsDialog::autoMarginsToggled));
+  addConn(connect(hAlignmentModeCB, &QComboBox::currentIndexChanged, this, &DefaultParamsDialog::alignmentModeChanged));
+  addConn(connect(vAlignmentModeCB, &QComboBox::currentIndexChanged, this, &DefaultParamsDialog::alignmentModeChanged));
+  addConn(connect(alignWithOthersCB, &QCheckBox::toggled, this, &DefaultParamsDialog::alignWithOthersToggled));
+  addConn(connect(topBottomLink, &QToolButton::clicked, this, &DefaultParamsDialog::topBottomLinkClicked));
+  addConn(connect(leftRightLink, &QToolButton::clicked, this, &DefaultParamsDialog::leftRightLinkClicked));
+  addConn(connect(topMarginSpinBox, &QDoubleSpinBox::valueChanged, this, &DefaultParamsDialog::vertMarginsChanged));
+  addConn(connect(bottomMarginSpinBox, &QDoubleSpinBox::valueChanged, this, &DefaultParamsDialog::vertMarginsChanged));
+  addConn(connect(leftMarginSpinBox, &QDoubleSpinBox::valueChanged, this, &DefaultParamsDialog::horMarginsChanged));
+  addConn(connect(rightMarginSpinBox, &QDoubleSpinBox::valueChanged, this, &DefaultParamsDialog::horMarginsChanged));
+  addConn(connect(colorModeSelector, &QComboBox::currentIndexChanged, this, &DefaultParamsDialog::colorModeChanged));
+  addConn(
+      connect(thresholdMethodBox, &QComboBox::currentIndexChanged, this, &DefaultParamsDialog::thresholdMethodChanged));
+  addConn(
+      connect(pictureShapeSelector, &QComboBox::currentIndexChanged, this, &DefaultParamsDialog::pictureShapeChanged));
+  addConn(
+      connect(equalizeIlluminationCB, &QCheckBox::clicked, this, &DefaultParamsDialog::equalizeIlluminationToggled));
+  addConn(connect(splittingCB, &QCheckBox::clicked, this, &DefaultParamsDialog::splittingToggled));
+  addConn(connect(bwForegroundRB, &QRadioButton::clicked, this, &DefaultParamsDialog::bwForegroundToggled));
+  addConn(connect(colorForegroundRB, &QRadioButton::clicked, this, &DefaultParamsDialog::colorForegroundToggled));
+  addConn(connect(lighterThresholdLink, &QLabel::linkActivated, this, &DefaultParamsDialog::setLighterThreshold));
+  addConn(connect(darkerThresholdLink, &QLabel::linkActivated, this, &DefaultParamsDialog::setDarkerThreshold));
+  addConn(connect(thresholdSlider, &QSlider::valueChanged, this, &DefaultParamsDialog::thresholdSliderValueChanged));
+  addConn(connect(neutralThresholdBtn, &QPushButton::clicked, this, &DefaultParamsDialog::setNeutralThreshold));
+  addConn(connect(dpiSelector, &QComboBox::activated, this, &DefaultParamsDialog::dpiSelectionChanged));
+  addConn(connect(dpiSelector, &QComboBox::editTextChanged, this, &DefaultParamsDialog::dpiEditTextChanged));
+  addConn(
+      connect(depthPerceptionSlider, &QSlider::valueChanged, this, &DefaultParamsDialog::depthPerceptionChangedSlot));
+  addConn(connect(profileCB, &QComboBox::currentIndexChanged, this, &DefaultParamsDialog::profileChanged));
+  addConn(connect(profileSaveButton, &QPushButton::pressed, this, &DefaultParamsDialog::profileSavePressed));
+  addConn(connect(profileDeleteButton, &QPushButton::pressed, this, &DefaultParamsDialog::profileDeletePressed));
+  addConn(connect(colorSegmentationCB, &QCheckBox::clicked, this, &DefaultParamsDialog::colorSegmentationToggled));
+  addConn(connect(posterizeCB, &QCheckBox::clicked, this, &DefaultParamsDialog::posterizeToggled));
+  addConn(connect(despeckleCB, &QCheckBox::clicked, this, &DefaultParamsDialog::despeckleToggled));
+  addConn(connect(despeckleSlider, &QSlider::valueChanged, this, &DefaultParamsDialog::despeckleSliderValueChanged));
+}
 
 void DefaultParamsDialog::rotateLeft() {
   OrthogonalRotation rotation(m_orthogonalRotation);
@@ -415,20 +429,20 @@ void DefaultParamsDialog::setRotationPixmap() {
     case 0:
       icon = IconProvider::getInstance().getIcon("big-up-arrow");
       break;
-    case 90:
+    case kRotation90:
       icon = IconProvider::getInstance().getIcon("big-right-arrow");
       break;
-    case 180:
+    case kRotation180:
       icon = IconProvider::getInstance().getIcon("big-down-arrow");
       break;
-    case 270:
+    case kRotation270:
       icon = IconProvider::getInstance().getIcon("big-left-arrow");
       break;
     default:
       assert(!"Unreachable");
   }
 
-  rotationIndicator->setPixmap(icon.pixmap(QSize(32, 32)));
+  rotationIndicator->setPixmap(icon.pixmap(QSize(kRotationIconSize, kRotationIconSize)));
 }
 
 void DefaultParamsDialog::layoutModeChanged(const int idx) {
@@ -488,10 +502,10 @@ void DefaultParamsDialog::colorModeChanged(const int idx) {
     case ColorMode::MIXED:
       pictureShapeVisible = true;
       splittingOptionsVisible = true;
-      // fall through
+      [[fallthrough]];
     case ColorMode::BLACK_AND_WHITE:
       thresholdOptionsVisible = true;
-      // fall through
+      [[fallthrough]];
     case ColorMode::COLOR_GRAYSCALE:
       break;
   }
@@ -565,7 +579,7 @@ void DefaultParamsDialog::colorForegroundToggled(bool checked) {
 }
 
 void DefaultParamsDialog::loadParams(const DefaultParams& params) {
-  auto block = m_connectionManager.getScopedBlock();
+  const auto block = m_connectionManager.getScopedBlock();
 
   // must be done before updating the displays in order to set the precise of the spin boxes
   updateUnits(params.getUnits());
@@ -579,9 +593,9 @@ void DefaultParamsDialog::loadParams(const DefaultParams& params) {
 }
 
 std::unique_ptr<DefaultParams> DefaultParamsDialog::buildParams() const {
-  DefaultParams::FixOrientationParams fixOrientationParams(m_orthogonalRotation);
+  const DefaultParams::FixOrientationParams fixOrientationParams(m_orthogonalRotation);
 
-  LayoutType layoutType;
+  LayoutType layoutType{ LayoutType::AUTO_LAYOUT_TYPE };
   if (layoutModeCB->currentData() == QVariant::fromValue(AutoManualMode::MODE_AUTO)) {
     layoutType = LayoutType::AUTO_LAYOUT_TYPE;
   } else if (singlePageUncutBtn->isChecked()) {
@@ -591,15 +605,16 @@ std::unique_ptr<DefaultParams> DefaultParamsDialog::buildParams() const {
   } else {
     layoutType = LayoutType::TWO_PAGES;
   }
-  DefaultParams::PageSplitParams pageSplitParams(layoutType);
+  const DefaultParams::PageSplitParams pageSplitParams(layoutType);
 
-  DefaultParams::DeskewParams deskewParams(angleSpinBox->value(), deskewAutoBtn->isChecked() ? AutoManualMode::MODE_AUTO : AutoManualMode::MODE_MANUAL);
+  const DefaultParams::DeskewParams deskewParams(
+      angleSpinBox->value(), deskewAutoBtn->isChecked() ? AutoManualMode::MODE_AUTO : AutoManualMode::MODE_MANUAL);
 
   const AutoManualMode pageBoxMode
       = pageDetectDisableBtn->isChecked() ? AutoManualMode::MODE_DISABLED : pageDetectManualBtn->isChecked() ? AutoManualMode::MODE_MANUAL : AutoManualMode::MODE_AUTO;
-  DefaultParams::SelectContentParams selectContentParams(QSizeF(widthSpinBox->value(), heightSpinBox->value()),
-                                                         !contentDetectDisableBtn->isChecked(), pageBoxMode,
-                                                         fineTuneBtn->isChecked());
+  const DefaultParams::SelectContentParams selectContentParams(QSizeF(widthSpinBox->value(), heightSpinBox->value()),
+                                                               !contentDetectDisableBtn->isChecked(), pageBoxMode,
+                                                               fineTuneBtn->isChecked());
 
   Alignment alignment;
   switch (hAlignmentModeCB->currentIndex()) {
@@ -630,9 +645,10 @@ std::unique_ptr<DefaultParams> DefaultParamsDialog::buildParams() const {
   }
   alignment.setNull(!alignWithOthersCB->isChecked());
 
-  DefaultParams::PageLayoutParams pageLayoutParams(Margins(leftMarginSpinBox->value(), topMarginSpinBox->value(),
-                                                           rightMarginSpinBox->value(), bottomMarginSpinBox->value()),
-                                                   alignment, autoMargins->isChecked());
+  const DefaultParams::PageLayoutParams pageLayoutParams(
+      Margins(leftMarginSpinBox->value(), topMarginSpinBox->value(), rightMarginSpinBox->value(),
+              bottomMarginSpinBox->value()),
+      alignment, autoMargins->isChecked());
 
   const int dpi = (dpiSelector->currentIndex() != m_customDpiItemIdx) ? dpiSelector->currentText().toInt()
                                                                       : m_customDpiValue.toInt();
@@ -656,7 +672,7 @@ std::unique_ptr<DefaultParams> DefaultParamsDialog::buildParams() const {
   blackWhiteOptions.setNormalizeIllumination(equalizeIlluminationCB->isChecked());
   blackWhiteOptions.setSavitzkyGolaySmoothingEnabled(savitzkyGolaySmoothingCB->isChecked());
   blackWhiteOptions.setMorphologicalSmoothingEnabled(morphologicalSmoothingCB->isChecked());
-  BinarizationMethod binarizationMethod = static_cast<BinarizationMethod>(thresholdMethodBox->currentData().toInt());
+  const auto binarizationMethod = static_cast<BinarizationMethod>(thresholdMethodBox->currentData().toInt());
   blackWhiteOptions.setBinarizationMethod(binarizationMethod);
   blackWhiteOptions.setThresholdAdjustment(thresholdSlider->value());
   blackWhiteOptions.setSauvolaCoef(sauvolaCoef->value());
@@ -691,16 +707,14 @@ std::unique_ptr<DefaultParams> DefaultParamsDialog::buildParams() const {
   dewarpingOptions.setDewarpingMode(static_cast<DewarpingMode>(dewarpingModeCB->currentData().toInt()));
   dewarpingOptions.setPostDeskew(dewarpingPostDeskewCB->isChecked());
 
-  double despeckleLevel;
+  double despeckleLevel{ 0.0 };
   if (despeckleCB->isChecked()) {
-    despeckleLevel = 0.1 * despeckleSlider->value();
-  } else {
-    despeckleLevel = 0;
+    despeckleLevel = kSliderStep * despeckleSlider->value();
   }
 
-  DefaultParams::OutputParams outputParams(Dpi(dpi, dpi), colorParams, splitting_options, picture_shape_options,
-                                           DepthPerception(0.1 * depthPerceptionSlider->value()), dewarpingOptions,
-                                           despeckleLevel);
+  const DefaultParams::OutputParams outputParams(Dpi(dpi, dpi), colorParams, splitting_options, picture_shape_options,
+                                                 DepthPerception(kSliderStep * depthPerceptionSlider->value()),
+                                                 dewarpingOptions, despeckleLevel);
 
   std::unique_ptr<DefaultParams> defaultParams = std::make_unique<DefaultParams>(
       fixOrientationParams, deskewParams, pageSplitParams, selectContentParams, pageLayoutParams, outputParams);
@@ -712,51 +726,33 @@ void DefaultParamsDialog::updateUnits(const Units units) {
   m_currentUnits = units;
   unitsLabel->setText(unitsToLocalizedString(units));
 
-  {
-    int decimals;
-    double step;
-    switch (units) {
-      case Units::PIXELS:
-      case Units::MILLIMETRES:
-        decimals = 1;
-        step = 1.0;
-        break;
-      default:
-        decimals = 2;
-        step = 0.01;
-        break;
-    }
-
-    widthSpinBox->setDecimals(decimals);
-    widthSpinBox->setSingleStep(step);
-    heightSpinBox->setDecimals(decimals);
-    heightSpinBox->setSingleStep(step);
+  int decimals{ 1 };
+  double step{ 1.0 };
+  switch (units) {
+    case Units::PIXELS:
+    case Units::MILLIMETRES:
+      decimals = 1;
+      step = 1.0;
+      break;
+    default:
+      decimals = 2;
+      step = kFineUnitStep;
+      break;
   }
 
-  {
-    int decimals;
-    double step;
-    switch (units) {
-      case Units::PIXELS:
-      case Units::MILLIMETRES:
-        decimals = 1;
-        step = 1.0;
-        break;
-      default:
-        decimals = 2;
-        step = 0.01;
-        break;
-    }
+  widthSpinBox->setDecimals(decimals);
+  widthSpinBox->setSingleStep(step);
+  heightSpinBox->setDecimals(decimals);
+  heightSpinBox->setSingleStep(step);
 
-    topMarginSpinBox->setDecimals(decimals);
-    topMarginSpinBox->setSingleStep(step);
-    bottomMarginSpinBox->setDecimals(decimals);
-    bottomMarginSpinBox->setSingleStep(step);
-    leftMarginSpinBox->setDecimals(decimals);
-    leftMarginSpinBox->setSingleStep(step);
-    rightMarginSpinBox->setDecimals(decimals);
-    rightMarginSpinBox->setSingleStep(step);
-  }
+  topMarginSpinBox->setDecimals(decimals);
+  topMarginSpinBox->setSingleStep(step);
+  bottomMarginSpinBox->setDecimals(decimals);
+  bottomMarginSpinBox->setSingleStep(step);
+  leftMarginSpinBox->setDecimals(decimals);
+  leftMarginSpinBox->setSingleStep(step);
+  rightMarginSpinBox->setDecimals(decimals);
+  rightMarginSpinBox->setSingleStep(step);
 }
 
 void DefaultParamsDialog::setLinkButtonLinked(QToolButton* button, bool linked) {
@@ -785,7 +781,7 @@ void DefaultParamsDialog::leftRightLinkClicked() {
 
 void DefaultParamsDialog::horMarginsChanged(double val) {
   if (m_leftRightLinkEnabled) {
-    auto block = m_connectionManager.getScopedBlock();
+    const auto block = m_connectionManager.getScopedBlock();
     leftMarginSpinBox->setValue(val);
     rightMarginSpinBox->setValue(val);
   }
@@ -793,7 +789,7 @@ void DefaultParamsDialog::horMarginsChanged(double val) {
 
 void DefaultParamsDialog::vertMarginsChanged(double val) {
   if (m_topBottomLinkEnabled) {
-    auto block = m_connectionManager.getScopedBlock();
+    const auto block = m_connectionManager.getScopedBlock();
     topMarginSpinBox->setValue(val);
     bottomMarginSpinBox->setValue(val);
   }
@@ -809,7 +805,7 @@ void DefaultParamsDialog::thresholdSliderValueChanged(int value) {
   const QPoint center(thresholdSlider->rect().center());
   QPoint tooltipPos(thresholdSlider->mapFromGlobal(QCursor::pos()));
   tooltipPos.setY(center.y());
-  tooltipPos.setX(qBound(0, tooltipPos.x(), thresholdSlider->width()));
+  tooltipPos.setX(std::clamp(tooltipPos.x(), 0, thresholdSlider->width()));
   tooltipPos = thresholdSlider->mapToGlobal(tooltipPos);
   QToolTip::showText(tooltipPos, tooltipText, thresholdSlider);
 }
@@ -836,7 +832,7 @@ void DefaultParamsDialog::dpiSelectionChanged(int index) {
     dpiSelector->lineEdit()->selectAll();
     // It looks like we need to set a new validator
     // every time we make the combo box editable.
-    dpiSelector->setValidator(new QIntValidator(0, 9999, dpiSelector));
+    dpiSelector->setValidator(std::make_unique<QIntValidator>(0, kMaxCustomDpiInput, dpiSelector).release());
   }
 }
 
@@ -847,14 +843,14 @@ void DefaultParamsDialog::dpiEditTextChanged(const QString& text) {
 }
 
 void DefaultParamsDialog::depthPerceptionChangedSlot(const int val) {
-  const QString tooltipText(QString::number(0.1 * val));
+  const QString tooltipText(QString::number(kSliderStep * val));
   depthPerceptionSlider->setToolTip(tooltipText);
 
   // Show the tooltip immediately.
   const QPoint center(depthPerceptionSlider->rect().center());
   QPoint tooltipPos(depthPerceptionSlider->mapFromGlobal(QCursor::pos()));
   tooltipPos.setY(center.y());
-  tooltipPos.setX(qBound(0, tooltipPos.x(), depthPerceptionSlider->width()));
+  tooltipPos.setX(std::clamp(tooltipPos.x(), 0, depthPerceptionSlider->width()));
   tooltipPos = depthPerceptionSlider->mapToGlobal(tooltipPos);
   QToolTip::showText(tooltipPos, tooltipText, depthPerceptionSlider);
 }
@@ -879,20 +875,20 @@ void DefaultParamsDialog::profileChanged(const int index) {
     profileDeleteButton->setEnabled(false);
     setTabWidgetsEnabled(false);
 
-    std::unique_ptr<DefaultParams> defaultProfile = m_profileManager.createDefaultProfile();
+    const std::unique_ptr<DefaultParams> defaultProfile = m_profileManager.createDefaultProfile();
     loadParams(*defaultProfile);
   } else if (profileCB->currentData().toString() == "Source") {
     profileSaveButton->setEnabled(false);
     profileDeleteButton->setEnabled(false);
     setTabWidgetsEnabled(false);
 
-    std::unique_ptr<DefaultParams> sourceProfile = m_profileManager.createSourceProfile();
+    const std::unique_ptr<DefaultParams> sourceProfile = m_profileManager.createSourceProfile();
     loadParams(*sourceProfile);
   } else {
     const QString profileName = profileCB->currentData().toString();
-    DefaultParamsProfileManager::LoadStatus loadStatus;
+    DefaultParamsProfileManager::LoadStatus loadStatus{ DefaultParamsProfileManager::LoadStatus::SUCCESS };
 
-    std::unique_ptr<DefaultParams> profile = m_profileManager.readProfile(profileName, &loadStatus);
+    const std::unique_ptr<DefaultParams> profile = m_profileManager.readProfile(profileName, &loadStatus);
     if (loadStatus == DefaultParamsProfileManager::LoadStatus::SUCCESS) {
       profileSaveButton->setEnabled(true);
       profileDeleteButton->setEnabled(true);
@@ -905,7 +901,7 @@ void DefaultParamsDialog::profileChanged(const int index) {
             this, tr("Error"), tr("The profile file is not compatible with the current application version. Remove?"),
             QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes);
         if (result == QMessageBox::Yes) {
-          m_profileManager.deleteProfile(profileName);
+          static_cast<void>(m_profileManager.deleteProfile(profileName));
         }
       } else {
         QMessageBox::critical(this, tr("Error"), tr("Error loading the profile."));
@@ -918,14 +914,14 @@ void DefaultParamsDialog::profileChanged(const int index) {
       profileDeleteButton->setEnabled(false);
       setTabWidgetsEnabled(false);
 
-      std::unique_ptr<DefaultParams> defaultProfile = m_profileManager.createDefaultProfile();
+      const std::unique_ptr<DefaultParams> defaultProfile = m_profileManager.createDefaultProfile();
       loadParams(*defaultProfile);
     }
   }
 }
 
 void DefaultParamsDialog::profileSavePressed() {
-  auto block = m_connectionManager.getScopedBlock();
+  const auto block = m_connectionManager.getScopedBlock();
 
   if (isProfileNameReserved(profileCB->currentText())) {
     QMessageBox::information(this, tr("Error"),
@@ -952,7 +948,7 @@ void DefaultParamsDialog::profileSavePressed() {
 void DefaultParamsDialog::profileDeletePressed() {
   if (m_profileManager.deleteProfile(profileCB->currentText())) {
     {
-      auto block = m_connectionManager.getScopedBlock();
+      const auto block = m_connectionManager.getScopedBlock();
 
       const int deletedProfileIndex = profileCB->currentIndex();
       profileCB->setCurrentIndex(m_customProfileItemIdx--);
@@ -1003,8 +999,8 @@ void DefaultParamsDialog::posterizeToggled(bool checked) {
 }
 
 void DefaultParamsDialog::updateAlignmentButtonsEnabled() {
-  bool enableHorizontalButtons = (hAlignmentModeCB->currentIndex() == 1) ? alignWithOthersCB->isChecked() : false;
-  bool enableVerticalButtons = (vAlignmentModeCB->currentIndex() == 1) ? alignWithOthersCB->isChecked() : false;
+  const bool enableHorizontalButtons = (hAlignmentModeCB->currentIndex() == 1) ? alignWithOthersCB->isChecked() : false;
+  const bool enableVerticalButtons = (vAlignmentModeCB->currentIndex() == 1) ? alignWithOthersCB->isChecked() : false;
 
   alignTopLeftBtn->setEnabled(enableHorizontalButtons && enableVerticalButtons);
   alignTopBtn->setEnabled(enableVerticalButtons);
@@ -1018,8 +1014,10 @@ void DefaultParamsDialog::updateAlignmentButtonsEnabled() {
 }
 
 void DefaultParamsDialog::updateAutoModeButtons() {
-  bool isAutoHorizontalAlignment = ((hAlignmentModeCB->currentIndex() == 0) || (hAlignmentModeCB->currentIndex() == 2));
-  bool isAutoVerticalAlignment = ((vAlignmentModeCB->currentIndex() == 0) || (vAlignmentModeCB->currentIndex() == 2));
+  const bool isAutoHorizontalAlignment
+      = ((hAlignmentModeCB->currentIndex() == 0) || (hAlignmentModeCB->currentIndex() == 2));
+  const bool isAutoVerticalAlignment
+      = ((vAlignmentModeCB->currentIndex() == 0) || (vAlignmentModeCB->currentIndex() == 2));
 
   if (isAutoVerticalAlignment && !isAutoHorizontalAlignment) {
     switch (m_alignmentByButton.at(getCheckedAlignmentButton()).horizontal()) {
@@ -1061,7 +1059,7 @@ void DefaultParamsDialog::despeckleToggled(bool checked) {
 }
 
 void DefaultParamsDialog::despeckleSliderValueChanged(int value) {
-  const double newValue = 0.1 * value;
+  const double newValue = kSliderStep * value;
 
   const QString tooltipText(QString::number(newValue));
   despeckleSlider->setToolTip(tooltipText);
@@ -1070,7 +1068,7 @@ void DefaultParamsDialog::despeckleSliderValueChanged(int value) {
   const QPoint center(despeckleSlider->rect().center());
   QPoint tooltipPos(despeckleSlider->mapFromGlobal(QCursor::pos()));
   tooltipPos.setY(center.y());
-  tooltipPos.setX(qBound(0, tooltipPos.x(), despeckleSlider->width()));
+  tooltipPos.setX(std::clamp(tooltipPos.x(), 0, despeckleSlider->width()));
   tooltipPos = despeckleSlider->mapToGlobal(tooltipPos);
   QToolTip::showText(tooltipPos, tooltipText, despeckleSlider);
 }
@@ -1085,7 +1083,7 @@ void DefaultParamsDialog::updateAlignmentModeEnabled() {
 }
 
 void DefaultParamsDialog::setupIcons() {
-  auto& iconProvider = IconProvider::getInstance();
+  const auto& iconProvider = IconProvider::getInstance();
   rotateLeftBtn->setIcon(iconProvider.getIcon("object-rotate-left"));
   rotateRightBtn->setIcon(iconProvider.getIcon("object-rotate-right"));
   topBottomLink->setIcon(iconProvider.getIcon("ver_chain"));
@@ -1104,4 +1102,36 @@ void DefaultParamsDialog::setupIcons() {
   alignCenterBtn->setIcon(iconProvider.getIcon("stock-center"));
   m_chainIcon = iconProvider.getIcon("stock-vchain");
   m_brokenChainIcon = iconProvider.getIcon("stock-vchain-broken");
+}
+
+void DefaultParamsDialog::initDpiAndProfileSelectors() {
+  dpiSelector->addItem("300", "300");
+  dpiSelector->addItem("400", "400");
+  dpiSelector->addItem("600", "600");
+  m_customDpiItemIdx = dpiSelector->count();
+  dpiSelector->addItem(tr("Custom"), m_customDpiValue);
+
+  dewarpingModeCB->addItem(tr("Off"), QVariant::fromValue(DewarpingMode::OFF));
+  dewarpingModeCB->addItem(tr("Auto"), QVariant::fromValue(DewarpingMode::AUTO));
+  dewarpingModeCB->addItem(tr("Manual"), QVariant::fromValue(DewarpingMode::MANUAL));
+  dewarpingModeCB->addItem(tr("Marginal"), QVariant::fromValue(DewarpingMode::MARGINAL));
+
+  m_reservedProfileNames.insert("Default");
+  m_reservedProfileNames.insert("Source");
+  m_reservedProfileNames.insert("Custom");
+
+  profileCB->addItem(tr("Default"), "Default");
+  profileCB->addItem(tr("Source"), "Source");
+  const std::list<QString> profileList = m_profileManager.getProfileList();
+  for (const QString& profileName : profileList) {
+    if (!isProfileNameReserved(profileName)) {
+      profileCB->addItem(profileName, profileName);
+    }
+  }
+  m_customProfileItemIdx = profileCB->count();
+  profileCB->addItem(tr("Custom"), "Custom");
+
+  m_reservedProfileNames.insert(profileCB->itemText(profileCB->findData("Default")));
+  m_reservedProfileNames.insert(profileCB->itemText(profileCB->findData("Source")));
+  m_reservedProfileNames.insert(profileCB->itemText(profileCB->findData("Custom")));
 }

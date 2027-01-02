@@ -1,14 +1,14 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_APP_FIXDPIDIALOG_H_
-#define SCANTAILOR_APP_FIXDPIDIALOG_H_
+#pragma once
 
 #include <QDialog>
 #include <QItemSelection>
 #include <QPalette>
 #include <QSize>
 #include <QString>
+#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -19,6 +19,7 @@
 
 class QItemSelection;
 
+// NOLINTNEXTLINE(misc-multiple-inheritance)
 class FixDpiDialog : public QDialog, private Ui::FixDpiDialog {
   Q_OBJECT
  public:
@@ -26,7 +27,7 @@ class FixDpiDialog : public QDialog, private Ui::FixDpiDialog {
 
   ~FixDpiDialog() override;
 
-  const std::vector<ImageFileInfo>& files() const;
+  [[nodiscard]] const std::vector<ImageFileInfo>& files() const;
 
  private slots:
 
@@ -46,7 +47,9 @@ class FixDpiDialog : public QDialog, private Ui::FixDpiDialog {
   class TreeModel;
   class FilterModel;
 
-  enum Scope { ALL, NOT_OK };
+  enum class Scope : std::uint8_t { ALL, NOT_OK };
+
+  void initPalettes();
 
   void enableDisableOkButton();
 
@@ -68,6 +71,3 @@ class FixDpiDialog : public QDialog, private Ui::FixDpiDialog {
   QPalette m_normalPalette;
   QPalette m_errorPalette;
 };
-
-
-#endif  // ifndef SCANTAILOR_APP_FIXDPIDIALOG_H_

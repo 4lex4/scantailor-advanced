@@ -6,19 +6,23 @@
 #include <core/ApplicationSettings.h>
 #include <core/ColorSchemeFactory.h>
 #include <core/ColorSchemeManager.h>
-#include <core/FontIconPack.h>
 #include <core/IconProvider.h>
 #include <core/StyledIconPack.h>
 
+#include <QList>
+#include <QMainWindow>
 #include <QSettings>
-#include <QStringList>
+#include <QString>
+#include <QTimer>
+#include <Qt>
+#include <memory>
 
 #include "MainWindow.h"
 
 int main(int argc, char* argv[]) {
   Application app(argc, argv);
 
-  QStringList args = Application::arguments();
+  const QList<QString> args = Application::arguments();
 
   // This information is used by QSettings.
   Application::setApplicationName(APPLICATION_NAME);
@@ -28,18 +32,18 @@ int main(int argc, char* argv[]) {
   if (app.isPortableVersion()) {
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, app.getPortableConfigPath());
   }
-  QSettings settings;
+  const QSettings settings;
 
   app.installLanguage(ApplicationSettings::getInstance().getLanguage());
 
   {
-    std::unique_ptr<ColorScheme> scheme
+    const std::unique_ptr<ColorScheme> scheme
         = ColorSchemeFactory().create(ApplicationSettings::getInstance().getColorScheme());
     ColorSchemeManager::instance().setColorScheme(*scheme);
   }
   IconProvider::getInstance().setIconPack(StyledIconPack::createDefault());
 
-  auto* mainWnd = new MainWindow();
+  auto* mainWnd = std::make_unique<MainWindow>().release();
   mainWnd->setAttribute(Qt::WA_DeleteOnClose);
   if (settings.value("mainWindow/maximized") == false) {
     mainWnd->show();

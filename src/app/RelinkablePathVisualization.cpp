@@ -3,28 +3,36 @@
 
 #include "RelinkablePathVisualization.h"
 
+#include <QColor>
+#include <QCursor>
 #include <QFile>
 #include <QHBoxLayout>
+#include <QLatin1String>
+#include <QLayoutItem>
+#include <QList>
 #include <QPaintEvent>
 #include <QPushButton>
 #include <QStyle>
 #include <QStyleOption>
 #include <QStylePainter>
-
+#include <QWidget>
+#include <Qt>
 #include <cstddef>
+#include <limits>
+#include <memory>
+#include <qtmetamacros.h>
+#include <utility>
+#include <vector>
 
 #include "ColorSchemeManager.h"
 #include "RelinkablePath.h"
 
 struct RelinkablePathVisualization::PathComponent {
   QString label;
-  QString prefixPath;         // Including the component itself.
-  QString suffixPath;         // Rest of the path.
+  QString prefixPath;                       // Including the component itself.
+  QString suffixPath;                       // Rest of the path.
   RelinkablePath::RelinkablePathType type;  // File or Dir.
   bool exists{ false };
-
-  PathComponent(const QString& pLabel, const QString& pPrefixPath, const QString& pSuffixPath, RelinkablePath::RelinkablePathType t)
-      : label(pLabel), prefixPath(pPrefixPath), suffixPath(pSuffixPath), type(t) {}
 };
 
 
@@ -38,24 +46,23 @@ class RelinkablePathVisualization::ComponentButton : public QPushButton {
 
 
 RelinkablePathVisualization::RelinkablePathVisualization(QWidget* parent)
-    : QWidget(parent), m_layout(new QHBoxLayout(this)) {
+    : QWidget(parent), m_layout(std::make_unique<QHBoxLayout>(this).release()) {
   m_layout->setSpacing(0);
   m_layout->setContentsMargins(0, 0, 0, 0);
 }
 
 void RelinkablePathVisualization::clear() {
-  for (int count; (count = m_layout->count());) {
-    QLayoutItem* item = m_layout->takeAt(count - 1);
+  for (int count = 0; (count = m_layout->count()) != 0;) {
+    const std::unique_ptr<QLayoutItem> item(m_layout->takeAt(count - 1));
     if (QWidget* wgt = item->widget()) {
       wgt->deleteLater();  // We may be called from the widget's signal.
     }
-    delete item;
   }
 }
 
 void RelinkablePathVisualization::setPath(const RelinkablePath& path, bool clickable) {
   clear();
-  QStringList components(path.normalizedPath().split(QChar('/'), Qt::SkipEmptyParts));
+  QList<QString> components(path.normalizedPath().split(QChar('/'), Qt::SkipEmptyParts));
   if (components.empty()) {
     return;
   }
@@ -74,7 +81,7 @@ void RelinkablePathVisualization::setPath(const RelinkablePath& path, bool click
   std::vector<PathComponent> pathComponents;
   pathComponents.reserve(static_cast<std::size_t>(components.size()));
 
-  for (QStringList::const_iterator it(components.begin()); it != components.end(); ++it) {
+  for (auto it = components.cbegin(); it != components.cend(); ++it) {
     const QString& component = *it;
 
     if (!prefixPath.isEmpty() && !prefixPath.endsWith('/')) {
@@ -83,14 +90,18 @@ void RelinkablePathVisualization::setPath(const RelinkablePath& path, bool click
     prefixPath += component;
     // Rest of the path.
     QString suffixPath;
-    for (QStringList::const_iterator it2(it); ++it2 != components.end();) {
+    for (auto it2 = it; ++it2 != components.cend();) {
       if (!suffixPath.isEmpty()) {
         suffixPath += QChar('/');
       }
       suffixPath += *it2;
     }
 
-    pathComponents.emplace_back(component, prefixPath, suffixPath, RelinkablePath::RelinkablePathType::Dir);
+    pathComponents.push_back(PathComponent{.label = component,
+                                           .prefixPath = prefixPath,
+                                           .suffixPath = suffixPath,
+                                           .type = RelinkablePath::RelinkablePathType::Dir,
+                                           .exists = false});
   }
 
   // The last path component is either a file or a dir, while all the previous ones are dirs.
@@ -101,7 +112,7 @@ void RelinkablePathVisualization::setPath(const RelinkablePath& path, bool click
   int componentIdx = -1;
   for (PathComponent& pathComponent : pathComponents) {
     ++componentIdx;
-    auto* btn = new ComponentButton(this);
+    auto* btn = std::make_unique<ComponentButton>(this).release();
     m_layout->addWidget(btn);
     btn->setText(pathComponent.label.replace(QChar('/'), QChar('\\')));
     btn->setEnabled(clickable);
@@ -111,8 +122,10 @@ void RelinkablePathVisualization::setPath(const RelinkablePath& path, bool click
     stylePathComponentButton(btn, pathComponent.exists);
 
     connect(btn, &ComponentButton::clicked, this,
-            [this, componentIdx, prefixPath = pathComponent.prefixPath, suffixPath = pathComponent.suffixPath, type = pathComponent.type]() {
-              this->onClicked(componentIdx, prefixPath, suffixPath, static_cast<int>(type));});
+            [this, componentIdx, prefixPath = pathComponent.prefixPath, suffixPath = pathComponent.suffixPath,
+             type = pathComponent.type]() {
+              this->onClicked(componentIdx, prefixPath, suffixPath, std::to_underlying(type));
+            });
   }
 
   m_layout->addStretch();

@@ -3,13 +3,22 @@
 
 #include "OutOfMemoryDialog.h"
 
+#include <QDialog>
 #include <QFileDialog>
 #include <QMessageBox>
+#include <QPushButton>
 #include <QSettings>
+#include <QString>
+#include <QWidget>
+#include <Qt>
+#include <memory>
 #include <utility>
 
+#include "OutputFileNameGenerator.h"
 #include "ProjectWriter.h"
 #include "RecentProjects.h"
+#include "SelectedPage.h"
+#include "StageSequence.h"
 
 OutOfMemoryDialog::OutOfMemoryDialog(QWidget* parent) : QDialog(parent) {
   ui.setupUi(this);
@@ -20,9 +29,9 @@ OutOfMemoryDialog::OutOfMemoryDialog(QWidget* parent) : QDialog(parent) {
 
   ui.topLevelStack->setCurrentWidget(ui.mainPage);
 
-  connect(ui.saveProjectBtn, SIGNAL(clicked()), SLOT(saveProject()));
-  connect(ui.saveProjectAsBtn, SIGNAL(clicked()), SLOT(saveProjectAs()));
-  connect(ui.dontSaveBtn, SIGNAL(clicked()), SLOT(reject()));
+  connect(ui.saveProjectBtn, &QPushButton::clicked, this, &OutOfMemoryDialog::saveProject);
+  connect(ui.saveProjectAsBtn, &QPushButton::clicked, this, &OutOfMemoryDialog::saveProjectAs);
+  connect(ui.dontSaveBtn, &QPushButton::clicked, this, &OutOfMemoryDialog::reject);
 }
 
 void OutOfMemoryDialog::setParams(const QString& projectFile,
@@ -54,7 +63,7 @@ void OutOfMemoryDialog::saveProjectAs() {
   if (!m_projectFile.isEmpty()) {
     projectDir = QFileInfo(m_projectFile).absolutePath();
   } else {
-    QSettings settings;
+    const QSettings settings;
     projectDir = settings.value("project/lastDir").toString();
   }
 
@@ -69,7 +78,7 @@ void OutOfMemoryDialog::saveProjectAs() {
   }
 
   if (saveProjectWithFeedback(projectFile)) {
-    m_projectFile = projectFile;
+    m_projectFile = std::move(projectFile);
     showSaveSuccessScreen();
 
     QSettings settings;
@@ -83,7 +92,7 @@ void OutOfMemoryDialog::saveProjectAs() {
 }  // OutOfMemoryDialog::saveProjectAs
 
 bool OutOfMemoryDialog::saveProjectWithFeedback(const QString& projectFile) {
-  ProjectWriter writer(m_pages, m_selectedPage, m_outFileNameGen);
+  const ProjectWriter writer(m_pages, m_selectedPage, m_outFileNameGen);
 
   if (!writer.write(projectFile, m_stages->filters())) {
     QMessageBox::warning(this, tr("Error"), tr("Error saving the project file!"));

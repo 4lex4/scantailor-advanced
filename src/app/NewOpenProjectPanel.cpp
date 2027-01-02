@@ -3,8 +3,15 @@
 
 #include "NewOpenProjectPanel.h"
 
+#include <QChar>
 #include <QFileInfo>
+#include <QLabel>
+#include <QPaintEvent>
 #include <QPainter>
+#include <QRect>
+#include <QWidget>
+#include <Qt>
+#include <memory>
 
 #include "ColorSchemeManager.h"
 #include "RecentProjects.h"
@@ -31,8 +38,8 @@ NewOpenProjectPanel::NewOpenProjectPanel(QWidget* parent) : QWidget(parent) {
     rp.enumerate([this](const QString& filePath) { addRecentProject(filePath); });
   }
 
-  connect(newProjectLabel, SIGNAL(linkActivated(const QString&)), this, SIGNAL(newProject()));
-  connect(openProjectLabel, SIGNAL(linkActivated(const QString&)), this, SIGNAL(openProject()));
+  connect(newProjectLabel, &QLabel::linkActivated, this, &NewOpenProjectPanel::newProject);
+  connect(openProjectLabel, &QLabel::linkActivated, this, &NewOpenProjectPanel::openProject);
 }
 
 void NewOpenProjectPanel::addRecentProject(const QString& filePath) {
@@ -41,20 +48,20 @@ void NewOpenProjectPanel::addRecentProject(const QString& filePath) {
   if (baseName.isEmpty()) {
     baseName = QChar('_');
   }
-  auto* label = new QLabel(recentProjectsGroup);
+  auto* label = std::make_unique<QLabel>(recentProjectsGroup).release();
   label->setWordWrap(true);
   label->setTextFormat(Qt::RichText);
   label->setText(Utils::richTextForLink(baseName, filePath));
   label->setToolTip(filePath);
 
-  int fontSize = recentProjectsGroup->font().pointSize();
+  const int fontSize = recentProjectsGroup->font().pointSize();
   QFont widgetFont = label->font();
   widgetFont.setPointSize(fontSize);
   label->setFont(widgetFont);
 
   recentProjectsGroup->layout()->addWidget(label);
 
-  connect(label, SIGNAL(linkActivated(const QString&)), this, SIGNAL(openRecentProject(const QString&)));
+  connect(label, &QLabel::linkActivated, this, &NewOpenProjectPanel::openRecentProject);
 }
 
 void NewOpenProjectPanel::paintEvent(QPaintEvent*) {

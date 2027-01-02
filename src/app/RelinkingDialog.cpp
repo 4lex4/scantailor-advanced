@@ -5,14 +5,27 @@
 
 #include <core/IconProvider.h>
 
+#include <QChar>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
+#include <QItemSelectionModel>
+#include <QToolButton>
+#include <QWidget>
+#include <Qt>
 #include <cassert>
+#include <memory>
+#include <utility>
 
+#include "RelinkablePathVisualization.h"
+#include "RelinkingModel.h"
 #include "RelinkingSortingModel.h"
 
 RelinkingDialog::RelinkingDialog(const QString& projectFilePath, QWidget* parent)
-    : QDialog(parent), m_sortingModel(new RelinkingSortingModel), m_projectFileDir(QFileInfo(projectFilePath).path()) {
+    : QDialog(parent),
+      m_sortingModel(std::make_unique<RelinkingSortingModel>(this).release()),
+      m_projectFileDir(QFileInfo(projectFilePath).path()) {
   ui.setupUi(this);
   ui.undoButton->setIcon(IconProvider::getInstance().getIcon("undo"));
   m_sortingModel->setSourceModel(&m_model);
@@ -21,16 +34,15 @@ RelinkingDialog::RelinkingDialog(const QString& projectFilePath, QWidget* parent
   ui.errorLabel->setVisible(false);
   ui.undoButton->setVisible(false);
 
-  connect(ui.listView->selectionModel(), SIGNAL(selectionChanged(const QItemSelection&, const QItemSelection&)),
-          SLOT(selectionChanged(const QItemSelection&, const QItemSelection&)));
+  connect(ui.listView->selectionModel(), &QItemSelectionModel::selectionChanged, this,
+          &RelinkingDialog::selectionChanged);
 
-  connect(ui.pathVisualization, SIGNAL(clicked(const QString&, const QString&, int)),
-          SLOT(pathButtonClicked(const QString&, const QString&, int)));
+  connect(ui.pathVisualization, &RelinkablePathVisualization::clicked, this, &RelinkingDialog::pathButtonClicked);
 
-  connect(ui.undoButton, SIGNAL(clicked()), SLOT(undoButtonClicked()));
+  connect(ui.undoButton, &QToolButton::clicked, this, &RelinkingDialog::undoButtonClicked);
 
-  disconnect(ui.buttonBox, SIGNAL(accepted()));
-  connect(ui.buttonBox, SIGNAL(accepted()), SLOT(commitChanges()));
+  disconnect(ui.buttonBox, &QDialogButtonBox::accepted, nullptr, nullptr);
+  connect(ui.buttonBox, &QDialogButtonBox::accepted, this, &RelinkingDialog::commitChanges);
 }
 
 void RelinkingDialog::selectionChanged(const QItemSelection& selected, [[maybe_unused]] const QItemSelection& deselected) {
@@ -41,9 +53,10 @@ void RelinkingDialog::selectionChanged(const QItemSelection& selected, [[maybe_u
     ui.undoButton->setVisible(false);
 
     const QModelIndex index(selected.front().topLeft());
-    const QString path(index.data(m_model.UncommittedPathRole).toString());
-    const int type = index.data(m_model.TypeRole).toInt();
-    ui.pathVisualization->setPath(RelinkablePath(path, (RelinkablePath::RelinkablePathType) type), /*clickable=*/true);
+    const QString path(index.data(RelinkingModel::UncommittedPathRole).toString());
+    const int type = index.data(RelinkingModel::TypeRole).toInt();
+    ui.pathVisualization->setPath(RelinkablePath(path, static_cast<RelinkablePath::RelinkablePathType>(type)),
+                                  /*clickable=*/true);
     ui.pathVisualization->setVisible(true);
 
     if (ui.errorLabel->isVisible()) {
@@ -62,7 +75,7 @@ void RelinkingDialog::pathButtonClicked(const QString& prefixPath, const QString
 
   QString replacementPath;
 
-  if (type == static_cast<int>(RelinkablePath::RelinkablePathType::File)) {
+  if (std::cmp_equal(type, std::to_underlying(RelinkablePath::RelinkablePathType::File))) {
     const QDir dir(QFileInfo(prefixPath).dir());
     replacementPath = QFileDialog::getOpenFileName(
         this, tr("Substitution File for %1").arg(QDir::toNativeSeparators(prefixPath)),
@@ -91,7 +104,7 @@ void RelinkingDialog::pathButtonClicked(const QString& prefixPath, const QString
   newPath += QChar('/');
   newPath += suffixPath;
 
-  m_model.replacePrefix(prefixPath, replacementPath, (RelinkablePath::RelinkablePathType) type);
+  m_model.replacePrefix(prefixPath, replacementPath, static_cast<RelinkablePath::RelinkablePathType>(type));
 
   if (m_model.checkForMerges()) {
     ui.errorLabel->setText(tr("This change would merge several files into one."));
@@ -99,7 +112,8 @@ void RelinkingDialog::pathButtonClicked(const QString& prefixPath, const QString
     ui.pathVisualization->clear();
     ui.pathVisualization->setVisible(false);
   } else {
-    ui.pathVisualization->setPath(RelinkablePath(newPath, (RelinkablePath::RelinkablePathType) type), /*clickable=*/false);
+    ui.pathVisualization->setPath(RelinkablePath(newPath, static_cast<RelinkablePath::RelinkablePathType>(type)),
+                                  /*clickable=*/false);
     ui.pathVisualization->setVisible(true);
   }
 

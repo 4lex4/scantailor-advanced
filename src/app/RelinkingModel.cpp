@@ -6,27 +6,50 @@
 #include <core/IconProvider.h>
 #include <foundation/Hashes.h>
 
+#include <QChar>
+#include <QColor>
 #include <QCoreApplication>
 #include <QDir>
+#include <QEvent>
 #include <QFile>
+#include <QLatin1String>
+#include <QModelIndex>
+#include <QMutexLocker>
+#include <QString>
+#include <QThread>
+#include <QVariant>
 #include <QWaitCondition>
+#include <Qt>
+#include <algorithm>
 #include <boost/multi_index/hashed_index.hpp>
+#include <boost/multi_index/indexed_by.hpp>
 #include <boost/multi_index/member.hpp>
 #include <boost/multi_index/sequenced_index.hpp>
+#include <boost/multi_index/tag.hpp>
 #include <boost/multi_index_container.hpp>
+#include <boost/multi_index_container_fwd.hpp>
+#include <cassert>
+#include <cstddef>
+#include <memory>
+#include <new>
+#include <qtmetamacros.h>
+#include <set>
+#include <utility>
+#include <vector>
 
 #include "OutOfMemoryHandler.h"
 #include "PayloadEvent.h"
+#include "RelinkablePath.h"
 
 class RelinkingModel::StatusUpdateResponse {
  public:
-  StatusUpdateResponse(const QString& path, int row, Status status) : m_path(path), m_row(row), m_status(status) {}
+  StatusUpdateResponse(QString path, int row, Status status) : m_path(std::move(path)), m_row(row), m_status(status) {}
 
-  const QString& path() const { return m_path; }
+  [[nodiscard]] const QString& path() const { return m_path; }
 
-  int row() const { return m_row; }
+  [[nodiscard]] int row() const { return m_row; }
 
-  Status status() const { return m_status; }
+  [[nodiscard]] Status status() const { return m_status; }
 
  private:
   QString m_path;
@@ -42,6 +65,11 @@ class RelinkingModel::StatusUpdateThread : private QThread {
   /** This will signal the thread to stop and wait for it to happen. */
   ~StatusUpdateThread() override;
 
+  StatusUpdateThread(const StatusUpdateThread&) = delete;
+  StatusUpdateThread& operator=(const StatusUpdateThread&) = delete;
+  StatusUpdateThread(StatusUpdateThread&&) = delete;
+  StatusUpdateThread& operator=(StatusUpdateThread&&) = delete;
+
   /**
    * Requests are served from last to first.
    * Requesting the same item multiple times will just move the existing
@@ -53,8 +81,6 @@ class RelinkingModel::StatusUpdateThread : private QThread {
   struct Task {
     QString path;
     int row;
-
-    Task(const QString& p, int r) : path(p), row(r) {}
   };
 
   class HashedByPathTag;
@@ -80,18 +106,21 @@ class RelinkingModel::StatusUpdateThread : private QThread {
   QString m_pathBeingProcessed;
   QMutex m_mutex;
   QWaitCondition m_cond;
-  bool m_exiting;
+  bool m_exiting{ false };
 };
 
 
 /*============================ RelinkingModel =============================*/
 
+namespace {
+constexpr int kIconSize{ 16 };
+}  // namespace
+
 RelinkingModel::RelinkingModel()
-    : m_fileIcon(IconProvider::getInstance().getIcon("file").pixmap(16, 16)),
-      m_folderIcon(IconProvider::getInstance().getIcon("folder").pixmap(16, 16)),
+    : m_fileIcon(IconProvider::getInstance().getIcon("file").pixmap(kIconSize, kIconSize)),
+      m_folderIcon(IconProvider::getInstance().getIcon("folder").pixmap(kIconSize, kIconSize)),
       m_relinker(std::make_shared<Relinker>()),
-      m_statusUpdateThread(std::make_unique<StatusUpdateThread>(this)),
-      m_haveUncommittedChanges(true) {}
+      m_statusUpdateThread(std::make_unique<StatusUpdateThread>(this)) {}
 
 RelinkingModel::~RelinkingModel() = default;
 
@@ -108,9 +137,9 @@ QVariant RelinkingModel::data(const QModelIndex& index, int role) const {
 
   switch (role) {
     case TypeRole:
-      return static_cast<int>(item.type);
+      return std::to_underlying(item.type);
     case UncommittedStatusRole:
-      return item.uncommittedStatus;
+      return std::to_underlying(item.uncommittedStatus);
     case UncommittedPathRole:
       return item.uncommittedPath;
     case Qt::DisplayRole:
@@ -127,7 +156,7 @@ QVariant RelinkingModel::data(const QModelIndex& index, int role) const {
     default:
       break;
   }
-  return QVariant();
+  return {};
 }
 
 void RelinkingModel::addPath(const RelinkablePath& path) {
@@ -138,7 +167,13 @@ void RelinkingModel::addPath(const RelinkablePath& path) {
   }
 
   beginInsertRows(QModelIndex(), static_cast<int>(m_items.size()), static_cast<int>(m_items.size()));
-  m_items.emplace_back(path);
+  const QString& normalizedPath = path.normalizedPath();
+  m_items.push_back(Item{.origPath = normalizedPath,
+                         .committedPath = normalizedPath,
+                         .uncommittedPath = normalizedPath,
+                         .type = path.type(),
+                         .committedStatus = Status::StatusUpdatePending,
+                         .uncommittedStatus = Status::StatusUpdatePending});
   endInsertRows();
 
   requestStatusUpdate(index(static_cast<int>(m_items.size() - 1)));
@@ -163,7 +198,7 @@ void RelinkingModel::replacePrefix(const QString& prefix, const QString& replace
     } else {
       assert(type == RelinkablePath::RelinkablePathType::Dir);
       if (item.uncommittedPath.startsWith(slashTerminatedPrefix)) {
-        const qsizetype suffixLen = item.uncommittedPath.length() - slashTerminatedPrefix.length() + 1;
+        const auto suffixLen = item.uncommittedPath.length() - slashTerminatedPrefix.length() + 1;
         item.uncommittedPath = replacement + item.uncommittedPath.right(suffixLen);
         modified = true;
       } else if (item.uncommittedPath == prefix) {
@@ -200,8 +235,8 @@ bool RelinkingModel::checkForMerges() const {
     newPaths.push_back(item.uncommittedPath);
   }
 
-  std::sort(newPaths.begin(), newPaths.end());
-  return std::adjacent_find(newPaths.begin(), newPaths.end()) != newPaths.end();
+  std::ranges::sort(newPaths);
+  return std::ranges::adjacent_find(newPaths) != newPaths.end();
 }
 
 void RelinkingModel::commitChanges() {
@@ -281,7 +316,7 @@ void RelinkingModel::requestStatusUpdate(const QModelIndex& index) {
   assert(index.isValid());
 
   Item& item = m_items[static_cast<std::size_t>(index.row())];
-  item.uncommittedStatus = StatusUpdatePending;
+  item.uncommittedStatus = Status::StatusUpdatePending;
 
   m_statusUpdateThread->requestStatusUpdate(item.uncommittedPath, index.row());
 }
@@ -292,7 +327,7 @@ void RelinkingModel::customEvent(QEvent* event) {
   assert(evt);
 
   const StatusUpdateResponse& response = evt->payload();
-  if ((response.row() < 0) || (response.row() >= int(m_items.size()))) {
+  if ((response.row() < 0) || (response.row() >= static_cast<int>(m_items.size()))) {
     return;
   }
 
@@ -314,12 +349,11 @@ RelinkingModel::StatusUpdateThread::StatusUpdateThread(RelinkingModel* owner)
       m_owner(owner),
       m_tasks(),
       m_tasksByPath(m_tasks.get<HashedByPathTag>()),
-      m_tasksByPriority(m_tasks.get<OrderedByPriorityTag>()),
-      m_exiting(false) {}
+      m_tasksByPriority(m_tasks.get<OrderedByPriorityTag>()) {}
 
 RelinkingModel::StatusUpdateThread::~StatusUpdateThread() {
   {
-    QMutexLocker locker(&m_mutex);
+    const QMutexLocker locker(&m_mutex);
     m_exiting = true;
   }
 
@@ -338,7 +372,7 @@ void RelinkingModel::StatusUpdateThread::requestStatusUpdate(const QString& path
     return;
   }
 
-  const std::pair<TasksByPath::iterator, bool> ins(m_tasksByPath.insert(Task(path, row)));
+  const std::pair<TasksByPath::iterator, bool> ins(m_tasksByPath.insert(Task{.path = path, .row = row}));
 
   // Whether inserted or being already there, move it to the front of priority queue.
   m_tasksByPriority.relocate(m_tasksByPriority.end(), m_tasks.project<OrderedByPriorityTag>(ins.first));
@@ -359,8 +393,13 @@ void RelinkingModel::StatusUpdateThread::run() try {
 
     ~MutexUnlocker() { m_mutex->lock(); }
 
+    MutexUnlocker(const MutexUnlocker&) = delete;
+    MutexUnlocker& operator=(const MutexUnlocker&) = delete;
+    MutexUnlocker(MutexUnlocker&&) = delete;
+    MutexUnlocker& operator=(MutexUnlocker&&) = delete;
+
    private:
-    QMutex* const m_mutex;
+    QMutex* m_mutex;
   };
 
 
@@ -385,8 +424,8 @@ void RelinkingModel::StatusUpdateThread::run() try {
       const MutexUnlocker unlocker(&m_mutex);
 
       const bool exists = QFile::exists(task.path);
-      const StatusUpdateResponse response(task.path, task.row, exists ? Exists : Missing);
-      QCoreApplication::postEvent(m_owner, new PayloadEvent<StatusUpdateResponse>(response));
+      const StatusUpdateResponse response(task.path, task.row, exists ? Status::Exists : Status::Missing);
+      QCoreApplication::postEvent(m_owner, std::make_unique<PayloadEvent<StatusUpdateResponse>>(response).release());
     }
 
     m_pathBeingProcessed.clear();
@@ -396,16 +435,6 @@ void RelinkingModel::StatusUpdateThread::run() try {
 catch (const std::bad_alloc&) {
   OutOfMemoryHandler::instance().handleOutOfMemorySituation();
 }
-
-/*================================ Item =================================*/
-
-RelinkingModel::Item::Item(const RelinkablePath& path)
-    : origPath(path.normalizedPath()),
-      committedPath(path.normalizedPath()),
-      uncommittedPath(path.normalizedPath()),
-      type(path.type()),
-      committedStatus(StatusUpdatePending),
-      uncommittedStatus(StatusUpdatePending) {}
 
 /*============================== Relinker ================================*/
 
@@ -422,6 +451,6 @@ QString RelinkingModel::Relinker::substitutionPathFor(const RelinkablePath& path
   }
 }
 
-void RelinkingModel::Relinker::swap(Relinker& other) {
+void RelinkingModel::Relinker::swap(Relinker& other) noexcept {
   m_mappings.swap(other.m_mappings);
 }

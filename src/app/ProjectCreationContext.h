@@ -24,11 +24,16 @@ class ProjectCreationContext : public QObject, private NonCopyable {
 
   ~ProjectCreationContext() override;
 
-  const std::vector<ImageFileInfo>& files() const { return m_files; }
+  ProjectCreationContext(const ProjectCreationContext&) = delete;
+  ProjectCreationContext& operator=(const ProjectCreationContext&) = delete;
+  ProjectCreationContext(ProjectCreationContext&&) = delete;
+  ProjectCreationContext& operator=(ProjectCreationContext&&) = delete;
 
-  const QString& outDir() const { return m_outDir; }
+  [[nodiscard]] const std::vector<ImageFileInfo>& files() const { return m_files; }
 
-  Qt::LayoutDirection layoutDirection() const { return m_layoutDirection; }
+  [[nodiscard]] const QString& outDir() const { return m_outDir; }
+
+  [[nodiscard]] Qt::LayoutDirection layoutDirection() const { return m_layoutDirection; }
 
  signals:
 
@@ -53,6 +58,6 @@ class ProjectCreationContext : public QObject, private NonCopyable {
   QPointer<FixDpiDialog> m_fixDpiDialog;
   QString m_outDir;
   std::vector<ImageFileInfo> m_files;
-  Qt::LayoutDirection m_layoutDirection;
+  Qt::LayoutDirection m_layoutDirection{ Qt::LeftToRight };
   QWidget* m_parent;
 };

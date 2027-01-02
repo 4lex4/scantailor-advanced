@@ -3,14 +3,19 @@
 
 #include "ProjectCreationContext.h"
 
+#include <QDialog>
+#include <QObject>
+#include <Qt>
 #include <algorithm>
 #include <cassert>
-#include <ranges>
+#include <memory>
+#include <qtmetamacros.h>
 
 #include "FixDpiDialog.h"
+#include "ImageFileInfo.h"
 #include "ProjectFilesDialog.h"
 
-ProjectCreationContext::ProjectCreationContext(QWidget* parent) : m_layoutDirection(Qt::LeftToRight), m_parent(parent) {
+ProjectCreationContext::ProjectCreationContext(QWidget* parent) : m_parent(parent) {
   showProjectFilesDialog();
 }
 
@@ -59,26 +64,26 @@ void ProjectCreationContext::fixDpiDialogDestroyed() {
 
 void ProjectCreationContext::showProjectFilesDialog() {
   assert(!m_projectFilesDialog);
-  m_projectFilesDialog = new ProjectFilesDialog(m_parent);
+  m_projectFilesDialog = std::make_unique<ProjectFilesDialog>(m_parent).release();
   m_projectFilesDialog->setAttribute(Qt::WA_DeleteOnClose);
   m_projectFilesDialog->setAttribute(Qt::WA_QuitOnClose, false);
   if (m_parent) {
     m_projectFilesDialog->setWindowModality(Qt::WindowModal);
   }
-  connect(m_projectFilesDialog, SIGNAL(accepted()), this, SLOT(projectFilesSubmitted()));
-  connect(m_projectFilesDialog, SIGNAL(destroyed(QObject*)), this, SLOT(projectFilesDialogDestroyed()));
+  connect(m_projectFilesDialog, &QDialog::accepted, this, &ProjectCreationContext::projectFilesSubmitted);
+  connect(m_projectFilesDialog, &QObject::destroyed, this, &ProjectCreationContext::projectFilesDialogDestroyed);
   m_projectFilesDialog->show();
 }
 
 void ProjectCreationContext::showFixDpiDialog() {
   assert(!m_fixDpiDialog);
-  m_fixDpiDialog = new FixDpiDialog(m_files, m_parent);
+  m_fixDpiDialog = std::make_unique<FixDpiDialog>(m_files, m_parent).release();
   m_fixDpiDialog->setAttribute(Qt::WA_DeleteOnClose);
   m_fixDpiDialog->setAttribute(Qt::WA_QuitOnClose, false);
   if (m_parent) {
     m_fixDpiDialog->setWindowModality(Qt::WindowModal);
   }
-  connect(m_fixDpiDialog, SIGNAL(accepted()), this, SLOT(fixedDpiSubmitted()));
-  connect(m_fixDpiDialog, SIGNAL(destroyed(QObject*)), this, SLOT(fixDpiDialogDestroyed()));
+  connect(m_fixDpiDialog, &QDialog::accepted, this, &ProjectCreationContext::fixedDpiSubmitted);
+  connect(m_fixDpiDialog, &QObject::destroyed, this, &ProjectCreationContext::fixDpiDialogDestroyed);
   m_fixDpiDialog->show();
 }

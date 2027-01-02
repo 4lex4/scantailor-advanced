@@ -4,12 +4,12 @@
 #pragma once
 
 #include <QObject>
+#include <cstdint>
 #include <memory>
 #include <set>
 #include <vector>
 
 #include "BeforeOrAfter.h"
-#include "FlagOps.h"
 #include "NonCopyable.h"
 #include "PageOrderProvider.h"
 #include "PageRange.h"
@@ -29,19 +29,19 @@ class ThumbnailSequence : public QObject, private NonCopyable {
   Q_OBJECT
 
  public:
-  enum class SelectionAction { KEEP_SELECTION, RESET_SELECTION, FORCE_RESET_SELECTION };
+  enum class SelectionAction : std::uint8_t { KEEP_SELECTION, RESET_SELECTION, FORCE_RESET_SELECTION };
 
-  enum class SelectionFlags : std::uint8_t {
-    DEFAULT_SELECTION_FLAGS = 0,
+  enum class SelectionFlag : std::uint8_t {
+    DEFAULT_SELECTION_FLAGS = 0U,
 
     /** Indicates the item was selected by a user action, rather than programmatically. */
-    SELECTED_BY_USER = 1 << 0,
+    SELECTED_BY_USER = 1U << 0U,
 
     /**
      * Indicates that the request to make this item a selection leader was redundant,
      * as it's already a selection leader.
      */
-    REDUNDANT_SELECTION = 1 << 1,
+    REDUNDANT_SELECTION = 1U << 1U,
 
     /**
      * This flag is set when Ctrl-clicking the current selection leader while other
@@ -50,17 +50,24 @@ class ThumbnailSequence : public QObject, private NonCopyable {
      * In these circumstances, scrolling to make the new selection leader visible
      * is undesireable.
      */
-    AVOID_SCROLLING_TO = 1 << 2,
+    AVOID_SCROLLING_TO = 1U << 2U,
 
     /** Indicates the items selection was cleared. */
-    SELECTION_CLEARED = 1 << 3
+    SELECTION_CLEARED = 1U << 3U
   };
 
-  enum ViewMode { SINGLE_COLUMN, MULTI_COLUMN };
+  using SelectionFlags = std::uint8_t;
+
+  enum class ViewMode : std::uint8_t { SINGLE_COLUMN, MULTI_COLUMN };
 
   explicit ThumbnailSequence(const QSizeF& maxLogicalThumbSize, ViewMode viewMode);
 
   ~ThumbnailSequence() override;
+
+  ThumbnailSequence(const ThumbnailSequence&) = delete;
+  ThumbnailSequence& operator=(const ThumbnailSequence&) = delete;
+  ThumbnailSequence(ThumbnailSequence&&) = delete;
+  ThumbnailSequence& operator=(ThumbnailSequence&&) = delete;
 
   void setThumbnailFactory(std::shared_ptr<ThumbnailFactory> factory);
 
@@ -83,9 +90,9 @@ class ThumbnailSequence : public QObject, private NonCopyable {
              std::shared_ptr<const PageOrderProvider> orderProvider = nullptr);
 
   /** Returns the current page order provider, which may be null. */
-  std::shared_ptr<const PageOrderProvider> pageOrderProvider() const;
+  [[nodiscard]] std::shared_ptr<const PageOrderProvider> pageOrderProvider() const;
 
-  PageSequence toPageSequence() const;
+  [[nodiscard]] PageSequence toPageSequence() const;
 
   /**
    * \brief Updates position of all the thumbnails in the view.
@@ -142,7 +149,7 @@ class ThumbnailSequence : public QObject, private NonCopyable {
    *
    * A null PageInfo is returned if no items are currently selected.
    */
-  PageInfo selectionLeader() const;
+  [[nodiscard]] PageInfo selectionLeader() const;
 
   /**
    * \brief Returns the page immediately preceding the given one.
@@ -150,7 +157,7 @@ class ThumbnailSequence : public QObject, private NonCopyable {
    * A null PageInfo is returned if the given page wasn't found or
    * there are no pages preceding it.
    */
-  PageInfo prevPage(const PageId& referencePage) const;
+  [[nodiscard]] PageInfo prevPage(const PageId& referencePage) const;
 
   /**
    * \brief Returns the page immediately following the given one.
@@ -158,7 +165,7 @@ class ThumbnailSequence : public QObject, private NonCopyable {
    * A null PageInfo is returned if the given page wasn't found or
    * there are no pages following it.
    */
-  PageInfo nextPage(const PageId& referencePage) const;
+  [[nodiscard]] PageInfo nextPage(const PageId& referencePage) const;
 
   /**
    * \brief Returns the selected page preceding the given one.
@@ -166,7 +173,7 @@ class ThumbnailSequence : public QObject, private NonCopyable {
    * A null PageInfo is returned if the given page wasn't found or
    * there are no pages preceding it.
    */
-  PageInfo prevSelectedPage(const PageId& referencePage) const;
+  [[nodiscard]] PageInfo prevSelectedPage(const PageId& referencePage) const;
 
   /**
    * \brief Returns the selected page following the given one.
@@ -174,21 +181,21 @@ class ThumbnailSequence : public QObject, private NonCopyable {
    * A null PageInfo is returned if the given page wasn't found or
    * there are no pages following it.
    */
-  PageInfo nextSelectedPage(const PageId& referencePage) const;
+  [[nodiscard]] PageInfo nextSelectedPage(const PageId& referencePage) const;
 
   /**
    * \brief Returns the first page in the sequence.
    *
    * A null PageInfo is returned if the sequence is empty.
    */
-  PageInfo firstPage() const;
+  [[nodiscard]] PageInfo firstPage() const;
 
   /**
    * \brief Returns the last page in the sequence.
    *
    * A null PageInfo is returned if the sequence is empty.
    */
-  PageInfo lastPage() const;
+  [[nodiscard]] PageInfo lastPage() const;
 
   /**
    * \brief Inserts a page before the first page with matching ImageId.
@@ -212,17 +219,17 @@ class ThumbnailSequence : public QObject, private NonCopyable {
    *
    * Returns a null rectangle if no item is currently selected.
    */
-  QRectF selectionLeaderSceneRect() const;
+  [[nodiscard]] QRectF selectionLeaderSceneRect() const;
 
-  std::set<PageId> selectedItems() const;
+  [[nodiscard]] std::set<PageId> selectedItems() const;
 
-  std::vector<PageRange> selectedRanges() const;
+  [[nodiscard]] std::vector<PageRange> selectedRanges() const;
 
-  const QSizeF& getMaxLogicalThumbSize() const;
+  [[nodiscard]] const QSizeF& getMaxLogicalThumbSize() const;
 
   void setMaxLogicalThumbSize(const QSizeF& size);
 
-  ViewMode getViewMode() const;
+  [[nodiscard]] ViewMode getViewMode() const;
 
   void setViewMode(ViewMode mode);
 

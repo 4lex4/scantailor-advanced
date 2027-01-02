@@ -3,15 +3,22 @@
 
 #include "ProjectOpeningContext.h"
 
+#include <QDialog>
 #include <QMessageBox>
+#include <QObject>
+#include <QString>
+#include <Qt>
 #include <cassert>
+#include <memory>
+#include <qtmetamacros.h>
+#include <utility>
 
 #include "FixDpiDialog.h"
 #include "ProjectPages.h"
 #include "version.h"
 
-ProjectOpeningContext::ProjectOpeningContext(QWidget* parent, const QString& projectFile, const QDomDocument& doc)
-    : m_projectFile(projectFile), m_reader(doc), m_parent(parent) {}
+ProjectOpeningContext::ProjectOpeningContext(QWidget* parent, QString projectFile, const QDomDocument& doc)
+    : m_projectFile(std::move(projectFile)), m_reader(doc), m_parent(parent) {}
 
 ProjectOpeningContext::~ProjectOpeningContext() {
   // Deleting a null pointer is OK.
@@ -31,7 +38,8 @@ void ProjectOpeningContext::proceed() {
     return;
   }
 
-  if (m_reader.pages()->validateDpis()) {
+  const std::shared_ptr<ProjectPages> pages = m_reader.pages();
+  if (pages->validateDpis()) {
     deleteLater();
     emit done(this);
     return;
@@ -51,13 +59,13 @@ void ProjectOpeningContext::fixDpiDialogDestroyed() {
 
 void ProjectOpeningContext::showFixDpiDialog() {
   assert(!m_fixDpiDialog);
-  m_fixDpiDialog = new FixDpiDialog(m_reader.pages()->toImageFileInfo(), m_parent);
+  m_fixDpiDialog = std::make_unique<FixDpiDialog>(m_reader.pages()->toImageFileInfo(), m_parent).release();
   m_fixDpiDialog->setAttribute(Qt::WA_DeleteOnClose);
   m_fixDpiDialog->setAttribute(Qt::WA_QuitOnClose, false);
   if (m_parent) {
     m_fixDpiDialog->setWindowModality(Qt::WindowModal);
   }
-  connect(m_fixDpiDialog, SIGNAL(accepted()), this, SLOT(fixedDpiSubmitted()));
-  connect(m_fixDpiDialog, SIGNAL(destroyed(QObject*)), this, SLOT(fixDpiDialogDestroyed()));
+  connect(m_fixDpiDialog, &QDialog::accepted, this, &ProjectOpeningContext::fixedDpiSubmitted);
+  connect(m_fixDpiDialog, &QObject::destroyed, this, &ProjectOpeningContext::fixDpiDialogDestroyed);
   m_fixDpiDialog->show();
 }

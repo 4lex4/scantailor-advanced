@@ -16,6 +16,7 @@
 #include "OrthogonalRotation.h"
 #include "ui_DefaultParamsDialog.h"
 
+// NOLINTNEXTLINE(misc-multiple-inheritance)
 class DefaultParamsDialog : public QDialog, private Ui::DefaultParamsDialog {
   Q_OBJECT
  public:
@@ -140,18 +141,20 @@ class DefaultParamsDialog : public QDialog, private Ui::DefaultParamsDialog {
 
   void setupIcons();
 
+  void initDpiAndProfileSelectors();
+
   QIcon m_chainIcon;
   QIcon m_brokenChainIcon;
-  bool m_leftRightLinkEnabled;
-  bool m_topBottomLinkEnabled;
+  bool m_leftRightLinkEnabled{ true };
+  bool m_topBottomLinkEnabled{ true };
   OrthogonalRotation m_orthogonalRotation;
   std::unordered_map<QToolButton*, page_layout::Alignment> m_alignmentByButton;
-  QButtonGroup* m_alignmentButtonGroup;
+  QButtonGroup* m_alignmentButtonGroup{ nullptr };
   DefaultParamsProfileManager m_profileManager;
-  int m_customDpiItemIdx;
-  QString m_customDpiValue;
-  int m_customProfileItemIdx;
-  Units m_currentUnits;
+  int m_customDpiItemIdx{ 0 };
+  QString m_customDpiValue{ "200" };
+  int m_customProfileItemIdx{ 0 };
+  Units m_currentUnits{ Units::MILLIMETRES };
   std::set<QString> m_reservedProfileNames;
 
   ConnectionManager m_connectionManager;

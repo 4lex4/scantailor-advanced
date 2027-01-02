@@ -3,8 +3,15 @@
 
 #include "RelinkingSortingModel.h"
 
+#include <QChar>
+#include <QModelIndex>
+#include <QObject>
+#include <QSortFilterProxyModel>
+#include <QString>
 #include <cassert>
+#include <utility>
 
+#include "RelinkablePath.h"
 #include "RelinkingModel.h"
 
 RelinkingSortingModel::RelinkingSortingModel(QObject* parent) : QSortFilterProxyModel(parent) {
@@ -13,19 +20,24 @@ RelinkingSortingModel::RelinkingSortingModel(QObject* parent) : QSortFilterProxy
 }
 
 bool RelinkingSortingModel::lessThan(const QModelIndex& left, const QModelIndex& right) const {
-  const int leftStatus = left.data(RelinkingModel::UncommittedStatusRole).toInt();
-  const int rightStatus = right.data(RelinkingModel::UncommittedStatusRole).toInt();
+  const auto leftStatus = static_cast<RelinkingModel::Status>(left.data(RelinkingModel::UncommittedStatusRole).toInt());
+  const auto rightStatus
+      = static_cast<RelinkingModel::Status>(right.data(RelinkingModel::UncommittedStatusRole).toInt());
   if (leftStatus != rightStatus) {
-    if (leftStatus == RelinkingModel::Missing) {
-      return true;  // Missing items go before other ones.
-    } else if (rightStatus == RelinkingModel::Missing) {
-      return false;
-    } else if (leftStatus == RelinkingModel::StatusUpdatePending) {
-      return true;  // These go after missing ones.
-    } else if (rightStatus == RelinkingModel::StatusUpdatePending) {
-      return false;
-    }
-    assert(!"Unreachable");
+    // Missing items go first, then StatusUpdatePending, then Exists.
+    const auto rank = [](const RelinkingModel::Status status) -> int {
+      switch (status) {
+        case RelinkingModel::Status::Missing:
+          return 0;
+        case RelinkingModel::Status::StatusUpdatePending:
+          return 1;
+        case RelinkingModel::Status::Exists:
+          return 2;
+      }
+      assert(!"Unreachable");
+      return 2;
+    };
+    return rank(leftStatus) < rank(rightStatus);
   }
 
   const int leftType = left.data(RelinkingModel::TypeRole).toInt();
@@ -38,7 +50,7 @@ bool RelinkingSortingModel::lessThan(const QModelIndex& left, const QModelIndex&
     const QString leftDir(leftPath.left(leftPath.lastIndexOf(QChar('/'))));
     const QString rightDir(rightPath.left(rightPath.lastIndexOf(QChar('/'))));
     if (leftDir == rightDir) {
-      return leftType == static_cast<int>(RelinkablePath::RelinkablePathType::Dir);
+      return std::cmp_equal(leftType, std::to_underlying(RelinkablePath::RelinkablePathType::Dir));
     }
   }
 

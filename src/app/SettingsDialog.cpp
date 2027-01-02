@@ -6,9 +6,17 @@
 #include <core/ApplicationSettings.h>
 #include <tiff.h>
 
+#include <QCheckBox>
+#include <QCoreApplication>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QLocale>
+#include <QString>
+#include <QWidget>
 #include <QtCore/QDir>
 #include <QtWidgets/QMessageBox>
 #include <cmath>
+#include <qtmetamacros.h>
 
 #include "Application.h"
 #include "OpenGLSupport.h"
@@ -51,9 +59,9 @@ SettingsDialog::SettingsDialog(QWidget* parent) : QDialog(parent) {
   ui.tiffCompressionColorBox->setCurrentIndex(ui.tiffCompressionColorBox->findData(settings.getTiffColorCompression()));
 
   {
-    auto* app = static_cast<Application*>(qApp);
+    const auto* app = dynamic_cast<const Application*>(QCoreApplication::instance());
     for (const QString& locale : app->getLanguagesList()) {
-      QString languageName = QLocale::languageToString(QLocale(locale).language());
+      const QString languageName = QLocale::languageToString(QLocale(locale).language());
       ui.languageBox->addItem(languageName, locale);
     }
     ui.languageBox->setCurrentIndex(ui.languageBox->findData(app->getCurrentLocale()));
@@ -63,7 +71,7 @@ SettingsDialog::SettingsDialog(QWidget* parent) : QDialog(parent) {
   ui.blackOnWhiteDetectionCB->setChecked(settings.isBlackOnWhiteDetectionEnabled());
   ui.blackOnWhiteDetectionAtOutputCB->setEnabled(ui.blackOnWhiteDetectionCB->isChecked());
   ui.blackOnWhiteDetectionAtOutputCB->setChecked(settings.isBlackOnWhiteDetectionOutputEnabled());
-  connect(ui.blackOnWhiteDetectionCB, SIGNAL(clicked(bool)), SLOT(blackOnWhiteDetectionToggled(bool)));
+  connect(ui.blackOnWhiteDetectionCB, &QCheckBox::clicked, this, &SettingsDialog::blackOnWhiteDetectionToggled);
 
   ui.highlightDeviationCB->setChecked(settings.isHighlightDeviationEnabled());
 
@@ -82,7 +90,7 @@ SettingsDialog::SettingsDialog(QWidget* parent) : QDialog(parent) {
   ui.singleColumnThumbnailsCB->setChecked(settings.isSingleColumnThumbnailDisplayEnabled());
   ui.cancelingSelectionQuestionCB->setChecked(settings.isCancelingSelectionQuestionEnabled());
 
-  connect(ui.buttonBox, SIGNAL(accepted()), SLOT(commitChanges()));
+  connect(ui.buttonBox, &QDialogButtonBox::accepted, this, &SettingsDialog::commitChanges);
 }
 
 SettingsDialog::~SettingsDialog() = default;

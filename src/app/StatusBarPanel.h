@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_APP_STATUSBARPANEL_H_
-#define SCANTAILOR_APP_STATUSBARPANEL_H_
+#pragma once
 
 #include <core/ZoneModeListener.h>
 
@@ -17,6 +16,7 @@
 
 class PageId;
 
+// NOLINTNEXTLINE(misc-multiple-inheritance)
 class StatusBarPanel : public QWidget, public UnitsListener, public ImageViewInfoListener, public ZoneModeListener {
   Q_OBJECT
  public:
@@ -48,11 +48,8 @@ class StatusBarPanel : public QWidget, public UnitsListener, public ImageViewInf
 
   void physSizeChanged();
 
-  Ui::StatusBarPanel ui;
+  Ui::StatusBarPanel ui{};
   QPointF m_mousePos;
   QSizeF m_physSize;
   Dpi m_dpi;
 };
-
-
-#endif  // SCANTAILOR_APP_STATUSBARPANEL_H_

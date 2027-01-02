@@ -3,8 +3,17 @@
 
 #include "RelinkingListView.h"
 
+#include <QColor>
+#include <QListView>
+#include <QPaintEvent>
 #include <QPainter>
+#include <QRectF>
+#include <QStyleOptionViewItem>
 #include <QStyledItemDelegate>
+#include <QWidget>
+#include <memory>
+#include <utility>
+#include <vector>
 
 #include "RelinkingModel.h"
 
@@ -26,8 +35,6 @@ class RelinkingListView::IndicationGroup {
  public:
   QRect rect;
   int status;
-
-  IndicationGroup(const QRect& r, int st) : rect(r), status(st) {}
 };
 
 
@@ -35,15 +42,15 @@ class RelinkingListView::GroupAggregator {
  public:
   void process(const QRect& rect, int status);
 
-  const std::vector<IndicationGroup>& groups() const { return m_groups; }
+  [[nodiscard]] const std::vector<IndicationGroup>& groups() const { return m_groups; }
 
  private:
   std::vector<IndicationGroup> m_groups;
 };
 
 
-RelinkingListView::RelinkingListView(QWidget* parent) : QListView(parent), m_statusLayerDrawn(false) {
-  setItemDelegate(new Delegate(this));
+RelinkingListView::RelinkingListView(QWidget* parent) : QListView(parent) {
+  setItemDelegate(std::make_unique<Delegate>(this).release());
 }
 
 void RelinkingListView::paintEvent(QPaintEvent* e) {
@@ -111,36 +118,42 @@ void RelinkingListView::drawStatusLayer(QPainter* painter) {
     }
   }
 
+  constexpr unsigned int kExistsPenColor{ 0x3a5827U };
+  constexpr unsigned int kExistsBrushColor{ 0x89e74aU };
+  constexpr unsigned int kMissingPenColor{ 0x6f2719U };
+  constexpr unsigned int kMissingBrushColor{ 0xff674bU };
+  constexpr double kStatusPenWidth{ 1.5 };
+
   painter->setRenderHint(QPainter::Antialiasing);
 
   // Prepare for drawing existing items.
-  QPen pen(QColor(0x3a5827));
-  pen.setWidthF(1.5);
-  QBrush brush(QColor(0x89e74a));
+  QPen pen{QColor{kExistsPenColor}};
+  pen.setWidthF(kStatusPenWidth);
+  QBrush brush{QColor{kExistsBrushColor}};
 
   // Draw existing, then missing items.
-  for (int status = RelinkingModel::Exists, i = 0; i < 2; ++i) {
+  for (int status = std::to_underlying(RelinkingModel::Status::Exists), i = 0; i < 2; ++i) {
     painter->setPen(pen);
     painter->setBrush(brush);
 
     for (const IndicationGroup& group : groupAggregator.groups()) {
       if (group.status == status) {
-        const qreal radius = 0.5 * group.rect.width();
+        const double radius = 0.5 * group.rect.width();
         QRectF rect(group.rect);
         rect.adjust(pen.widthF(), pen.widthF(), -pen.widthF(), -pen.widthF());
         painter->drawRoundedRect(rect, radius, radius);
       }
     }
     // Prepare for drawing missing items.
-    status = RelinkingModel::Missing;
-    pen.setColor(QColor(0x6f2719));
-    brush.setColor(QColor(0xff674b));
+    status = std::to_underlying(RelinkingModel::Status::Missing);
+    pen.setColor(QColor(kMissingPenColor));
+    brush.setColor(QColor(kMissingBrushColor));
   }
 }  // RelinkingListView::drawStatusLayer
 
 void RelinkingListView::GroupAggregator::process(const QRect& rect, int status) {
   if (m_groups.empty() || (m_groups.back().status != status)) {
-    m_groups.emplace_back(rect, status);
+    m_groups.push_back(IndicationGroup{.rect = rect, .status = status});
   } else {
     m_groups.back().rect |= rect;
   }

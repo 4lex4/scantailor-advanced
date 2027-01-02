@@ -9,6 +9,7 @@
 #include <QString>
 #include <QThread>
 #include <Qt>
+#include <cstdint>
 #include <memory>
 #include <set>
 #include <unordered_map>
@@ -23,17 +24,19 @@
 class RelinkingModel : public QAbstractListModel, private NonCopyable {
 
  public:
-  enum Status { Exists, Missing, StatusUpdatePending };
+  enum class Status : std::uint8_t { Exists, Missing, StatusUpdatePending };
 
-  enum { TypeRole = Qt::UserRole, UncommittedPathRole, UncommittedStatusRole };
+  static constexpr int TypeRole{ Qt::UserRole };
+  static constexpr int UncommittedPathRole{ Qt::UserRole + 1 };
+  static constexpr int UncommittedStatusRole{ Qt::UserRole + 2 };
 
   RelinkingModel();
 
   ~RelinkingModel() override;
 
-  int rowCount(const QModelIndex& parent = QModelIndex()) const override;
+  [[nodiscard]] int rowCount(const QModelIndex& parent = QModelIndex()) const override;
 
-  QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
+  [[nodiscard]] QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
 
   /**
    * This method guarantees that
@@ -44,7 +47,7 @@ class RelinkingModel : public QAbstractListModel, private NonCopyable {
    * This allows you to take the relinker right after construction
    * and then use it when accepted() signal is emitted.
    */
-  std::shared_ptr<AbstractRelinker> relinker() const { return m_relinker; }
+  [[nodiscard]] std::shared_ptr<AbstractRelinker> relinker() const { return m_relinker; }
 
   void operator()(const RelinkablePath& path) { addPath(path); }
 
@@ -56,7 +59,7 @@ class RelinkingModel : public QAbstractListModel, private NonCopyable {
    * Returns true if we have different original paths remapped to the same one.
    * Checking is done on uncommitted paths.
    */
-  bool checkForMerges() const;
+  [[nodiscard]] bool checkForMerges() const;
 
   void commitChanges();
 
@@ -85,8 +88,6 @@ class RelinkingModel : public QAbstractListModel, private NonCopyable {
     Status uncommittedStatus;
 
     /**< Same as committedStatus when m_haveUncommittedChanges == false. */
-
-    explicit Item(const RelinkablePath& path);
   };
 
   class Relinker : public AbstractRelinker {
@@ -96,7 +97,7 @@ class RelinkingModel : public QAbstractListModel, private NonCopyable {
     /** Returns path.normalizedPath() if there is no mapping for it. */
     QString substitutionPathFor(const RelinkablePath& path) const override;
 
-    void swap(Relinker& other);
+    void swap(Relinker& other) noexcept;
 
    private:
     std::unordered_map<QString, QString, hashes::hash<QString>> m_mappings;
@@ -111,5 +112,5 @@ class RelinkingModel : public QAbstractListModel, private NonCopyable {
   std::set<QString> m_origPathSet;
   const std::shared_ptr<Relinker> m_relinker;
   std::unique_ptr<StatusUpdateThread> m_statusUpdateThread;
-  bool m_haveUncommittedChanges;
+  bool m_haveUncommittedChanges{ true };
 };

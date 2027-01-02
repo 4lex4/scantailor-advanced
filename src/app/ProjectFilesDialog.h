@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_APP_PROJECTFILESDIALOG_H_
-#define SCANTAILOR_APP_PROJECTFILESDIALOG_H_
+#pragma once
 
 #include <QDialog>
 #include <QSet>
@@ -13,6 +12,7 @@
 #include "ImageFileInfo.h"
 #include "ui_ProjectFilesDialog.h"
 
+// NOLINTNEXTLINE(misc-multiple-inheritance)
 class ProjectFilesDialog : public QDialog, private Ui::ProjectFilesDialog {
   Q_OBJECT
  public:
@@ -20,15 +20,18 @@ class ProjectFilesDialog : public QDialog, private Ui::ProjectFilesDialog {
 
   ~ProjectFilesDialog() override;
 
-  QString inputDirectory() const;
+  [[nodiscard]] QString inputDirectory() const;
 
-  QString outputDirectory() const;
+  [[nodiscard]] QString outputDirectory() const;
 
-  std::vector<ImageFileInfo> inProjectFiles() const;
+  [[nodiscard]] std::vector<ImageFileInfo> inProjectFiles() const;
 
-  bool isRtlLayout() const;
+  [[nodiscard]] bool isRtlLayout() const;
 
-  bool isDpiFixingForced() const;
+  [[nodiscard]] bool isDpiFixingForced() const;
+
+ protected:
+  void timerEvent(QTimerEvent* event) override;
 
  private slots:
 
@@ -60,8 +63,6 @@ class ProjectFilesDialog : public QDialog, private Ui::ProjectFilesDialog {
 
   void startLoadingMetadata();
 
-  void timerEvent(QTimerEvent* event) override;
-
   void finishLoadingMetadata();
 
   void setupIcons();
@@ -71,10 +72,7 @@ class ProjectFilesDialog : public QDialog, private Ui::ProjectFilesDialog {
   std::unique_ptr<SortedFileList> m_offProjectFilesSorted;
   std::unique_ptr<FileList> m_inProjectFiles;
   std::unique_ptr<SortedFileList> m_inProjectFilesSorted;
-  int m_loadTimerId;
-  bool m_metadataLoadFailed;
-  bool m_autoOutDir;
+  int m_loadTimerId{ 0 };
+  bool m_metadataLoadFailed{ false };
+  bool m_autoOutDir{ true };
 };
-
-
-#endif  // ifndef SCANTAILOR_APP_PROJECTFILESDIALOG_H_

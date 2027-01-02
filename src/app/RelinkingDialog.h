@@ -1,10 +1,10 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_APP_RELINKINGDIALOG_H_
-#define SCANTAILOR_APP_RELINKINGDIALOG_H_
+#pragma once
 
 #include <QDialog>
+#include <functional>
 #include <memory>
 
 #include "AbstractRelinker.h"
@@ -22,8 +22,8 @@ class RelinkingDialog : public QDialog {
  public:
   explicit RelinkingDialog(const QString& projectFilePath, QWidget* parent = nullptr);
 
-  ProxyFunction<RelinkingModel&, void, const RelinkablePath&> pathCollector() {
-    return ProxyFunction<RelinkingModel&, void, const RelinkablePath&>(m_model);
+  ProxyFunction<std::reference_wrapper<RelinkingModel>, void, const RelinkablePath&> pathCollector() {
+    return ProxyFunction<std::reference_wrapper<RelinkingModel>, void, const RelinkablePath&>(std::ref(m_model));
   }
 
   /**
@@ -35,7 +35,7 @@ class RelinkingDialog : public QDialog {
    * This allows you to take the relinker right after construction
    * and then use it when accepted() signal is emitted.
    */
-  std::shared_ptr<AbstractRelinker> relinker() const { return m_model.relinker(); }
+  [[nodiscard]] std::shared_ptr<AbstractRelinker> relinker() const { return m_model.relinker(); }
 
  private slots:
 
@@ -49,11 +49,8 @@ class RelinkingDialog : public QDialog {
   void commitChanges();
 
  private:
-  Ui::RelinkingDialog ui;
+  Ui::RelinkingDialog ui{};
   RelinkingModel m_model;
   RelinkingSortingModel* m_sortingModel;
   QString m_projectFileDir;
 };
-
-
-#endif  // ifndef SCANTAILOR_APP_RELINKINGDIALOG_H_

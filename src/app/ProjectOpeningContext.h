@@ -21,9 +21,14 @@ class ProjectOpeningContext : public QObject, private NonCopyable {
   Q_OBJECT
 
  public:
-  ProjectOpeningContext(QWidget* parent, const QString& projectFile, const QDomDocument& doc);
+  ProjectOpeningContext(QWidget* parent, QString projectFile, const QDomDocument& doc);
 
   ~ProjectOpeningContext() override;
+
+  ProjectOpeningContext(const ProjectOpeningContext&) = delete;
+  ProjectOpeningContext& operator=(const ProjectOpeningContext&) = delete;
+  ProjectOpeningContext(ProjectOpeningContext&&) = delete;
+  ProjectOpeningContext& operator=(ProjectOpeningContext&&) = delete;
 
   void proceed();
 

@@ -5,12 +5,25 @@
 
 #include <core/IconProvider.h>
 
+#include <QPointF>
+#include <QSizeF>
 #include <QtCore/QFileInfo>
+#include <QtTypes>
 #include <cmath>
+#include <cstddef>
 
-#include "ImageViewInfoProvider.h"
 #include "PageId.h"
+#include "Units.h"
 #include "UnitsProvider.h"
+#include "ZoneCreationMode.h"
+
+namespace {
+constexpr qsizetype kMaxPageNameLength{ 15 };
+constexpr qsizetype kTruncatedPageNameLength{ 13 };
+constexpr qsizetype kSubPageNameLength{ 11 };
+constexpr double kDecimalRoundingScale{ 10.0 };
+constexpr int kZoneIconSize{ 16 };
+}  // namespace
 
 StatusBarPanel::StatusBarPanel() {
   ui.setupUi(this);
@@ -41,11 +54,12 @@ void StatusBarPanel::updatePage(int pageNumber, size_t pageCount, const PageId& 
   ui.pageNoLabel->setVisible(true);
 
   QString pageFileInfo = QFileInfo(pageId.imageId().filePath()).completeBaseName();
-  if (pageFileInfo.size() > 15) {
-    pageFileInfo = "..." + pageFileInfo.right(13);
+  if (pageFileInfo.size() > kMaxPageNameLength) {
+    pageFileInfo = "..." + pageFileInfo.right(kTruncatedPageNameLength);
   }
   if (pageId.subPage() != PageId::SubPage::SINGLE_PAGE) {
-    pageFileInfo = pageFileInfo.right(11) + ((pageId.subPage() == PageId::SubPage::LEFT_PAGE) ? tr(" [L]") : tr(" [R]"));
+    pageFileInfo = pageFileInfo.right(kSubPageNameLength)
+                   + ((pageId.subPage() == PageId::SubPage::LEFT_PAGE) ? tr(" [L]") : tr(" [R]"));
   }
 
   ui.pageInfoLine->setVisible(true);
@@ -91,8 +105,8 @@ void StatusBarPanel::mousePosChanged() {
         y = std::ceil(y);
         break;
       default:
-        x = std::ceil(x * 10) / 10;
-        y = std::ceil(y * 10) / 10;
+        x = std::ceil(x * kDecimalRoundingScale) / kDecimalRoundingScale;
+        y = std::ceil(y * kDecimalRoundingScale) / kDecimalRoundingScale;
         break;
     }
 
@@ -114,20 +128,14 @@ void StatusBarPanel::physSizeChanged() {
     const Units units = UnitsProvider::getInstance().getUnits();
     switch (units) {
       case Units::PIXELS:
-        width = std::round(width);
-        height = std::round(height);
-        break;
       case Units::MILLIMETRES:
         width = std::round(width);
         height = std::round(height);
         break;
       case Units::CENTIMETRES:
-        width = std::round(width * 10) / 10;
-        height = std::round(height * 10) / 10;
-        break;
       case Units::INCHES:
-        width = std::round(width * 10) / 10;
-        height = std::round(height * 10) / 10;
+        width = std::round(width * kDecimalRoundingScale) / kDecimalRoundingScale;
+        height = std::round(height * kDecimalRoundingScale) / kDecimalRoundingScale;
         break;
     }
 
@@ -143,13 +151,16 @@ void StatusBarPanel::physSizeChanged() {
 void StatusBarPanel::onZoneModeChanged(ZoneCreationMode mode) {
   switch (mode) {
     case ZoneCreationMode::RECTANGULAR:
-      ui.zoneModeLabel->setPixmap(IconProvider::getInstance().getIcon("rectangular-zone-mode").pixmap(16, 16));
+      ui.zoneModeLabel->setPixmap(
+          IconProvider::getInstance().getIcon("rectangular-zone-mode").pixmap(kZoneIconSize, kZoneIconSize));
       break;
     case ZoneCreationMode::LASSO:
-      ui.zoneModeLabel->setPixmap(IconProvider::getInstance().getIcon("lasso-zone-mode").pixmap(16, 16));
+      ui.zoneModeLabel->setPixmap(
+          IconProvider::getInstance().getIcon("lasso-zone-mode").pixmap(kZoneIconSize, kZoneIconSize));
       break;
     case ZoneCreationMode::POLYGONAL:
-      ui.zoneModeLabel->setPixmap(IconProvider::getInstance().getIcon("polygonal-zone-mode").pixmap(16, 16));
+      ui.zoneModeLabel->setPixmap(
+          IconProvider::getInstance().getIcon("polygonal-zone-mode").pixmap(kZoneIconSize, kZoneIconSize));
       break;
   }
   ui.zoneModeLabel->setVisible(true);

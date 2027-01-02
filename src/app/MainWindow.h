@@ -9,6 +9,8 @@
 #include <QSizeF>
 #include <QString>
 #include <QTimer>
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <set>
@@ -59,6 +61,7 @@ class QLineF;
 class QRectF;
 class QLayout;
 
+// NOLINTNEXTLINE(misc-multiple-inheritance)
 class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::MainWindow, private NonCopyable {
   Q_OBJECT
  public:
@@ -66,15 +69,20 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
 
   ~MainWindow() override;
 
-  PageSequence allPages() const;
+  MainWindow(const MainWindow&) = delete;
+  MainWindow& operator=(const MainWindow&) = delete;
+  MainWindow(MainWindow&&) = delete;
+  MainWindow& operator=(MainWindow&&) = delete;
 
-  std::set<PageId> selectedPages() const;
+  [[nodiscard]] PageSequence allPages() const;
 
-  std::vector<PageRange> selectedRanges() const;
+  [[nodiscard]] std::set<PageId> selectedPages() const;
 
- protected:
+  [[nodiscard]] std::vector<PageRange> selectedRanges() const;
+
   bool eventFilter(QObject* obj, QEvent* ev) override;
 
+ protected:
   void closeEvent(QCloseEvent* event) override;
 
   void timerEvent(QTimerEvent* event) override;
@@ -86,7 +94,7 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
   void openProject(const QString& projectFile);
 
  private:
-  enum MainAreaAction { UPDATE_MAIN_AREA, CLEAR_MAIN_AREA };
+  enum class MainAreaAction : std::uint8_t { UPDATE_MAIN_AREA, CLEAR_MAIN_AREA };
 
  private slots:
 
@@ -139,7 +147,7 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
 
   void startBatchProcessing();
 
-  void stopBatchProcessing(MainAreaAction mainArea = UPDATE_MAIN_AREA);
+  void stopBatchProcessing(MainAreaAction mainArea = MainAreaAction::UPDATE_MAIN_AREA);
 
   void invalidateThumbnail(const PageId& pageId) override;
 
@@ -186,7 +194,7 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
  private:
   class PageSelectionProviderImpl;
 
-  enum SavePromptResult { SAVE, DONT_SAVE, CANCEL };
+  enum class SavePromptResult : std::uint8_t { SAVE, DONT_SAVE, CANCEL };
 
   using FilterPtr = std::shared_ptr<AbstractFilter>;
 
@@ -199,7 +207,7 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
                         DebugImages* debugImages = nullptr,
                         bool overlay = false);
 
-  virtual void setImageWidget(QWidget* widget,
+  void setImageWidget(QWidget* widget,
                       Ownership ownership,
                       DebugImages* debugImages = nullptr,
                       bool overlay = false) override;
@@ -221,7 +229,7 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
 
   static bool compareFiles(const QString& fpath1, const QString& fpath2);
 
-  std::shared_ptr<const PageOrderProvider> currentPageOrderProvider() const;
+  [[nodiscard]] std::shared_ptr<const PageOrderProvider> currentPageOrderProvider() const;
 
   void updateSortOptions();
 
@@ -234,21 +242,21 @@ class MainWindow : public QMainWindow, private FilterUiInterface, private Ui::Ma
 
   void updateProjectActions();
 
-  bool isBatchProcessingInProgress() const;
+  [[nodiscard]] bool isBatchProcessingInProgress() const;
 
-  bool isProjectLoaded() const;
+  [[nodiscard]] bool isProjectLoaded() const;
 
-  bool isBelowSelectContent() const;
+  [[nodiscard]] bool isBelowSelectContent() const;
 
-  bool isBelowSelectContent(size_t filterIdx) const;
+  [[nodiscard]] bool isBelowSelectContent(size_t filterIdx) const;
 
-  bool isBelowFixOrientation(size_t filterIdx) const;
+  [[nodiscard]] bool isBelowFixOrientation(size_t filterIdx) const;
 
-  bool isOutputFilter() const;
+  [[nodiscard]] bool isOutputFilter() const;
 
-  bool isOutputFilter(size_t filterIdx) const;
+  [[nodiscard]] bool isOutputFilter(size_t filterIdx) const;
 
-  PageView getCurrentView() const;
+  [[nodiscard]] PageView getCurrentView() const;
 
   void updateMainArea();
 

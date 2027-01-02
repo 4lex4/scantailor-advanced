@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_APP_SYSTEMLOADWIDGET_H_
-#define SCANTAILOR_APP_SYSTEMLOADWIDGET_H_
+#pragma once
 
 #include <QWidget>
 
@@ -30,9 +29,6 @@ class SystemLoadWidget : public QWidget {
 
   void setupIcons();
 
-  Ui::SystemLoadWidget ui;
+  Ui::SystemLoadWidget ui{};
   int m_maxThreads;
 };
-
-
-#endif  // ifndef SCANTAILOR_APP_SYSTEMLOADWIDGET_H_

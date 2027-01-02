@@ -3,7 +3,10 @@
 
 #include "LoadFilesStatusDialog.h"
 
+#include <QDialog>
 #include <QPushButton>
+#include <QWidget>
+#include <vector>
 
 LoadFilesStatusDialog::LoadFilesStatusDialog(QWidget* parent) : QDialog(parent) {
   ui.setupUi(this);

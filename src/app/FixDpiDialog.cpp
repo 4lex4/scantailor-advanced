@@ -3,21 +3,53 @@
 
 #include "FixDpiDialog.h"
 
+#include <QAbstractItemModel>
+#include <QAbstractProxyModel>
+#include <QColor>
+#include <QComboBox>
+#include <QDialog>
+#include <QIntValidator>
+#include <QItemSelectionModel>
+#include <QLineEdit>
+#include <QMetaType>
+#include <QModelIndex>
+#include <QPushButton>
 #include <QSortFilterProxyModel>
-#include <ranges>
+#include <QString>
+#include <QTabWidget>
+#include <QVariant>
+#include <QWidget>
+#include <Qt>
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <map>
+#include <memory>
+#include <qtmetamacros.h>
+#include <tuple>
+#include <vector>
+
 #include "ColorSchemeManager.h"
+#include "ImageFileInfo.h"
+#include "ImageMetadata.h"
 
 // To be able to use it in QVariant
 Q_DECLARE_METATYPE(ImageMetadata)
 
-static const int NEED_FIXING_TAB = 0;
-static const int ALL_PAGES_TAB = 1;
+namespace {
+constexpr int NEED_FIXING_TAB{ 0 };
+constexpr int ALL_PAGES_TAB{ 1 };
 
 // Requests a group of ImageMetadata objects folded into one.
-static const int AGGREGATE_METADATA_ROLE = Qt::UserRole;
+constexpr int AGGREGATE_METADATA_ROLE{ Qt::UserRole };
 // Same as the one above, but only objects with .isDpiOK() == false
 // will be considered.
-static const int AGGREGATE_NOT_OK_METADATA_ROLE = Qt::UserRole + 1;
+constexpr int AGGREGATE_NOT_OK_METADATA_ROLE{ Qt::UserRole + 1 };
+
+constexpr int kDpiPreset300{ 300 };
+constexpr int kDpiPreset400{ 400 };
+constexpr int kDpiPreset600{ 600 };
+}  // namespace
 
 
 /**
@@ -39,13 +71,13 @@ class FixDpiDialog::DpiCounts {
   /**
    * Checks if all ImageMetadata objects return true for ImageMetadata::isDpiOK().
    */
-  bool allDpisOK() const;
+  [[nodiscard]] bool allDpisOK() const;
 
   /**
    * If all ImageMetadata objects are equal, one of them will be returned.
    * Otherwise, a default-constructed ImageMetadata() object will be returned.
    */
-  ImageMetadata aggregate(Scope scope) const;
+  [[nodiscard]] ImageMetadata aggregate(Scope scope) const;
 
  private:
   struct MetadataComparator {
@@ -68,43 +100,28 @@ bool FixDpiDialog::DpiCounts::MetadataComparator::operator()(const ImageMetadata
     return rhsOk;
   }
 
-  if (lhs.size().width() < rhs.size().width()) {
-    return true;
-  } else if (lhs.size().width() > rhs.size().width()) {
-    return false;
-  } else if (lhs.size().height() < rhs.size().height()) {
-    return true;
-  } else if (lhs.size().height() > rhs.size().height()) {
-    return false;
-  } else if (lhs.dpi().horizontal() < rhs.dpi().horizontal()) {
-    return true;
-  } else if (lhs.dpi().horizontal() > rhs.dpi().horizontal()) {
-    return false;
-  } else {
-    return lhs.dpi().vertical() < rhs.dpi().vertical();
-  }
+  return std::tuple(lhs.size().width(), lhs.size().height(), lhs.dpi().horizontal(), lhs.dpi().vertical())
+         < std::tuple(rhs.size().width(), rhs.size().height(), rhs.dpi().horizontal(), rhs.dpi().vertical());
 }
 
 class FixDpiDialog::SizeGroup {
  public:
   struct Item {
-    int fileIdx;
-    int imageIdx;
-
-    Item(int fileIdx, int imageIdx) : fileIdx(fileIdx), imageIdx(imageIdx) {}
+    std::size_t fileIdx;
+    std::size_t imageIdx;
   };
 
   explicit SizeGroup(const QSize& size) : m_size(size) {}
 
   void append(const Item& item, const ImageMetadata& metadata);
 
-  const QSize& size() const { return m_size; }
+  [[nodiscard]] const QSize& size() const { return m_size; }
 
-  const std::vector<Item>& items() const { return m_items; }
+  [[nodiscard]] const std::vector<Item>& items() const { return m_items; }
 
   DpiCounts& dpiCounts() { return m_dpiCounts; }
 
-  const DpiCounts& dpiCounts() const { return m_dpiCounts; }
+  [[nodiscard]] const DpiCounts& dpiCounts() const { return m_dpiCounts; }
 
  private:
   QSize m_size;
@@ -117,28 +134,28 @@ class FixDpiDialog::TreeModel : private QAbstractItemModel {
  public:
   explicit TreeModel(const std::vector<ImageFileInfo>& files);
 
-  const std::vector<ImageFileInfo>& files() const { return m_files; }
+  [[nodiscard]] const std::vector<ImageFileInfo>& files() const { return m_files; }
 
   QAbstractItemModel* model() { return this; }
 
-  bool allDpisOK() const { return m_dpiCounts.allDpisOK(); }
+  [[nodiscard]] bool allDpisOK() const { return m_dpiCounts.allDpisOK(); }
 
-  bool isVisibleForFilter(const QModelIndex& parent, int row) const;
+  [[nodiscard]] bool isVisibleForFilter(const QModelIndex& parent, int row) const;
 
   void applyDpiToSelection(Scope scope, const Dpi& dpi, const QItemSelection& selection);
 
  private:
   struct Tag {};
 
-  int columnCount(const QModelIndex& parent) const override;
+  [[nodiscard]] int columnCount(const QModelIndex& parent) const override;
 
-  int rowCount(const QModelIndex& parent) const override;
+  [[nodiscard]] int rowCount(const QModelIndex& parent) const override;
 
-  QModelIndex index(int row, int column, const QModelIndex& parent) const override;
+  [[nodiscard]] QModelIndex index(int row, int column, const QModelIndex& parent) const override;
 
-  QModelIndex parent(const QModelIndex& index) const override;
+  [[nodiscard]] QModelIndex parent(const QModelIndex& index) const override;
 
-  QVariant data(const QModelIndex& index, int role) const override;
+  [[nodiscard]] QVariant data(const QModelIndex& index, int role) const override;
 
   void applyDpiToAllGroups(Scope scope, const Dpi& dpi);
 
@@ -176,9 +193,9 @@ class FixDpiDialog::FilterModel : private QSortFilterProxyModel {
   QAbstractProxyModel* model() { return this; }
 
  private:
-  bool filterAcceptsRow(int sourceRow, const QModelIndex& sourceParent) const override;
+  [[nodiscard]] bool filterAcceptsRow(int sourceRow, const QModelIndex& sourceParent) const override;
 
-  QVariant data(const QModelIndex& index, int role) const override;
+  [[nodiscard]] QVariant data(const QModelIndex& index, int role) const override;
 
   TreeModel& m_delegate;
 };
@@ -189,42 +206,46 @@ FixDpiDialog::FixDpiDialog(const std::vector<ImageFileInfo>& files, QWidget* par
       m_pages(std::make_unique<TreeModel>(files)),
       m_undefinedDpiPages(std::make_unique<FilterModel>(*m_pages)) {
   setupUi(this);
+  initPalettes();
 
-  m_normalPalette = xDpi->palette();
-  m_errorPalette = m_normalPalette;
-  const QColor errorTextColor = ColorSchemeManager::instance().getColorParam("FixDpiDialogErrorText", QColor(Qt::red));
-  m_errorPalette.setColor(QPalette::Text, errorTextColor);
-
-  dpiCombo->addItem("300 x 300", QSize(300, 300));
-  dpiCombo->addItem("400 x 400", QSize(400, 400));
-  dpiCombo->addItem("600 x 600", QSize(600, 600));
+  dpiCombo->addItem("300 x 300", QSize(kDpiPreset300, kDpiPreset300));
+  dpiCombo->addItem("400 x 400", QSize(kDpiPreset400, kDpiPreset400));
+  dpiCombo->addItem("600 x 600", QSize(kDpiPreset600, kDpiPreset600));
 
   tabWidget->setTabText(NEED_FIXING_TAB, tr("Need Fixing"));
   tabWidget->setTabText(ALL_PAGES_TAB, tr("All Pages"));
-  undefinedDpiView->setModel(m_undefinedDpiPages->model()), undefinedDpiView->header()->hide();
+  undefinedDpiView->setModel(m_undefinedDpiPages->model());
+  undefinedDpiView->header()->hide();
   allPagesView->setModel(m_pages->model());
   allPagesView->header()->hide();
 
   xDpi->setMaxLength(4);
   yDpi->setMaxLength(4);
-  xDpi->setValidator(new QIntValidator(xDpi));
-  yDpi->setValidator(new QIntValidator(yDpi));
+  xDpi->setValidator(std::make_unique<QIntValidator>(xDpi).release());
+  yDpi->setValidator(std::make_unique<QIntValidator>(yDpi).release());
 
-  connect(tabWidget, SIGNAL(currentChanged(int)), this, SLOT(tabChanged(int)));
+  connect(tabWidget, &QTabWidget::currentChanged, this, &FixDpiDialog::tabChanged);
 
-  connect(undefinedDpiView->selectionModel(), SIGNAL(selectionChanged(const QItemSelection&, const QItemSelection&)),
-          this, SLOT(selectionChanged(const QItemSelection&)));
-  connect(allPagesView->selectionModel(), SIGNAL(selectionChanged(const QItemSelection&, const QItemSelection&)), this,
-          SLOT(selectionChanged(const QItemSelection&)));
+  connect(undefinedDpiView->selectionModel(), &QItemSelectionModel::selectionChanged, this,
+          [this](const QItemSelection& selection, const QItemSelection&) { selectionChanged(selection); });
+  connect(allPagesView->selectionModel(), &QItemSelectionModel::selectionChanged, this,
+          [this](const QItemSelection& selection, const QItemSelection&) { selectionChanged(selection); });
 
-  connect(dpiCombo, SIGNAL(activated(int)), this, SLOT(dpiComboChangedByUser(int)));
+  connect(dpiCombo, &QComboBox::activated, this, &FixDpiDialog::dpiComboChangedByUser);
 
-  connect(xDpi, SIGNAL(textEdited(const QString&)), this, SLOT(dpiValueChanged()));
-  connect(yDpi, SIGNAL(textEdited(const QString&)), this, SLOT(dpiValueChanged()));
+  connect(xDpi, &QLineEdit::textEdited, this, &FixDpiDialog::dpiValueChanged);
+  connect(yDpi, &QLineEdit::textEdited, this, &FixDpiDialog::dpiValueChanged);
 
-  connect(applyBtn, SIGNAL(clicked()), this, SLOT(applyClicked()));
+  connect(applyBtn, &QPushButton::clicked, this, &FixDpiDialog::applyClicked);
 
   enableDisableOkButton();
+}
+
+void FixDpiDialog::initPalettes() {
+  m_normalPalette = xDpi->palette();
+  m_errorPalette = m_normalPalette;
+  const QColor errorTextColor = ColorSchemeManager::instance().getColorParam("FixDpiDialogErrorText", QColor(Qt::red));
+  m_errorPalette.setColor(QPalette::Text, errorTextColor);
 }
 
 FixDpiDialog::~FixDpiDialog() = default;
@@ -234,10 +255,10 @@ const std::vector<ImageFileInfo>& FixDpiDialog::files() const {
 }
 
 void FixDpiDialog::tabChanged(const int tab) {
-  QTreeView* views[2];
+  std::array<QTreeView*, 2> views{};
   views[NEED_FIXING_TAB] = undefinedDpiView;
   views[ALL_PAGES_TAB] = allPagesView;
-  updateDpiFromSelection(views[tab]->selectionModel()->selection());
+  updateDpiFromSelection(views[static_cast<std::size_t>(tab)]->selectionModel()->selection());
 }
 
 void FixDpiDialog::selectionChanged(const QItemSelection& selection) {
@@ -279,16 +300,16 @@ void FixDpiDialog::dpiValueChanged() {
 
 void FixDpiDialog::applyClicked() {
   const Dpi dpi(xDpi->text().toInt(), yDpi->text().toInt());
-  QItemSelectionModel* selectionModel = nullptr;
+  const QItemSelectionModel* selectionModel = nullptr;
 
   if (tabWidget->currentIndex() == ALL_PAGES_TAB) {
     selectionModel = allPagesView->selectionModel();
     const QItemSelection selection(selectionModel->selection());
-    m_pages->applyDpiToSelection(ALL, dpi, selection);
+    m_pages->applyDpiToSelection(Scope::ALL, dpi, selection);
   } else {
     selectionModel = undefinedDpiView->selectionModel();
     const QItemSelection selection(m_undefinedDpiPages->model()->mapSelectionToSource(selectionModel->selection()));
-    m_pages->applyDpiToSelection(NOT_OK, dpi, selection);
+    m_pages->applyDpiToSelection(Scope::NOT_OK, dpi, selection);
   }
 
   updateDpiFromSelection(selectionModel->selection());
@@ -422,12 +443,12 @@ ImageMetadata FixDpiDialog::DpiCounts::aggregate(const Scope scope) const {
   const auto it(m_counts.begin());
 
   if (it == m_counts.end()) {
-    return ImageMetadata();
+    return {};
   }
 
-  if ((scope == NOT_OK) && it->first.isDpiOK()) {
+  if ((scope == Scope::NOT_OK) && it->first.isDpiOK()) {
     // If this one is OK, the following ones are OK as well.
-    return ImageMetadata();
+    return {};
   }
 
   Map::const_iterator next(it);
@@ -437,11 +458,11 @@ ImageMetadata FixDpiDialog::DpiCounts::aggregate(const Scope scope) const {
     return it->first;
   }
 
-  if ((scope == NOT_OK) && next->first.isDpiOK()) {
+  if ((scope == Scope::NOT_OK) && next->first.isDpiOK()) {
     // If this one is OK, the following ones are OK as well.
     return it->first;
   }
-  return ImageMetadata();
+  return {};
 }
 
 /*====================== FixDpiDialog::SizeGroup ======================*/
@@ -457,14 +478,14 @@ FixDpiDialog::TreeModel::Tag FixDpiDialog::TreeModel::m_allPagesNodeId;
 FixDpiDialog::TreeModel::Tag FixDpiDialog::TreeModel::m_sizeGroupNodeId;
 
 FixDpiDialog::TreeModel::TreeModel(const std::vector<ImageFileInfo>& files) : m_files(files) {
-  const auto numFiles = static_cast<int>(m_files.size());
-  for (int i = 0; i < numFiles; ++i) {
+  const std::size_t numFiles = m_files.size();
+  for (std::size_t i = 0; i < numFiles; ++i) {
     const ImageFileInfo& file = m_files[i];
-    const auto numImages = static_cast<int>(file.imageInfo().size());
-    for (int j = 0; j < numImages; ++j) {
+    const std::size_t numImages = file.imageInfo().size();
+    for (std::size_t j = 0; j < numImages; ++j) {
       const ImageMetadata& metadata = file.imageInfo()[j];
       SizeGroup& group = sizeGroupFor(metadata.size());
-      group.append(SizeGroup::Item(i, j), metadata);
+      group.append(SizeGroup::Item{.fileIdx = i, .imageIdx = j}, metadata);
       m_dpiCounts.add(metadata);
     }
   }
@@ -478,11 +499,11 @@ bool FixDpiDialog::TreeModel::isVisibleForFilter(const QModelIndex& parent, int 
     return !m_dpiCounts.allDpisOK();
   } else if (ptr == &m_allPagesNodeId) {
     // A size group.
-    return !m_sizes[row].dpiCounts().allDpisOK();
+    return !m_sizes[static_cast<std::size_t>(row)].dpiCounts().allDpisOK();
   } else if (ptr == &m_sizeGroupNodeId) {
     // An image.
-    const SizeGroup& group = m_sizes[parent.row()];
-    const SizeGroup::Item& item = group.items()[row];
+    const SizeGroup& group = m_sizes[static_cast<std::size_t>(parent.row())];
+    const SizeGroup::Item& item = group.items()[static_cast<std::size_t>(row)];
     const ImageFileInfo& file = m_files[item.fileIdx];
     return !file.imageInfo()[item.imageIdx].isDpiOK();
   } else {
@@ -507,13 +528,13 @@ void FixDpiDialog::TreeModel::applyDpiToSelection(const Scope scope, const Dpi& 
     emitAllPagesChanged(idx);
   } else if (ptr == &m_allPagesNodeId) {
     // Apply to a size group.
-    SizeGroup& group = m_sizes[row];
+    SizeGroup& group = m_sizes[static_cast<std::size_t>(row)];
     applyDpiToGroup(scope, dpi, group, m_dpiCounts);
     emitSizeGroupChanged(index(row, 0, parent));
   } else if (ptr == &m_sizeGroupNodeId) {
     // Images within a size group.
-    SizeGroup& group = m_sizes[parent.row()];
-    const SizeGroup::Item& item = group.items()[row];
+    SizeGroup& group = m_sizes[static_cast<std::size_t>(parent.row())];
+    const SizeGroup::Item& item = group.items()[static_cast<std::size_t>(row)];
     const ImageMetadata metadata(group.size(), dpi);
     applyDpiToItem(scope, metadata, item, m_dpiCounts, group.dpiCounts());
     emitItemChanged(idx);
@@ -535,7 +556,7 @@ int FixDpiDialog::TreeModel::rowCount(const QModelIndex& parent) const {
     return static_cast<int>(m_sizes.size());
   } else if (ptr == &m_sizeGroupNodeId) {
     // Images within a size group.
-    return static_cast<int>(m_sizes[parent.row()].items().size());
+    return static_cast<int>(m_sizes[static_cast<std::size_t>(parent.row())].items().size());
   } else {
     // Children of an image.
     return 0;
@@ -553,20 +574,16 @@ QModelIndex FixDpiDialog::TreeModel::index(const int row, const int column, cons
     return createIndex(row, column, &m_sizeGroupNodeId);
   } else if (ptr == &m_sizeGroupNodeId) {
     // An image within some size group.
-    return createIndex(row, column, (void*) &m_sizes[parent.row()]);
+    return createIndex(row, column, &m_sizes[static_cast<std::size_t>(parent.row())]);
   }
-  return QModelIndex();
+  return {};
 }
 
 QModelIndex FixDpiDialog::TreeModel::parent(const QModelIndex& index) const {
   const void* const ptr = index.internalPointer();
 
-  if (!index.isValid()) {
-    // Should not happen.
-    return QModelIndex();
-  } else if (ptr == &m_allPagesNodeId) {
-    // 'All Pages' -> tree root.
-    return QModelIndex();
+  if (!index.isValid() || (ptr == &m_allPagesNodeId)) {
+    return {};
   } else if (ptr == &m_sizeGroupNodeId) {
     // Size group -> 'All Pages'.
     return createIndex(0, index.column(), &m_allPagesNodeId);
@@ -582,30 +599,30 @@ QVariant FixDpiDialog::TreeModel::data(const QModelIndex& index, const int role)
 
   if (!index.isValid()) {
     // Should not happen.
-    return QVariant();
+    return {};
   } else if (ptr == &m_allPagesNodeId) {
     // 'All Pages'.
     if (role == Qt::DisplayRole) {
       return FixDpiDialog::tr("All Pages");
     } else if (role == AGGREGATE_METADATA_ROLE) {
-      return QVariant::fromValue(m_dpiCounts.aggregate(ALL));
+      return QVariant::fromValue(m_dpiCounts.aggregate(Scope::ALL));
     } else if (role == AGGREGATE_NOT_OK_METADATA_ROLE) {
-      return QVariant::fromValue(m_dpiCounts.aggregate(NOT_OK));
+      return QVariant::fromValue(m_dpiCounts.aggregate(Scope::NOT_OK));
     }
   } else if (ptr == &m_sizeGroupNodeId) {
     // Size group.
-    const SizeGroup& group = m_sizes[index.row()];
+    const SizeGroup& group = m_sizes[static_cast<std::size_t>(index.row())];
     if (role == Qt::DisplayRole) {
       return sizeToString(group.size());
     } else if (role == AGGREGATE_METADATA_ROLE) {
-      return QVariant::fromValue(group.dpiCounts().aggregate(ALL));
+      return QVariant::fromValue(group.dpiCounts().aggregate(Scope::ALL));
     } else if (role == AGGREGATE_NOT_OK_METADATA_ROLE) {
-      return QVariant::fromValue(group.dpiCounts().aggregate(NOT_OK));
+      return QVariant::fromValue(group.dpiCounts().aggregate(Scope::NOT_OK));
     }
   } else {
     // Image.
     const auto* group = static_cast<const SizeGroup*>(ptr);
-    const SizeGroup::Item& item = group->items()[index.row()];
+    const SizeGroup::Item& item = group->items()[static_cast<std::size_t>(index.row())];
     const ImageFileInfo& file = m_files[item.fileIdx];
     if (role == Qt::DisplayRole) {
       const QString& fname = file.fileInfo().fileName();
@@ -618,13 +635,12 @@ QVariant FixDpiDialog::TreeModel::data(const QModelIndex& index, const int role)
       return QVariant::fromValue(file.imageInfo()[item.imageIdx]);
     }
   }
-  return QVariant();
+  return {};
 }  // FixDpiDialog::TreeModel::data
 
 void FixDpiDialog::TreeModel::applyDpiToAllGroups(const Scope scope, const Dpi& dpi) {
-  const auto numGroups = static_cast<int>(m_sizes.size());
-  for (int i = 0; i < numGroups; ++i) {
-    applyDpiToGroup(scope, dpi, m_sizes[i], m_dpiCounts);
+  for (SizeGroup& group : m_sizes) {
+    applyDpiToGroup(scope, dpi, group, m_dpiCounts);
   }
 }
 
@@ -634,10 +650,8 @@ void FixDpiDialog::TreeModel::applyDpiToGroup(const Scope scope,
                                               DpiCounts& totalDpiCounts) {
   DpiCounts& groupDpiCounts = group.dpiCounts();
   const ImageMetadata metadata(group.size(), dpi);
-  const std::vector<SizeGroup::Item>& items = group.items();
-  const auto numItems = static_cast<int>(items.size());
-  for (int i = 0; i < numItems; ++i) {
-    applyDpiToItem(scope, metadata, items[i], totalDpiCounts, groupDpiCounts);
+  for (const SizeGroup::Item& item : group.items()) {
+    applyDpiToItem(scope, metadata, item, totalDpiCounts, groupDpiCounts);
   }
 }
 
@@ -649,7 +663,7 @@ void FixDpiDialog::TreeModel::applyDpiToItem(const Scope scope,
   ImageFileInfo& file = m_files[item.fileIdx];
   ImageMetadata& oldMetadata = file.imageInfo()[item.imageIdx];
 
-  if ((scope == NOT_OK) && oldMetadata.isDpiOK()) {
+  if ((scope == Scope::NOT_OK) && oldMetadata.isDpiOK()) {
     return;
   }
 

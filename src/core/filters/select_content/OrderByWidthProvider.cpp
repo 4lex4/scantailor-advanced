@@ -3,7 +3,13 @@
 
 #include "OrderByWidthProvider.h"
 
+#include <QSizeF>
+#include <memory>
 #include <utility>
+
+#include "PageId.h"
+#include "Params.h"
+#include "Settings.h"
 
 namespace select_content {
 OrderByWidthProvider::OrderByWidthProvider(std::shared_ptr<Settings> settings) : m_settings(std::move(settings)) {}

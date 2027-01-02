@@ -3,11 +3,15 @@
 
 #include "Utils.h"
 
+#include <AutoManualMode.h>
 #include <core/DefaultParams.h>
 #include <core/DefaultParamsProvider.h>
 #include <core/UnitsConverter.h>
 
+#include <QSizeF>
+
 #include "Params.h"
+#include "Units.h"
 
 using namespace select_content;
 
@@ -22,7 +26,7 @@ Params Utils::buildDefaultParams(const Dpi& dpi) {
   double pageRectHeight = pageRectSize.height();
   unitsConverter.convert(pageRectWidth, pageRectHeight, defaultParams.getUnits(), Units::PIXELS);
 
-  return Params(QRectF(), QSizeF(), QRectF(QPointF(0, 0), QSizeF(pageRectWidth, pageRectHeight)), Dependencies(),
-                selectContentParams.isContentDetectEnabled() ? AutoManualMode::MODE_AUTO : AutoManualMode::MODE_DISABLED,
-                selectContentParams.getPageDetectMode(), selectContentParams.isFineTuneCorners());
+  return {QRectF(), QSizeF(), QRectF(QPointF(0, 0), QSizeF(pageRectWidth, pageRectHeight)), Dependencies(),
+          selectContentParams.isContentDetectEnabled() ? AutoManualMode::MODE_AUTO : AutoManualMode::MODE_DISABLED,
+          selectContentParams.getPageDetectMode(), selectContentParams.isFineTuneCorners()};
 }

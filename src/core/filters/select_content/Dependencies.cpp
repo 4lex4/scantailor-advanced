@@ -3,7 +3,10 @@
 
 #include "Dependencies.h"
 
+#include <AutoManualMode.h>
 #include <PolygonUtils.h>
+
+#include <utility>
 
 #include "XmlMarshaller.h"
 #include "XmlUnmarshaller.h"
@@ -11,13 +14,14 @@
 using namespace imageproc;
 
 namespace select_content {
-Dependencies::Dependencies(const QPolygonF& rotatedPageOutline) : m_rotatedPageOutline(rotatedPageOutline) {}
+Dependencies::Dependencies(QPolygonF rotatedPageOutline) : m_rotatedPageOutline(std::move(rotatedPageOutline)) {}
 
-Dependencies::Dependencies(const QPolygonF& rotatedPageOutline,
+Dependencies::Dependencies(QPolygonF rotatedPageOutline,
                            const AutoManualMode contentDetectionMode,
                            const AutoManualMode pageDetectionMode,
                            const bool fineTuneCorners)
-    : m_rotatedPageOutline(rotatedPageOutline), m_params(contentDetectionMode, pageDetectionMode, fineTuneCorners) {}
+    : m_rotatedPageOutline(std::move(rotatedPageOutline)),
+      m_params(contentDetectionMode, pageDetectionMode, fineTuneCorners) {}
 
 Dependencies::Dependencies(const QDomElement& depsEl)
     : m_rotatedPageOutline(XmlUnmarshaller::polygonF(depsEl.namedItem("rotated-page-outline").toElement())),
@@ -31,9 +35,9 @@ bool Dependencies::compatibleWith(const Dependencies& other) const {
 }
 
 bool Dependencies::compatibleWith(const Dependencies& other, bool* updateContentBox, bool* updatePageBox) const {
-  bool isCompatible;
-  bool needUpdateContentBox;
-  bool needUpdatePageBox;
+  bool isCompatible = false;
+  bool needUpdateContentBox = false;
+  bool needUpdatePageBox = false;
   if (!PolygonUtils::fuzzyCompare(m_rotatedPageOutline, other.m_rotatedPageOutline)) {
     isCompatible = false;
     needUpdateContentBox = true;

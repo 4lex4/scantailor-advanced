@@ -3,18 +3,34 @@
 
 #include "OptionsWidget.h"
 
+#include <AutoManualMode.h>
 #include <UnitsProvider.h>
 
+#include <QAbstractButton>
+#include <QDoubleSpinBox>
+#include <QSizeF>
+#include <Qt>
+#include <memory>
+#include <qtmetamacros.h>
+#include <set>
 #include <utility>
 
 #include "ApplyDialog.h"
+#include "Dependencies.h"
+#include "PageInfo.h"
+#include "Params.h"
 #include "Settings.h"
+#include "Units.h"
 
 namespace select_content {
-OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, const PageSelectionAccessor& pageSelectionAccessor)
+namespace {
+constexpr double kDefaultUnitStep{0.01};
+}  // namespace
+
+OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, PageSelectionAccessor pageSelectionAccessor)
     : m_settings(std::move(settings)),
-      m_pageSelectionAccessor(pageSelectionAccessor),
-      m_connectionManager(std::bind(&OptionsWidget::setupUiConnections, this)) {
+      m_pageSelectionAccessor(std::move(pageSelectionAccessor)),
+      m_connectionManager([this]() { setupUiConnections(); }) {
   setupUi(this);
 
   setupUiConnections();
@@ -23,7 +39,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, const PageSelec
 OptionsWidget::~OptionsWidget() = default;
 
 void OptionsWidget::preUpdateUI(const PageInfo& pageInfo) {
-  auto block = m_connectionManager.getScopedBlock();
+  const auto block = m_connectionManager.getScopedBlock();
 
   m_pageId = pageInfo.id();
   m_dpi = pageInfo.metadata().dpi();
@@ -39,7 +55,7 @@ void OptionsWidget::preUpdateUI(const PageInfo& pageInfo) {
 }
 
 void OptionsWidget::postUpdateUI(const UiData& uiData) {
-  auto block = m_connectionManager.getScopedBlock();
+  const auto block = m_connectionManager.getScopedBlock();
 
   m_uiData = uiData;
 
@@ -76,7 +92,7 @@ void OptionsWidget::manualPageRectSet(const QRectF& pageRect) {
 }
 
 void OptionsWidget::updatePageRectSize(const QSizeF& size) {
-  auto block = m_connectionManager.getScopedBlock();
+  const auto block = m_connectionManager.getScopedBlock();
 
   double width = size.width();
   double height = size.height();
@@ -167,8 +183,9 @@ void OptionsWidget::dimensionsChangedLocally(double) {
 void OptionsWidget::commitCurrentParams() {
   updateDependenciesIfNecessary();
 
-  Params params(m_uiData.contentRect(), m_uiData.contentSizeMM(), m_uiData.pageRect(), m_uiData.dependencies(),
-                m_uiData.contentDetectionMode(), m_uiData.pageDetectionMode(), m_uiData.isFineTuningCornersEnabled());
+  const Params params(m_uiData.contentRect(), m_uiData.contentSizeMM(), m_uiData.pageRect(), m_uiData.dependencies(),
+                      m_uiData.contentDetectionMode(), m_uiData.pageDetectionMode(),
+                      m_uiData.isFineTuningCornersEnabled());
   m_settings->setPageParams(m_pageId, params);
 }
 
@@ -190,10 +207,9 @@ void OptionsWidget::updateDependenciesIfNecessary() {
 }
 
 void OptionsWidget::showApplyToDialog() {
-  auto* dialog = new ApplyDialog(this, m_pageId, m_pageSelectionAccessor);
+  auto* dialog = std::make_unique<ApplyDialog>(this, m_pageId, m_pageSelectionAccessor).release();
   dialog->setAttribute(Qt::WA_DeleteOnClose);
-  connect(dialog, SIGNAL(applySelection(std::set<PageId>, bool, bool)), this,
-          SLOT(applySelection(std::set<PageId>, bool, bool)));
+  connect(dialog, &ApplyDialog::applySelection, this, &OptionsWidget::applySelection);
   dialog->show();
 }
 
@@ -257,10 +273,10 @@ void OptionsWidget::applySelection(const std::set<PageId>& pages, const bool app
 
 
 void OptionsWidget::onUnitsChanged(Units units) {
-  auto block = m_connectionManager.getScopedBlock();
+  const auto block = m_connectionManager.getScopedBlock();
 
-  int decimals;
-  double step;
+  int decimals = 0;
+  double step = 0.0;
   switch (units) {
     case Units::PIXELS:
     case Units::MILLIMETRES:
@@ -269,7 +285,7 @@ void OptionsWidget::onUnitsChanged(Units units) {
       break;
     default:
       decimals = 2;
-      step = 0.01;
+      step = kDefaultUnitStep;
       break;
   }
 
@@ -281,28 +297,37 @@ void OptionsWidget::onUnitsChanged(Units units) {
   updatePageRectSize(m_uiData.pageRect().size());
 }
 
-#define CONNECT(...) m_connectionManager.addConnection(connect(__VA_ARGS__))
-
 void OptionsWidget::setupUiConnections() {
-  CONNECT(widthSpinBox, SIGNAL(valueChanged(double)), this, SLOT(dimensionsChangedLocally(double)));
-  CONNECT(heightSpinBox, SIGNAL(valueChanged(double)), this, SLOT(dimensionsChangedLocally(double)));
-  CONNECT(contentDetectAutoBtn, &QPushButton::pressed, this, [this]() { this->contentDetectToggled(AutoManualMode::MODE_AUTO); });
-  CONNECT(contentDetectManualBtn, &QPushButton::pressed, this, [this]() { this->contentDetectToggled(AutoManualMode::MODE_MANUAL); });
-  CONNECT(contentDetectDisableBtn, &QPushButton::pressed, this, [this]() { this->contentDetectToggled(AutoManualMode::MODE_DISABLED); });
-  CONNECT(pageDetectAutoBtn, &QPushButton::pressed, this, [this]() { this->pageDetectToggled(AutoManualMode::MODE_AUTO); });
-  CONNECT(pageDetectManualBtn, &QPushButton::pressed, this, [this]() { this->pageDetectToggled(AutoManualMode::MODE_MANUAL); });
-  CONNECT(pageDetectDisableBtn, &QPushButton::pressed, this, [this]() { this->pageDetectToggled(AutoManualMode::MODE_DISABLED); });
-  CONNECT(fineTuneBtn, SIGNAL(toggled(bool)), this, SLOT(fineTuningChanged(bool)));
-  CONNECT(applyToBtn, SIGNAL(clicked()), this, SLOT(showApplyToDialog()));
+  m_connectionManager.addConnection(
+      connect(widthSpinBox, &QDoubleSpinBox::valueChanged, this, &OptionsWidget::dimensionsChangedLocally));
+  m_connectionManager.addConnection(
+      connect(heightSpinBox, &QDoubleSpinBox::valueChanged, this, &OptionsWidget::dimensionsChangedLocally));
+  m_connectionManager.addConnection(connect(contentDetectAutoBtn, &QPushButton::pressed, this, [this]() {
+    this->contentDetectToggled(AutoManualMode::MODE_AUTO);
+  }));
+  m_connectionManager.addConnection(connect(contentDetectManualBtn, &QPushButton::pressed, this, [this]() {
+    this->contentDetectToggled(AutoManualMode::MODE_MANUAL);
+  }));
+  m_connectionManager.addConnection(connect(contentDetectDisableBtn, &QPushButton::pressed, this, [this]() {
+    this->contentDetectToggled(AutoManualMode::MODE_DISABLED);
+  }));
+  m_connectionManager.addConnection(connect(pageDetectAutoBtn, &QPushButton::pressed, this, [this]() {
+    this->pageDetectToggled(AutoManualMode::MODE_AUTO);
+  }));
+  m_connectionManager.addConnection(connect(pageDetectManualBtn, &QPushButton::pressed, this, [this]() {
+    this->pageDetectToggled(AutoManualMode::MODE_MANUAL);
+  }));
+  m_connectionManager.addConnection(connect(pageDetectDisableBtn, &QPushButton::pressed, this, [this]() {
+    this->pageDetectToggled(AutoManualMode::MODE_DISABLED);
+  }));
+  m_connectionManager.addConnection(connect(fineTuneBtn, &QAbstractButton::toggled, this, &OptionsWidget::fineTuningChanged));
+  m_connectionManager.addConnection(connect(applyToBtn, &QAbstractButton::clicked, this, &OptionsWidget::showApplyToDialog));
 }
-
-#undef CONNECT
 
 
 /*========================= OptionsWidget::UiData ======================*/
 
-OptionsWidget::UiData::UiData()
-    : m_contentDetectionMode(AutoManualMode::MODE_AUTO), m_pageDetectionMode(AutoManualMode::MODE_DISABLED), m_fineTuneCornersEnabled(false) {}
+OptionsWidget::UiData::UiData() = default;
 
 OptionsWidget::UiData::~UiData() = default;
 }  // namespace select_content

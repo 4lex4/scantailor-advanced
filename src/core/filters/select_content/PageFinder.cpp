@@ -5,17 +5,30 @@
 
 #include <Binarize.h>
 #include <BinaryImage.h>
-#include <GrayRasterOp.h>
+#include <Grayscale.h>
 #include <Transform.h>
 
+#include <QColor>
 #include <QDebug>
+#include <Qt>
+#include <cstdint>
+#include <cstdlib>
+#include <vector>
 
 #include "DebugImages.h"
 #include "FilterData.h"
+#include "ImageTransformation.h"
 #include "TaskStatus.h"
 
 namespace select_content {
 using namespace imageproc;
+
+namespace {
+constexpr int kDetectionDpi{150};
+constexpr double kMillimetresPerInch{25.4};
+constexpr int kMaxEdgeGap{10};
+constexpr double kMinBlackPixelRatio{0.95};
+}  // namespace
 
 QRectF PageFinder::findPageBox([[maybe_unused]] const TaskStatus& status,
                                const FilterData& data,
@@ -24,15 +37,15 @@ QRectF PageFinder::findPageBox([[maybe_unused]] const TaskStatus& status,
                                double tolerance,
                                DebugImages* dbg) {
   ImageTransformation xform150dpi(data.xform());
-  xform150dpi.preScaleToDpi(Dpi(150, 150));
+  xform150dpi.preScaleToDpi(Dpi(kDetectionDpi, kDetectionDpi));
 
   if (xform150dpi.resultingRect().toRect().isEmpty()) {
-    return QRectF();
+    return {};
   }
 
-  double to150 = 150.0 / 25.4;
-  auto expWidth = int(to150 * box.width());
-  auto expHeight = int(to150 * box.height());
+  const double to150 = static_cast<double>(kDetectionDpi) / kMillimetresPerInch;
+  const auto expWidth = static_cast<int>(to150 * box.width());
+  const auto expHeight = static_cast<int>(to150 * box.height());
 
 #ifdef DEBUG
   std::cout << "dpi: " << data.xform().origDpi().horizontal() << std::endl;
@@ -44,8 +57,8 @@ QRectF PageFinder::findPageBox([[maybe_unused]] const TaskStatus& status,
   const uint8_t darkestGrayLevel = imageproc::darkestGrayLevel(static_cast<const QImage&>(dataGrayImage));
   const QColor outsideColor(darkestGrayLevel, darkestGrayLevel, darkestGrayLevel);
 
-  QImage gray150(transformToGray(static_cast<const QImage&>(dataGrayImage), xform150dpi.transform(), xform150dpi.resultingRect().toRect(),
-                                 OutsidePixels::assumeColor(outsideColor)));
+  const QImage gray150(transformToGray(static_cast<const QImage&>(dataGrayImage), xform150dpi.transform(), xform150dpi.resultingRect().toRect(),
+                                       OutsidePixels::assumeColor(outsideColor)));
   if (dbg) {
     dbg->add(gray150, "gray150");
   }
@@ -73,14 +86,14 @@ QRectF PageFinder::findPageBox([[maybe_unused]] const TaskStatus& status,
   double errHeight = 1.0;
 
   if (box.isEmpty()) {
-    QImage bwimg(bwimages[3].toQImage());
+    const QImage bwimg(bwimages[3].toQImage());
     contentRect = detectBorders(bwimg);
     if (fineTune) {
       fineTuneCorners(bwimg, contentRect, QSize(0, 0), 1.0);
     }
   } else {
     for (uint32_t i = 0; i < bwimages.size(); ++i) {
-      QImage bwimg(bwimages[i].toQImage());
+      const QImage bwimg(bwimages[i].toQImage());
       rects.push_back(QRect(detectBorders(bwimg)));
       if (fineTune) {
         fineTuneCorners(bwimg, rects[i], QSize(expWidth, expHeight), tolerance);
@@ -89,8 +102,8 @@ QRectF PageFinder::findPageBox([[maybe_unused]] const TaskStatus& status,
       std::cout << "width = " << rects[i].width() << "; height=" << rects[i].height() << std::endl;
 #endif
 
-      double errW = double(std::abs(expWidth - rects[i].width())) / double(expWidth);
-      double errH = double(std::abs(expHeight - rects[i].height())) / double(expHeight);
+      const double errW = static_cast<double>(std::abs(expWidth - rects[i].width())) / static_cast<double>(expWidth);
+      const double errH = static_cast<double>(std::abs(expHeight - rects[i].height())) / static_cast<double>(expHeight);
 #ifdef DEBUG
       std::cout << "errW=" << errW << "; errH" << errH << std::endl;
 #endif
@@ -119,27 +132,26 @@ QRectF PageFinder::findPageBox([[maybe_unused]] const TaskStatus& status,
 
 QRect PageFinder::detectBorders(const QImage& img) {
   int l = 0, t = 0, r = img.width() - 1, b = img.height() - 1;
-  int xmid = r / 2;
-  int ymid = b / 2;
+  const int xmid = r / 2;
+  const int ymid = b / 2;
 
   l = detectEdge(img, l, r, 1, ymid, Qt::Horizontal);
   t = detectEdge(img, t, b, 1, xmid, Qt::Vertical);
   r = detectEdge(img, r, 0, -1, ymid, Qt::Horizontal);
   b = detectEdge(img, b, t, -1, xmid, Qt::Vertical);
-  return QRect(l, t, r - l + 1, b - t + 1);
+  return {l, t, r - l + 1, b - t + 1};
 }
 
 /**
  * shift edge while points around mid are black
  */
 int PageFinder::detectEdge(const QImage& img, int start, int end, int inc, int mid, Qt::Orientation orient) {
-  int minSize = 10;
   int gap = 0;
   int i = start, edge = start;
-  int ms = 0;
-  int me = 2 * mid;
-  auto minBp = int(double(me - ms) * 0.95);
-  Qt::GlobalColor black = Qt::color1;
+  const int ms = 0;
+  const int me = 2 * mid;
+  const auto minBp = static_cast<int>(static_cast<double>(me - ms) * kMinBlackPixelRatio);
+  const Qt::GlobalColor black = Qt::color1;
 
   while (i != end) {
     int blackPixels = 0;
@@ -150,7 +162,7 @@ int PageFinder::detectEdge(const QImage& img, int start, int end, int inc, int m
         x = j;
         y = i;
       }
-      int pixel = img.pixelIndex(x, y);
+      const int pixel = img.pixelIndex(x, y);
       if (pixel == black) {
         ++blackPixels;
       }
@@ -163,7 +175,7 @@ int PageFinder::detectEdge(const QImage& img, int start, int end, int inc, int m
       edge = i;
     }
 
-    if (gap > minSize) {
+    if (gap > kMaxEdgeGap) {
       break;
     }
 
@@ -201,15 +213,15 @@ bool PageFinder::fineTuneCorner(const QImage& img,
                                 int incY,
                                 const QSize& size,
                                 double tolerance) {
-  auto widthT = static_cast<int>(size.width() * (1.0 - tolerance));
-  auto heightT = static_cast<int>(size.height() * (1.0 - tolerance));
+  const auto widthT = static_cast<int>(size.width() * (1.0 - tolerance));
+  const auto heightT = static_cast<int>(size.height() * (1.0 - tolerance));
 
-  Qt::GlobalColor black = Qt::color1;
-  int pixel = img.pixelIndex(x, y);
-  int tx = x + incX;
-  int ty = y + incY;
-  int w = std::abs(maxX - x);
-  int h = std::abs(maxY - y);
+  const Qt::GlobalColor black = Qt::color1;
+  const int pixel = img.pixelIndex(x, y);
+  const int tx = x + incX;
+  const int ty = y + incY;
+  const int w = std::abs(maxX - x);
+  const int h = std::abs(maxY - y);
 
   if ((!size.isEmpty()) && ((w < widthT) || (h < heightT))) {
     return true;

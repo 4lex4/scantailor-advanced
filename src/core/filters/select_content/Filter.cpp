@@ -10,13 +10,20 @@
 #include <filters/page_layout/Task.h>
 #include <foundation/Utils.h>
 
+#include <cassert>
+#include <memory>
 #include <utility>
+#include <vector>
 
+#include "AbstractRelinker.h"
 #include "CacheDrivenTask.h"
 #include "FilterUiInterface.h"
 #include "OptionsWidget.h"
 #include "OrderByHeightProvider.h"
 #include "OrderByWidthProvider.h"
+#include "PageId.h"
+#include "PageOrderOption.h"
+#include "PageView.h"
 #include "ProjectReader.h"
 #include "ProjectWriter.h"
 #include "Task.h"
@@ -25,9 +32,8 @@
 using namespace foundation;
 
 namespace select_content {
-Filter::Filter(const PageSelectionAccessor& pageSelectionAccessor)
-    : m_settings(std::make_shared<Settings>()), m_selectedPageOrder(0) {
-  m_optionsWidget.reset(new OptionsWidget(m_settings, pageSelectionAccessor));
+Filter::Filter(const PageSelectionAccessor& pageSelectionAccessor) : m_settings(std::make_shared<Settings>()) {
+  m_optionsWidget.reset(std::make_unique<OptionsWidget>(m_settings, pageSelectionAccessor).release());
 
   const PageOrderOption::ProviderPtr defaultOrder;
   const auto orderByWidth = std::make_shared<OrderByWidthProvider>(m_settings);
@@ -68,7 +74,7 @@ void Filter::performRelinking(const AbstractRelinker& relinker) {
 
 void Filter::preUpdateUI(FilterUiInterface* ui, const PageInfo& pageInfo) {
   m_optionsWidget->preUpdateUI(pageInfo);
-  ui->setOptionsWidget(m_optionsWidget.get(), ui->Ownership::KEEP);
+  ui->setOptionsWidget(m_optionsWidget.get(), FilterUiInterface::Ownership::KEEP);
 }
 
 QDomElement Filter::saveSettings(const ProjectWriter& writer, QDomDocument& doc) const {

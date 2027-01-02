@@ -3,6 +3,9 @@
 
 #include "Params.h"
 
+#include <AutoManualMode.h>
+
+#include "Dependencies.h"
 #include "XmlMarshaller.h"
 #include "XmlUnmarshaller.h"
 

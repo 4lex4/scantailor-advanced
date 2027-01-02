@@ -9,6 +9,8 @@
 #include <QRectF>
 #include <QSizeF>
 #include <QString>
+#include <array>
+#include <cstdint>
 
 #include "DragHandler.h"
 #include "DraggableLineSegment.h"
@@ -21,6 +23,7 @@ class ImageTransformation;
 class QMenu;
 
 namespace select_content {
+// NOLINTNEXTLINE(misc-multiple-inheritance)
 class ImageView : public ImageViewBase, private InteractionHandler {
   Q_OBJECT
  public:
@@ -29,7 +32,7 @@ class ImageView : public ImageViewBase, private InteractionHandler {
    */
   ImageView(const QImage& image,
             const QImage& downscaledImage,
-            const ContentMask& contentMask,
+            ContentMask contentMask,
             const ImageTransformation& xform,
             const QRectF& contentRect,
             const QRectF& pageRect,
@@ -58,7 +61,9 @@ class ImageView : public ImageViewBase, private InteractionHandler {
   void removeContentBox();
 
  private:
-  enum Edge { LEFT = 1, RIGHT = 2, TOP = 4, BOTTOM = 8 };
+  static constexpr double kMinBoxDimension{10.0};
+
+  enum class Edge : std::uint8_t { LEFT = 1, RIGHT = 2, TOP = 4, BOTTOM = 8 };
 
   void onPaint(QPainter& painter, const InteractionState& interaction) override;
 
@@ -66,27 +71,27 @@ class ImageView : public ImageViewBase, private InteractionHandler {
 
   void onMouseDoubleClickEvent(QMouseEvent* event, InteractionState& interaction) override;
 
-  QPointF contentRectCornerPosition(int edgeMask) const;
+  QPointF contentRectCornerPosition(std::uint8_t edgeMask) const;
 
-  void contentRectCornerMoveRequest(int edgeMask, const QPointF& pos);
+  void contentRectCornerMoveRequest(std::uint8_t edgeMask, const QPointF& pos);
 
-  QLineF contentRectEdgePosition(int edge) const;
+  QLineF contentRectEdgePosition(std::uint8_t edge) const;
 
-  void contentRectEdgeMoveRequest(int edge, const QLineF& line);
+  void contentRectEdgeMoveRequest(std::uint8_t edge, const QLineF& line);
 
   void contentRectDragFinished();
 
-  QPointF pageRectCornerPosition(int edgeMask) const;
+  QPointF pageRectCornerPosition(std::uint8_t edgeMask) const;
 
-  void pageRectCornerMoveRequest(int edgeMask, const QPointF& pos);
+  void pageRectCornerMoveRequest(std::uint8_t edgeMask, const QPointF& pos);
 
-  QLineF pageRectEdgePosition(int edge) const;
+  QLineF pageRectEdgePosition(std::uint8_t edge) const;
 
-  void pageRectEdgeMoveRequest(int edge, const QLineF& line);
+  void pageRectEdgeMoveRequest(std::uint8_t edge, const QLineF& line);
 
   void pageRectDragFinished();
 
-  void forceInsideImage(QRectF& widgetRect, int edgeMask) const;
+  void forceInsideImage(QRectF& widgetRect, std::uint8_t edgeMask) const;
 
   void forcePageRectDescribeContent();
 
@@ -105,20 +110,20 @@ class ImageView : public ImageViewBase, private InteractionHandler {
   void enablePageRectInteraction(bool state);
 
 
-  DraggablePoint m_contentRectCorners[4];
-  ObjectDragHandler m_contentRectCornerHandlers[4];
+  std::array<DraggablePoint, 4> m_contentRectCorners;
+  std::array<ObjectDragHandler, 4> m_contentRectCornerHandlers;
 
-  DraggableLineSegment m_contentRectEdges[4];
-  ObjectDragHandler m_contentRectEdgeHandlers[4];
+  std::array<DraggableLineSegment, 4> m_contentRectEdges;
+  std::array<ObjectDragHandler, 4> m_contentRectEdgeHandlers;
 
   DraggablePolygon m_contentRectArea;
   ObjectDragHandler m_contentRectAreaHandler;
 
-  DraggablePoint m_pageRectCorners[4];
-  ObjectDragHandler m_pageRectCornerHandlers[4];
+  std::array<DraggablePoint, 4> m_pageRectCorners;
+  std::array<ObjectDragHandler, 4> m_pageRectCornerHandlers;
 
-  DraggableLineSegment m_pageRectEdges[4];
-  ObjectDragHandler m_pageRectEdgeHandlers[4];
+  std::array<DraggableLineSegment, 4> m_pageRectEdges;
+  std::array<ObjectDragHandler, 4> m_pageRectEdgeHandlers;
 
   DraggablePolygon m_pageRectArea;
   ObjectDragHandler m_pageRectAreaHandler;
@@ -143,13 +148,13 @@ class ImageView : public ImageViewBase, private InteractionHandler {
   QRectF m_pageRect;
 
   bool m_pageRectEnabled;
-  bool m_pageRectReloadRequested;
+  bool m_pageRectReloadRequested{false};
 
-  QSizeF m_minBoxSize;
+  QSizeF m_minBoxSize{kMinBoxDimension, kMinBoxDimension};
 
   ContentMask m_contentMask;
 
-  Qt::KeyboardModifier m_adjustmentVerticalModifier;
-  Qt::KeyboardModifier m_adjustmentHorizontalModifier;
+  Qt::KeyboardModifier m_adjustmentVerticalModifier{Qt::ControlModifier};
+  Qt::KeyboardModifier m_adjustmentHorizontalModifier{Qt::ShiftModifier};
 };
 }  // namespace select_content

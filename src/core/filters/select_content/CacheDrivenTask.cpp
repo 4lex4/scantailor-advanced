@@ -3,13 +3,16 @@
 
 #include "CacheDrivenTask.h"
 
+#include <AutoManualMode.h>
 #include <core/ApplicationSettings.h>
 
-#include <iostream>
+#include <memory>
 #include <utility>
 
+#include "Dependencies.h"
 #include "IncompleteThumbnail.h"
 #include "PageInfo.h"
+#include "Params.h"
 #include "Settings.h"
 #include "Thumbnail.h"
 #include "core/AbstractFilterDataCollector.h"
@@ -49,7 +52,7 @@ void CacheDrivenTask::process(const PageInfo& pageInfo,
     return;
   }
 
-  ApplicationSettings& settings = ApplicationSettings::getInstance();
+  const ApplicationSettings& settings = ApplicationSettings::getInstance();
   const double deviationCoef = settings.getSelectContentDeviationCoef();
   const double deviationThreshold = settings.getSelectContentDeviationThreshold();
 

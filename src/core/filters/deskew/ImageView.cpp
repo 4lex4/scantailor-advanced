@@ -7,21 +7,46 @@
 #include <core/IconProvider.h>
 
 #include <QAction>
+#include <QFlags>
+#include <QImage>
+#include <QKeySequence>
+#include <QLineF>
+#include <QList>
 #include <QPainter>
+#include <QPointF>
 #include <QScrollBar>
+#include <QSizeF>
 #include <QStyle>
 #include <QWheelEvent>
+#include <Qt>
+#include <qtmetamacros.h>
+#include <algorithm>
+#include <cmath>
+#include <memory>
+#include <utility>
 
+#include "ImagePixmapUnion.h"
 #include "ImagePresentation.h"
+#include "ImageTransformation.h"
+#include "ImageViewBase.h"
 
 namespace deskew {
-const double ImageView::m_maxRotationDeg = 45.0;
-const double ImageView::m_maxRotationSin = std::sin(m_maxRotationDeg * constants::DEG2RAD);
-const int ImageView::m_cellSize = 20;
+namespace {
+constexpr int kHandlePixmapSize{16};
+constexpr double kRotateStepDeg{0.10};
+constexpr double kFineRotateStepDeg{0.05};
+constexpr int kGridBlue{0xd1};
+constexpr int kGridAlpha{90};
+constexpr double kHalf{0.5};
+constexpr double kArcPenWidth{1.5};
+constexpr double kQtArcAngleUnit{16.0};
+constexpr double kHalfCircleDeg{180.0};
+constexpr double kWheelDeltaStep{120.0};
+}  // namespace
 
 ImageView::ImageView(const QImage& image, const QImage& downscaledImage, const ImageTransformation& xform)
     : ImageViewBase(image, ImagePixmapUnion(downscaledImage), ImagePresentation(xform.transform(), xform.resultingPreCropArea())),
-      m_handlePixmap(IconProvider::getInstance().getIcon("aqua-sphere").pixmap(16, 16)),
+      m_handlePixmap(IconProvider::getInstance().getIcon("aqua-sphere").pixmap(kHandlePixmapSize, kHandlePixmapSize)),
       m_dragHandler(*this),
       m_zoomHandler(*this),
       m_xform(xform) {
@@ -30,13 +55,15 @@ ImageView::ImageView(const QImage& image, const QImage& downscaledImage, const I
   interactionState().setDefaultStatusTip(tr("Use Ctrl+Wheel to rotate or Ctrl+Shift+Wheel for finer rotation."));
 
   const QString tip(tr("Drag this handle to rotate the image."));
-  const double hitRadius = std::max<double>(0.5 * m_handlePixmap.width(), 15.0);
+  const double hitRadius = std::max<double>(kHalf * m_handlePixmap.width(), 15.0);
   for (int i = 0; i < 2; ++i) {
     m_handles[i].setHitRadius(hitRadius);
-    m_handles[i].setPositionCallback([this, i = i]() {return this->handlePosition(i); });
-    m_handles[i].setMoveRequestCallback([this, i = i](const QPointF& pt, [[maybe_unused]] QFlags<Qt::KeyboardModifier> modifiers) {this->handleMoveRequest(i, pt);});
-    m_handles[i].setDragFinishedCallback([this]([[maybe_unused]] const QPointF& pt) {this->dragFinished();});
-
+    m_handles[i].setPositionCallback([this, i = i]() { return this->handlePosition(i); });
+    m_handles[i].setMoveRequestCallback(
+        [this, i = i](const QPointF& pt, [[maybe_unused]] QFlags<Qt::KeyboardModifier> modifiers) {
+          this->handleMoveRequest(i, pt);
+        });
+    m_handles[i].setDragFinishedCallback([this]([[maybe_unused]] const QPointF& pt) { this->dragFinished(); });
 
     m_handleInteractors[i].setProximityStatusTip(tip);
     m_handleInteractors[i].setObject(&m_handles[i]);
@@ -50,14 +77,14 @@ ImageView::ImageView(const QImage& image, const QImage& downscaledImage, const I
   rootInteractionHandler().makeLastFollower(m_dragHandler);
   rootInteractionHandler().makeLastFollower(m_zoomHandler);
 
-  auto* rotateLeft = new QAction(nullptr);
+  auto* rotateLeft = std::make_unique<QAction>(this).release();
   rotateLeft->setShortcut(QKeySequence(","));
-  connect(rotateLeft, SIGNAL(triggered(bool)), SLOT(doRotateLeft()));
+  connect(rotateLeft, &QAction::triggered, this, &ImageView::doRotateLeft);
   addAction(rotateLeft);
 
-  auto* rotateRight = new QAction(nullptr);
+  auto* rotateRight = std::make_unique<QAction>(this).release();
   rotateRight->setShortcut(QKeySequence("."));
-  connect(rotateRight, SIGNAL(triggered(bool)), SLOT(doRotateRight()));
+  connect(rotateRight, &QAction::triggered, this, &ImageView::doRotateRight);
   addAction(rotateRight);
 }
 
@@ -69,11 +96,11 @@ void ImageView::doRotate(double deg) {
 }
 
 void ImageView::doRotateLeft() {
-  doRotate(-0.10);
+  doRotate(-kRotateStepDeg);
 }
 
 void ImageView::doRotateRight() {
-  doRotate(0.10);
+  doRotate(kRotateStepDeg);
 }
 
 void ImageView::manualDeskewAngleSetExternally(const double degrees) {
@@ -94,41 +121,43 @@ void ImageView::onPaint(QPainter& painter, [[maybe_unused]] const InteractionSta
   const QPointF center(getImageRotationOrigin());
 
   // Draw the semi-transparent grid.
-  QPen pen(QColor(0, 0, 0xd1, 90));
+  QPen pen(QColor(0, 0, kGridBlue, kGridAlpha));
   pen.setCosmetic(true);
   pen.setWidth(1);
   painter.setPen(pen);
-  QVector<QLineF> lines;
+  QList<QLineF> lines;
   for (double y = center.y(); (y -= m_cellSize) > 0.0;) {
-    lines.push_back(QLineF(0.5, y, w - 0.5, y));
+    lines.push_back(QLineF(kHalf, y, w - kHalf, y));
   }
   for (double y = center.y(); (y += m_cellSize) < h;) {
-    lines.push_back(QLineF(0.5, y, w - 0.5, y));
+    lines.push_back(QLineF(kHalf, y, w - kHalf, y));
   }
   for (double x = center.x(); (x -= m_cellSize) > 0.0;) {
-    lines.push_back(QLineF(x, 0.5, x, h - 0.5));
+    lines.push_back(QLineF(x, kHalf, x, h - kHalf));
   }
   for (double x = center.x(); (x += m_cellSize) < w;) {
-    lines.push_back(QLineF(x, 0.5, x, h - 0.5));
+    lines.push_back(QLineF(x, kHalf, x, h - kHalf));
   }
   painter.drawLines(lines);
 
   // Draw the horizontal and vertical line crossing at the center.
-  pen.setColor(QColor(0, 0, 0xd1));
+  pen.setColor(QColor(0, 0, kGridBlue));
   painter.setPen(pen);
   painter.setBrush(Qt::NoBrush);
-  painter.drawLine(QPointF(0.5, center.y()), QPointF(w - 0.5, center.y()));
-  painter.drawLine(QPointF(center.x(), 0.5), QPointF(center.x(), h - 0.5));
+  painter.drawLine(QPointF(kHalf, center.y()), QPointF(w - kHalf, center.y()));
+  painter.drawLine(QPointF(center.x(), kHalf), QPointF(center.x(), h - kHalf));
   // Draw the rotation arcs.
   // Those will look like this (  )
   const QRectF arcSquare(getRotationArcSquare());
 
   painter.setRenderHints(QPainter::Antialiasing, true);
-  pen.setWidthF(1.5);
+  pen.setWidthF(kArcPenWidth);
   painter.setPen(pen);
   painter.setBrush(Qt::NoBrush);
-  painter.drawArc(arcSquare, qRound(16 * -m_maxRotationDeg), qRound(16 * 2 * m_maxRotationDeg));
-  painter.drawArc(arcSquare, qRound(16 * (180 - m_maxRotationDeg)), qRound(16 * 2 * m_maxRotationDeg));
+  painter.drawArc(arcSquare, static_cast<int>(std::lround(kQtArcAngleUnit * -m_maxRotationDeg)),
+                  static_cast<int>(std::lround(kQtArcAngleUnit * 2 * m_maxRotationDeg)));
+  painter.drawArc(arcSquare, static_cast<int>(std::lround(kQtArcAngleUnit * (kHalfCircleDeg - m_maxRotationDeg))),
+                  static_cast<int>(std::lround(kQtArcAngleUnit * 2 * m_maxRotationDeg)));
 
   const std::pair<QPointF, QPointF> handles(getRotationHandles(arcSquare));
 
@@ -147,17 +176,17 @@ void ImageView::onWheelEvent(QWheelEvent* event, InteractionState& interaction) 
   double degreeFraction = 0;
 
   if (event->modifiers() == Qt::ControlModifier) {
-    degreeFraction = 0.1;
+    degreeFraction = kRotateStepDeg;
   } else if (event->modifiers() == (Qt::ControlModifier | Qt::ShiftModifier)) {
-    degreeFraction = 0.05;
+    degreeFraction = kFineRotateStepDeg;
   } else {
     return;
   }
 
   event->accept();
-  const double delta = degreeFraction * event->angleDelta().y() / 120;
+  const double delta = degreeFraction * event->angleDelta().y() / kWheelDeltaStep;
   double angleDeg = m_xform.postRotation() - delta;
-  angleDeg = qBound(-m_maxRotationDeg, angleDeg, m_maxRotationDeg);
+  angleDeg = std::clamp(angleDeg, -m_maxRotationDeg, m_maxRotationDeg);
   if (angleDeg == m_xform.postRotation()) {
     return;
   }
@@ -178,17 +207,17 @@ QPointF ImageView::handlePosition(int idx) const {
 
 void ImageView::handleMoveRequest(int idx, const QPointF& pos) {
   const QRectF arcSquare(getRotationArcSquare());
-  const double arcRadius = 0.5 * arcSquare.width();
+  const double arcRadius = kHalf * arcSquare.width();
   const double absY = pos.y();
   double relY = absY - arcSquare.center().y();
-  relY = qBound(-arcRadius, relY, arcRadius);
+  relY = std::clamp(relY, -arcRadius, arcRadius);
 
   double angleRad = std::asin(relY / arcRadius);
   if (idx == 0) {
     angleRad = -angleRad;
   }
   double angleDeg = angleRad * constants::RAD2DEG;
-  angleDeg = qBound(-m_maxRotationDeg, angleDeg, m_maxRotationDeg);
+  angleDeg = std::clamp(angleDeg, -m_maxRotationDeg, m_maxRotationDeg);
   if (angleDeg == m_xform.postRotation()) {
     return;
   }
@@ -207,7 +236,7 @@ void ImageView::dragFinished() {
  */
 QPointF ImageView::getImageRotationOrigin() const {
   const QRectF viewportRect(maxViewportRect());
-  return QPointF(std::floor(0.5 * viewportRect.width()) + 0.5, std::floor(0.5 * viewportRect.height()) + 0.5);
+  return {std::floor(kHalf * viewportRect.width()) + kHalf, std::floor(kHalf * viewportRect.height()) + kHalf};
 }
 
 /**
@@ -215,10 +244,10 @@ QPointF ImageView::getImageRotationOrigin() const {
  */
 QRectF ImageView::getRotationArcSquare() const {
   const double hMargin
-      = 0.5 * m_handlePixmap.width()
+      = kHalf * m_handlePixmap.width()
         + verticalScrollBar()->style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, verticalScrollBar());
   const double vMargin
-      = 0.5 * m_handlePixmap.height()
+      = kHalf * m_handlePixmap.height()
         + horizontalScrollBar()->style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, horizontalScrollBar());
 
   QRectF reducedScreenRect(maxViewportRect());
@@ -236,7 +265,7 @@ QRectF ImageView::getRotationArcSquare() const {
 std::pair<QPointF, QPointF> ImageView::getRotationHandles(const QRectF& arcSquare) const {
   const double rotSin = m_xform.postRotationSin();
   const double rotCos = m_xform.postRotationCos();
-  const double arcRadius = 0.5 * arcSquare.width();
+  const double arcRadius = kHalf * arcSquare.width();
   const QPointF arcCenter(arcSquare.center());
   QPointF leftHandle(-rotCos * arcRadius, -rotSin * arcRadius);
   leftHandle += arcCenter;

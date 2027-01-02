@@ -35,7 +35,7 @@ class Task : private NonCopyable {
        std::shared_ptr<Settings> settings,
        std::shared_ptr<ImageSettings> imageSettings,
        std::shared_ptr<select_content::Task> nextTask,
-       const PageId& pageId,
+       PageId pageId,
        bool batchProcessing,
        bool debug);
 

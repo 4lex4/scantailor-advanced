@@ -14,5 +14,5 @@ Params Utils::buildDefaultParams() {
   const DefaultParams& defaultParams = DefaultParamsProvider::getInstance().getParams();
   const DefaultParams::DeskewParams& deskewParams = defaultParams.getDeskewParams();
 
-  return Params(deskewParams.getDeskewAngleDeg(), Dependencies(), deskewParams.getMode());
+  return {deskewParams.getDeskewAngleDeg(), Dependencies(), deskewParams.getMode()};
 }

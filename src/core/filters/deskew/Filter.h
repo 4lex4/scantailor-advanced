@@ -77,6 +77,6 @@ class Filter : public AbstractFilter, private NonCopyable {
   std::shared_ptr<ImageSettings> m_imageSettings;
   SafeDeletingQObjectPtr<OptionsWidget> m_optionsWidget;
   std::vector<PageOrderOption> m_pageOrderOptions;
-  int m_selectedPageOrder;
+  int m_selectedPageOrder{0};
 };
 }  // namespace deskew

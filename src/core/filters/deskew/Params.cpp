@@ -3,9 +3,11 @@
 
 #include "Params.h"
 
-#include "foundation/Utils.h"
-
 #include <QDomDocument>
+
+#include "AutoManualMode.h"
+#include "Dependencies.h"
+#include "foundation/Utils.h"
 
 using namespace foundation;
 

@@ -57,7 +57,7 @@ bool DeviationProvider<K, Hash>::isDeviant(const K& key, double coefficient, dou
     return false;
   }
 
-  double value = m_keyValueMap.at(key);
+  const double value = m_keyValueMap.at(key);
   if (std::isnan(value)) {
     return defaultVal;
   }

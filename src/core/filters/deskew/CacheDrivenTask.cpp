@@ -5,11 +5,15 @@
 
 #include <core/ApplicationSettings.h>
 
+#include <memory>
 #include <utility>
 
 #include "AbstractFilterDataCollector.h"
+#include "AutoManualMode.h"
+#include "Dependencies.h"
 #include "IncompleteThumbnail.h"
 #include "PageInfo.h"
+#include "Params.h"
 #include "Settings.h"
 #include "Thumbnail.h"
 #include "ThumbnailCollector.h"
@@ -43,7 +47,7 @@ void CacheDrivenTask::process(const PageInfo& pageInfo,
     return;
   }
 
-  ApplicationSettings& settings = ApplicationSettings::getInstance();
+  const ApplicationSettings& settings = ApplicationSettings::getInstance();
   const double deviationCoef = settings.getDeskewDeviationCoef();
   const double deviationThreshold = settings.getDeskewDeviationThreshold();
 

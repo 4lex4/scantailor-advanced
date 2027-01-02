@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_DESKEW_OPTIONSWIDGET_H_
-#define SCANTAILOR_DESKEW_OPTIONSWIDGET_H_
+#pragma once
 
 #include <core/ConnectionManager.h>
 
@@ -20,6 +19,7 @@
 namespace deskew {
 class Settings;
 
+// NOLINTNEXTLINE(misc-multiple-inheritance)
 class OptionsWidget : public FilterOptionsWidget, private Ui::OptionsWidget {
   Q_OBJECT
  public:
@@ -32,24 +32,24 @@ class OptionsWidget : public FilterOptionsWidget, private Ui::OptionsWidget {
 
     void setEffectiveDeskewAngle(double degrees);
 
-    double effectiveDeskewAngle() const;
+    [[nodiscard]] double effectiveDeskewAngle() const;
 
     void setDependencies(const Dependencies& deps);
 
-    const Dependencies& dependencies() const;
+    [[nodiscard]] const Dependencies& dependencies() const;
 
     void setMode(AutoManualMode mode);
 
-    AutoManualMode mode() const;
+    [[nodiscard]] AutoManualMode mode() const;
 
    private:
-    double m_effDeskewAngle;
+    double m_effDeskewAngle{0.0};
     Dependencies m_deps;
-    AutoManualMode m_mode;
+    AutoManualMode m_mode{AutoManualMode::MODE_AUTO};
   };
 
 
-  OptionsWidget(std::shared_ptr<Settings> settings, const PageSelectionAccessor& pageSelectionAccessor);
+  OptionsWidget(std::shared_ptr<Settings> settings, PageSelectionAccessor pageSelectionAccessor);
 
   ~OptionsWidget() override;
 
@@ -129,5 +129,3 @@ inline AutoManualMode OptionsWidget::UiData::mode() const {
   return m_mode;
 }
 }  // namespace deskew
-
-#endif  // ifndef SCANTAILOR_DESKEW_OPTIONSWIDGET_H_

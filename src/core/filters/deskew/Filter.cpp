@@ -7,23 +7,28 @@
 #include <filters/select_content/CacheDrivenTask.h>
 #include <filters/select_content/Task.h>
 
+#include <QCoreApplication>
+#include <cassert>
+#include <memory>
 #include <utility>
+#include <vector>
 
 #include "AbstractRelinker.h"
 #include "CacheDrivenTask.h"
+#include "DeskewUtils.h"
 #include "FilterUiInterface.h"
 #include "OptionsWidget.h"
+#include "PageId.h"
+#include "PageOrderOption.h"
+#include "PageView.h"
 #include "ProjectReader.h"
 #include "ProjectWriter.h"
 #include "Task.h"
-#include "DeskewUtils.h"
 
 namespace deskew {
 Filter::Filter(const PageSelectionAccessor& pageSelectionAccessor)
-    : m_settings(std::make_shared<Settings>()),
-      m_imageSettings(std::make_shared<ImageSettings>()),
-      m_selectedPageOrder(0) {
-  m_optionsWidget.reset(new OptionsWidget(m_settings, pageSelectionAccessor));
+    : m_settings(std::make_shared<Settings>()), m_imageSettings(std::make_shared<ImageSettings>()) {
+  m_optionsWidget.reset(std::make_unique<OptionsWidget>(m_settings, pageSelectionAccessor).release());
 
   const PageOrderOption::ProviderPtr defaultOrder;
   const auto orderByDeviation = std::make_shared<OrderByDeviationProvider>(m_settings->deviationProvider());
@@ -48,7 +53,7 @@ void Filter::performRelinking(const AbstractRelinker& relinker) {
 
 void Filter::preUpdateUI(FilterUiInterface* const ui, const PageInfo& pageInfo) {
   m_optionsWidget->preUpdateUI(pageInfo.id());
-  ui->setOptionsWidget(m_optionsWidget.get(), ui->Ownership::KEEP);
+  ui->setOptionsWidget(m_optionsWidget.get(), FilterUiInterface::Ownership::KEEP);
 }
 
 QDomElement Filter::saveSettings(const ProjectWriter& writer, QDomDocument& doc) const {
@@ -135,7 +140,7 @@ int Filter::selectedPageOrder() const {
 }
 
 void Filter::selectPageOrder(int option) {
-  assert((unsigned) option < m_pageOrderOptions.size());
+  assert(static_cast<unsigned>(option) < m_pageOrderOptions.size());
   m_selectedPageOrder = option;
 }
 

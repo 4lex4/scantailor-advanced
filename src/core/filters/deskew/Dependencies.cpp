@@ -5,6 +5,9 @@
 
 #include <PolygonUtils.h>
 
+#include <utility>
+
+#include "OrthogonalRotation.h"
 #include "XmlMarshaller.h"
 #include "XmlUnmarshaller.h"
 
@@ -13,8 +16,8 @@ using namespace imageproc;
 namespace deskew {
 Dependencies::Dependencies() = default;
 
-Dependencies::Dependencies(const QPolygonF& pageOutline, const OrthogonalRotation rotation)
-    : m_pageOutline(pageOutline), m_rotation(rotation) {}
+Dependencies::Dependencies(QPolygonF pageOutline, const OrthogonalRotation rotation)
+    : m_pageOutline(std::move(pageOutline)), m_rotation(rotation) {}
 
 Dependencies::Dependencies(const QDomElement& depsEl)
     : m_pageOutline(XmlUnmarshaller::polygonF(depsEl.namedItem("page-outline").toElement())),

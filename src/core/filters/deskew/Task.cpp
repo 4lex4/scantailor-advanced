@@ -3,42 +3,61 @@
 
 #include "Task.h"
 
+#include <BWColor.h>
 #include <BinaryImage.h>
+#include <BinaryThreshold.h>
 #include <BlackOnWhiteEstimator.h>
+#include <Connectivity.h>
 #include <Morphology.h>
 #include <OrthogonalRotation.h>
 #include <RasterOp.h>
 #include <ReduceThreshold.h>
 #include <SeedFill.h>
 #include <SkewFinder.h>
-#include <UnitsProvider.h>
 #include <UpscaleIntegerTimes.h>
 #include <core/ApplicationSettings.h>
 #include <imageproc/Grayscale.h>
 #include <imageproc/OrthogonalRotation.h>
 #include <imageproc/PolygonRasterizer.h>
 
+#include <QObject>
+#include <Qt>
+#include <memory>
 #include <utility>
 
+#include "AbstractFilter.h"
+#include "AutoManualMode.h"
 #include "DebugImagesImpl.h"
+#include "Dependencies.h"
 #include "Dpm.h"
 #include "Filter.h"
 #include "FilterData.h"
+#include "FilterResult.h"
 #include "FilterUiInterface.h"
 #include "ImageView.h"
 #include "OptionsWidget.h"
+#include "PageId.h"
+#include "Params.h"
 #include "TaskStatus.h"
 #include "filters/select_content/Task.h"
 
 namespace deskew {
 using namespace imageproc;
 
+namespace {
+constexpr int kMaxCleanupDpi{200};
+constexpr int kShadowBrickWidth150Dpi{200};
+constexpr int kShadowBrickHeight150Dpi{14};
+constexpr int kHalfBaseDpi{75};
+constexpr int kBaseDpi{150};
+}  // namespace
+
 class Task::UiUpdater : public FilterResult {
  public:
   UiUpdater(std::shared_ptr<Filter> filter,
             std::unique_ptr<DebugImages> dbgImg,
             const QImage& image,
-            const PageId& pageId,
+            PageId pageId,
             const ImageTransformation& xform,
             const OptionsWidget::UiData& uiData,
             bool batchProcessing);
@@ -63,14 +82,14 @@ Task::Task(std::shared_ptr<Filter> filter,
            std::shared_ptr<Settings> settings,
            std::shared_ptr<ImageSettings> imageSettings,
            std::shared_ptr<select_content::Task> nextTask,
-           const PageId& pageId,
+           PageId pageId,
            const bool batchProcessing,
            const bool debug)
     : m_filter(std::move(filter)),
       m_settings(std::move(settings)),
       m_imageSettings(std::move(imageSettings)),
       m_nextTask(std::move(nextTask)),
-      m_pageId(pageId),
+      m_pageId(std::move(pageId)),
       m_batchProcessing(batchProcessing) {
   if (debug) {
     m_dbg = std::make_unique<DebugImagesImpl>();
@@ -98,7 +117,7 @@ FilterResultPtr Task::process(const TaskStatus& status, FilterData data) {
       uiData.setEffectiveDeskewAngle(params->deskewAngle());
       uiData.setMode(params->mode());
 
-      Params newParams(uiData.effectiveDeskewAngle(), deps, uiData.mode());
+      const Params newParams(uiData.effectiveDeskewAngle(), deps, uiData.mode());
       m_settings->setPageParams(m_pageId, newParams);
     }
   }
@@ -127,7 +146,7 @@ FilterResultPtr Task::process(const TaskStatus& status, FilterData data) {
       status.throwIfCancelled();
 
       SkewFinder skewFinder;
-      skewFinder.setResolutionRatio((double) rotatedDpm.horizontal() / rotatedDpm.vertical());
+      skewFinder.setResolutionRatio(static_cast<double>(rotatedDpm.horizontal()) / rotatedDpm.vertical());
       const Skew skew(skewFinder.findSkew(rotatedImage));
 
       if (skew.confidence() >= Skew::GOOD_CONFIDENCE) {
@@ -137,7 +156,7 @@ FilterResultPtr Task::process(const TaskStatus& status, FilterData data) {
       }
       uiData.setMode(AutoManualMode::MODE_AUTO);
 
-      Params newParams(uiData.effectiveDeskewAngle(), deps, uiData.mode());
+      const Params newParams(uiData.effectiveDeskewAngle(), deps, uiData.mode());
       m_settings->setPageParams(m_pageId, newParams);
 
       status.throwIfCancelled();
@@ -164,7 +183,7 @@ void Task::cleanup(const TaskStatus& status, BinaryImage& image, const Dpi& dpi)
 
   {
     ReduceThreshold reductor(image);
-    while (reducedDpi.horizontal() >= 200 && reducedDpi.vertical() >= 200) {
+    while (reducedDpi.horizontal() >= kMaxCleanupDpi && reducedDpi.vertical() >= kMaxCleanupDpi) {
       reductor.reduce(2);
       reducedDpi = Dpi(reducedDpi.horizontal() / 2, reducedDpi.vertical() / 2);
     }
@@ -173,7 +192,7 @@ void Task::cleanup(const TaskStatus& status, BinaryImage& image, const Dpi& dpi)
 
   status.throwIfCancelled();
 
-  const QSize brick(from150dpi(QSize(200, 14), reducedDpi));
+  const QSize brick(from150dpi(QSize(kShadowBrickWidth150Dpi, kShadowBrickHeight150Dpi), reducedDpi));
   BinaryImage opened(openBrick(reducedImage, brick, BWColor::BLACK));
   reducedImage.release();
 
@@ -184,7 +203,7 @@ void Task::cleanup(const TaskStatus& status, BinaryImage& image, const Dpi& dpi)
 
   status.throwIfCancelled();
 
-  BinaryImage garbage(seedFill(seed, image, Connectivity::CONN8));
+  const BinaryImage garbage(seedFill(seed, image, Connectivity::CONN8));
   seed.release();
 
   status.throwIfCancelled();
@@ -193,7 +212,7 @@ void Task::cleanup(const TaskStatus& status, BinaryImage& image, const Dpi& dpi)
 }  // Task::cleanup
 
 int Task::from150dpi(int size, int targetDpi) {
-  const int newSize = (size * targetDpi + 75) / 150;
+  const int newSize = (size * targetDpi + kHalfBaseDpi) / kBaseDpi;
   if (newSize < 1) {
     return 1;
   }
@@ -203,7 +222,7 @@ int Task::from150dpi(int size, int targetDpi) {
 QSize Task::from150dpi(const QSize& size, const Dpi& targetDpi) {
   const int width = from150dpi(size.width(), targetDpi.horizontal());
   const int height = from150dpi(size.height(), targetDpi.vertical());
-  return QSize(width, height);
+  return {width, height};
 }
 
 void Task::updateFilterData(const TaskStatus& status, FilterData& data, bool needUpdate) {
@@ -218,7 +237,8 @@ void Task::updateFilterData(const TaskStatus& status, FilterData& data, bool nee
     if (ApplicationSettings::getInstance().isBlackOnWhiteDetectionEnabled()) {
       isBlackOnWhite = BlackOnWhiteEstimator::isBlackOnWhite(data.grayImage(), data.xform(), status, m_dbg.get());
     }
-    ImageSettings::PageParams newParams(BinaryThreshold::otsuThreshold(GrayscaleHistogram(static_cast<const QImage&>(img), mask)), isBlackOnWhite);
+    const ImageSettings::PageParams newParams(
+        BinaryThreshold::otsuThreshold(GrayscaleHistogram(static_cast<const QImage&>(img), mask)), isBlackOnWhite);
 
     m_imageSettings->setPageParams(m_pageId, newParams);
     data.updateImageParams(newParams);
@@ -230,7 +250,7 @@ void Task::updateFilterData(const TaskStatus& status, FilterData& data, bool nee
 Task::UiUpdater::UiUpdater(std::shared_ptr<Filter> filter,
                            std::unique_ptr<DebugImages> dbgImg,
                            const QImage& image,
-                           const PageId& pageId,
+                           PageId pageId,
                            const ImageTransformation& xform,
                            const OptionsWidget::UiData& uiData,
                            const bool batchProcessing)
@@ -238,7 +258,7 @@ Task::UiUpdater::UiUpdater(std::shared_ptr<Filter> filter,
       m_dbg(std::move(dbgImg)),
       m_image(image),
       m_downscaledImage(ImageView::createDownscaledImage(image)),
-      m_pageId(pageId),
+      m_pageId(std::move(pageId)),
       m_xform(xform),
       m_uiData(uiData),
       m_batchProcessing(batchProcessing) {}
@@ -253,12 +273,15 @@ void Task::UiUpdater::updateUI(FilterUiInterface* ui) {
 
   OptionsWidget* const optWidget = m_filter->optionsWidget();
   optWidget->postUpdateUI(m_uiData);
-  ui->setOptionsWidget(optWidget, ui->Ownership::KEEP);
+  ui->setOptionsWidget(optWidget, FilterUiInterface::Ownership::KEEP);
 
-  auto* view = new ImageView(m_image, m_downscaledImage, m_xform);
-  ui->setImageWidget(view, ui->Ownership::TRANSFER, m_dbg.get());
+  auto view = std::make_unique<ImageView>(m_image, m_downscaledImage, m_xform);
+  const auto* const viewPtr = view.get();
+  ui->setImageWidget(view.release(), FilterUiInterface::Ownership::TRANSFER, m_dbg.get());
 
-  QObject::connect(view, SIGNAL(manualDeskewAngleSet(double)), optWidget, SLOT(manualDeskewAngleSetExternally(double)));
-  QObject::connect(optWidget, SIGNAL(manualDeskewAngleSet(double)), view, SLOT(manualDeskewAngleSetExternally(double)));
+  QObject::connect(viewPtr, &ImageView::manualDeskewAngleSet, optWidget,
+                   &OptionsWidget::manualDeskewAngleSetExternally);
+  QObject::connect(optWidget, &OptionsWidget::manualDeskewAngleSet, viewPtr,
+                   &ImageView::manualDeskewAngleSetExternally);
 }
 }  // namespace deskew

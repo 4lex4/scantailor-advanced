@@ -3,16 +3,25 @@
 
 #include "Settings.h"
 
-#include "Utils.h"
+#include <DeviationProvider.h>
+
+#include <QMutexLocker>
+#include <cmath>
+#include <memory>
+#include <set>
+
 #include "AbstractRelinker.h"
+#include "PageId.h"
+#include "Params.h"
 #include "RelinkablePath.h"
+#include "Utils.h"
 
 using namespace core;
 
 namespace deskew {
 Settings::Settings() {
   m_deviationProvider.setComputeValueByKey([this](const PageId& pageId) -> double {
-    auto it(m_perPageParams.find(pageId));
+    const auto it(m_perPageParams.find(pageId));
     if (it != m_perPageParams.end()) {
       const Params& params = it->second;
       return params.deskewAngle();
@@ -24,13 +33,13 @@ Settings::Settings() {
 Settings::~Settings() = default;
 
 void Settings::clear() {
-  QMutexLocker locker(&m_mutex);
+  const QMutexLocker locker(&m_mutex);
   m_perPageParams.clear();
   m_deviationProvider.clear();
 }
 
 void Settings::performRelinking(const AbstractRelinker& relinker) {
-  QMutexLocker locker(&m_mutex);
+  const QMutexLocker locker(&m_mutex);
   PerPageParams newParams;
 
   for (const PerPageParams::value_type& kv : m_perPageParams) {
@@ -49,21 +58,21 @@ void Settings::performRelinking(const AbstractRelinker& relinker) {
 }
 
 void Settings::setPageParams(const PageId& pageId, const Params& params) {
-  QMutexLocker locker(&m_mutex);
+  const QMutexLocker locker(&m_mutex);
   Utils::mapSetValue(m_perPageParams, pageId, params);
   m_deviationProvider.addOrUpdate(pageId);
 }
 
 void Settings::clearPageParams(const PageId& pageId) {
-  QMutexLocker locker(&m_mutex);
+  const QMutexLocker locker(&m_mutex);
   m_perPageParams.erase(pageId);
   m_deviationProvider.remove(pageId);
 }
 
 std::unique_ptr<Params> Settings::getPageParams(const PageId& pageId) const {
-  QMutexLocker locker(&m_mutex);
+  const QMutexLocker locker(&m_mutex);
 
-  auto it(m_perPageParams.find(pageId));
+  const auto it(m_perPageParams.find(pageId));
   if (it != m_perPageParams.end()) {
     return std::make_unique<Params>(it->second);
   } else {
@@ -80,7 +89,7 @@ void Settings::setDegrees(const std::set<PageId>& pages, const Params& params) {
 }
 
 bool Settings::isParamsNull(const PageId& pageId) const {
-  QMutexLocker locker(&m_mutex);
+  const QMutexLocker locker(&m_mutex);
   return (m_perPageParams.find(pageId) == m_perPageParams.end());
 }
 

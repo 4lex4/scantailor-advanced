@@ -3,10 +3,22 @@
 
 #include "Thumbnail.h"
 
+#include <QLineF>
+#include <QList>
 #include <QPainter>
+#include <QPointF>
+#include <QRectF>
+#include <memory>
 #include <utility>
 
+#include "ThumbnailBase.h"
+
 namespace deskew {
+namespace {
+constexpr int kGridBlue{0xd1};
+constexpr int kGridAlpha{70};
+}  // namespace
+
 Thumbnail::Thumbnail(std::shared_ptr<ThumbnailPixmapCache> thumbnailCache,
                      const QSizeF& maxSize,
                      const ImageId& imageId,
@@ -19,7 +31,7 @@ void Thumbnail::prePaintOverImage(QPainter& painter,
                                   [[maybe_unused]] const QTransform& thumbToDisplay) {
   painter.setRenderHint(QPainter::Antialiasing, false);
 
-  QPen pen(QColor(0, 0, 0xd1, 70));
+  QPen pen(QColor(0, 0, kGridBlue, kGridAlpha));
   pen.setWidth(1);
   pen.setCosmetic(true);
   painter.setPen(pen);
@@ -35,7 +47,7 @@ void Thumbnail::prePaintOverImage(QPainter& painter,
   const double h = boundingRect.height();
 
   const QPointF center(boundingRect.center());
-  QVector<QLineF> lines;
+  QList<QLineF> lines;
 
   // Horizontal lines going down from the center
   const int y_down_steps = static_cast<int>(center.y() / cellSize);

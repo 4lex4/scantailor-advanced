@@ -3,22 +3,35 @@
 
 #include "OptionsWidget.h"
 
+#include <QAbstractButton>
+#include <QChar>
+#include <QDoubleSpinBox>
 #include <QWidget>
-
+#include <Qt>
+#include <qtmetamacros.h>
+#include <memory>
+#include <set>
 #include <utility>
 
 #include "ApplyDialog.h"
+#include "AutoManualMode.h"
+#include "PageId.h"
+#include "Params.h"
 #include "Settings.h"
 
 namespace deskew {
+namespace {
+constexpr char16_t kDegreeSymbolCode{0x00B0};
+}  // namespace
+
 const double OptionsWidget::MAX_ANGLE = 45.0;
 
-OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, const PageSelectionAccessor& pageSelectionAccessor)
+OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, PageSelectionAccessor pageSelectionAccessor)
     : m_settings(std::move(settings)),
-      m_pageSelectionAccessor(pageSelectionAccessor),
-      m_connectionManager(std::bind(&OptionsWidget::setupUiConnections, this)) {
+      m_pageSelectionAccessor(std::move(pageSelectionAccessor)),
+      m_connectionManager([this]() { setupUiConnections(); }) {
   setupUi(this);
-  angleSpinBox->setSuffix(QChar(0x00B0));  // the degree symbol
+  angleSpinBox->setSuffix(QChar(kDegreeSymbolCode));  // the degree symbol
   angleSpinBox->setRange(-MAX_ANGLE, MAX_ANGLE);
   angleSpinBox->adjustSize();
   setSpinBoxUnknownState();
@@ -29,12 +42,11 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, const PageSelec
 OptionsWidget::~OptionsWidget() = default;
 
 void OptionsWidget::showDeskewDialog() {
-  auto* dialog = new ApplyDialog(this, m_pageId, m_pageSelectionAccessor);
+  auto* dialog = std::make_unique<ApplyDialog>(this, m_pageId, m_pageSelectionAccessor).release();
   dialog->setAttribute(Qt::WA_DeleteOnClose);
   dialog->setWindowTitle(tr("Apply Deskew"));
-  connect(dialog, SIGNAL(appliedTo(const std::set<PageId>&)), this, SLOT(appliedTo(const std::set<PageId>&)));
-  connect(dialog, SIGNAL(appliedToAllPages(const std::set<PageId>&)), this,
-          SLOT(appliedToAllPages(const std::set<PageId>&)));
+  connect(dialog, &ApplyDialog::appliedTo, this, &OptionsWidget::appliedTo);
+  connect(dialog, &ApplyDialog::appliedToAllPages, this, &OptionsWidget::appliedToAllPages);
   dialog->show();
 }
 
@@ -76,7 +88,7 @@ void OptionsWidget::manualDeskewAngleSetExternally(const double degrees) {
 }
 
 void OptionsWidget::preUpdateUI(const PageId& pageId) {
-  auto block = m_connectionManager.getScopedBlock();
+  const auto block = m_connectionManager.getScopedBlock();
 
   m_pageId = pageId;
   setSpinBoxUnknownState();
@@ -86,7 +98,7 @@ void OptionsWidget::preUpdateUI(const PageId& pageId) {
 }
 
 void OptionsWidget::postUpdateUI(const UiData& uiData) {
-  auto block = m_connectionManager.getScopedBlock();
+  const auto block = m_connectionManager.getScopedBlock();
 
   m_uiData = uiData;
   autoBtn->setEnabled(true);
@@ -96,7 +108,7 @@ void OptionsWidget::postUpdateUI(const UiData& uiData) {
 }
 
 void OptionsWidget::spinBoxValueChanged(const double value) {
-  auto block = m_connectionManager.getScopedBlock();
+  const auto block = m_connectionManager.getScopedBlock();
 
   const double degrees = spinBoxToDegrees(value);
   m_uiData.setEffectiveDeskewAngle(degrees);
@@ -120,7 +132,7 @@ void OptionsWidget::modeChanged(const bool autoMode) {
 }
 
 void OptionsWidget::updateModeIndication(const AutoManualMode mode) {
-  auto block = m_connectionManager.getScopedBlock();
+  const auto block = m_connectionManager.getScopedBlock();
 
   if (mode == AutoManualMode::MODE_AUTO) {
     autoBtn->setChecked(true);
@@ -130,7 +142,7 @@ void OptionsWidget::updateModeIndication(const AutoManualMode mode) {
 }
 
 void OptionsWidget::setSpinBoxUnknownState() {
-  auto block = m_connectionManager.getScopedBlock();
+  const auto block = m_connectionManager.getScopedBlock();
 
   angleSpinBox->setSpecialValueText("?");
   angleSpinBox->setAlignment(Qt::AlignHCenter | Qt::AlignVCenter);
@@ -139,7 +151,7 @@ void OptionsWidget::setSpinBoxUnknownState() {
 }
 
 void OptionsWidget::setSpinBoxKnownState(const double angle) {
-  auto block = m_connectionManager.getScopedBlock();
+  const auto block = m_connectionManager.getScopedBlock();
 
   angleSpinBox->setSpecialValueText("");
   angleSpinBox->setValue(angle);
@@ -150,7 +162,7 @@ void OptionsWidget::setSpinBoxKnownState(const double angle) {
 }
 
 void OptionsWidget::commitCurrentParams() {
-  Params params(m_uiData.effectiveDeskewAngle(), m_uiData.dependencies(), m_uiData.mode());
+  const Params params(m_uiData.effectiveDeskewAngle(), m_uiData.dependencies(), m_uiData.mode());
   m_settings->setPageParams(m_pageId, params);
 }
 
@@ -167,19 +179,17 @@ double OptionsWidget::degreesToSpinBox(const double degrees) {
   return -degrees;
 }
 
-#define CONNECT(...) m_connectionManager.addConnection(connect(__VA_ARGS__))
-
 void OptionsWidget::setupUiConnections() {
-  CONNECT(angleSpinBox, SIGNAL(valueChanged(double)), this, SLOT(spinBoxValueChanged(double)));
-  CONNECT(autoBtn, SIGNAL(toggled(bool)), this, SLOT(modeChanged(bool)));
-  CONNECT(applyDeskewBtn, SIGNAL(clicked()), this, SLOT(showDeskewDialog()));
+  m_connectionManager.addConnection(
+      connect(angleSpinBox, &QDoubleSpinBox::valueChanged, this, &OptionsWidget::spinBoxValueChanged));
+  m_connectionManager.addConnection(connect(autoBtn, &QAbstractButton::toggled, this, &OptionsWidget::modeChanged));
+  m_connectionManager.addConnection(
+      connect(applyDeskewBtn, &QAbstractButton::clicked, this, &OptionsWidget::showDeskewDialog));
 }
-
-#undef CONNECT
 
 /*========================== OptionsWidget::UiData =========================*/
 
-OptionsWidget::UiData::UiData() : m_effDeskewAngle(0.0), m_mode(AutoManualMode::MODE_AUTO) {}
+OptionsWidget::UiData::UiData() = default;
 
 OptionsWidget::UiData::~UiData() = default;
 }  // namespace deskew

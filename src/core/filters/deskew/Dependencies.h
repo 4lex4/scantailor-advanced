@@ -23,7 +23,7 @@ class Dependencies {
 
   Dependencies();
 
-  Dependencies(const QPolygonF& pageOutline, OrthogonalRotation rotation);
+  Dependencies(QPolygonF pageOutline, OrthogonalRotation rotation);
 
   explicit Dependencies(const QDomElement& depsEl);
 

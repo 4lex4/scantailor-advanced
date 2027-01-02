@@ -3,15 +3,22 @@
 
 #include "ApplyDialog.h"
 
-#include <iostream>
+#include <QButtonGroup>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QWidget>
+#include <qtmetamacros.h>
+#include <set>
+#include <utility>
 
+#include "PageId.h"
 #include "PageSelectionAccessor.h"
 
 namespace deskew {
-ApplyDialog::ApplyDialog(QWidget* parent, const PageId& curPage, const PageSelectionAccessor& pageSelectionAccessor)
+ApplyDialog::ApplyDialog(QWidget* parent, PageId curPage, const PageSelectionAccessor& pageSelectionAccessor)
     : QDialog(parent),
       m_pages(pageSelectionAccessor.allPages()),
-      m_curPage(curPage),
+      m_curPage(std::move(curPage)),
       m_selectedPages(pageSelectionAccessor.selectedPages()),
       m_scopeGroup(new QButtonGroup(this)) {
   setupUi(this);
@@ -29,7 +36,7 @@ ApplyDialog::ApplyDialog(QWidget* parent, const PageId& curPage, const PageSelec
     everyOtherSelectedHint->setEnabled(false);
   }
 
-  connect(buttonBox, SIGNAL(accepted()), this, SLOT(onSubmit()));
+  connect(buttonBox, &QDialogButtonBox::accepted, this, &ApplyDialog::onSubmit);
 }
 
 ApplyDialog::~ApplyDialog() = default;

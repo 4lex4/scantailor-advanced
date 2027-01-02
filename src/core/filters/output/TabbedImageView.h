@@ -19,7 +19,7 @@ namespace output {
 class TabbedImageView : public QTabWidget {
   Q_OBJECT
  private:
-  using TabImageRectMap = std::unordered_map<ImageViewTab, QRectF, std::hash<int>>;
+  using TabImageRectMap = std::unordered_map<ImageViewTab, QRectF>;
 
  public:
   explicit TabbedImageView(QWidget* parent = nullptr);

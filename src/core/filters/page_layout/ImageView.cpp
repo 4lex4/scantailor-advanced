@@ -3,41 +3,75 @@
 
 #include "ImageView.h"
 
-#include <NullTaskStatus.h>
 #include <PolygonUtils.h>
 #include <UnitsConverter.h>
-#include <imageproc/GrayImage.h>
 #include <imageproc/Transform.h>
 
+#include <QColor>
+#include <QFlags>
+#include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <Qt>
+#include <QtTypes>
+#include <algorithm>
+#include <array>
+#include <cassert>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <memory>
+#include <qtmetamacros.h>
+#include <utility>
 
+#include "ContentMask.h"
+#include "ImagePixmapUnion.h"
 #include "ImagePresentation.h"
+#include "ImageViewBase.h"
 #include "OptionsWidget.h"
 #include "Params.h"
+#include "Proximity.h"
 #include "Settings.h"
+#include "Units.h"
 #include "Utils.h"
 
 using namespace imageproc;
 
 namespace page_layout {
+namespace {
+constexpr double kDefaultViewportMargin{5.0};
+constexpr QColor kUnalignedBgColor{0x58, 0x7f, 0xf4, 70};
+constexpr QColor kUnalignedFgColor{0x00, 0x52, 0xff};
+constexpr QColor kAlignedBgColor{0xbb, 0x00, 0xff, 40};
+constexpr QColor kAlignedFgColor{0xbe, 0x5b, 0xec};
+constexpr QColor kGuidePenColor{0x00, 0x9d, 0x9f};
+constexpr double kBoxPenWidth{2.0};
+constexpr double kPixelCenterOffset{0.5};
+constexpr int kContentSearchHalfSize{15};
+constexpr int kContentSearchSize{30};
+}  // namespace
+
 ImageView::ImageView(const std::shared_ptr<Settings>& settings,
-                     const PageId& pageId,
+                     PageId pageId,
                      const QImage& image,
                      const QImage& downscaledImage,
-                     const ContentMask& contentMask,
+                     ContentMask contentMask,
                      const ImageTransformation& xform,
                      const QRectF& adaptedContentRect,
                      const OptionsWidget& optWidget)
     : ImageViewBase(image,
                     ImagePixmapUnion(downscaledImage),
                     ImagePresentation(xform.transform(), xform.resultingPreCropArea()),
-                    Margins(5, 5, 5, 5)),
+                    Margins(kDefaultViewportMargin,
+                            kDefaultViewportMargin,
+                            kDefaultViewportMargin,
+                            kDefaultViewportMargin)),
       m_dragHandler(*this),
       m_zoomHandler(*this),
       m_settings(settings),
-      m_pageId(pageId),
+      m_pageId(std::move(pageId)),
       m_pixelsToMmXform(UnitsConverter(xform.origDpi()).transform(Units::PIXELS, Units::MILLIMETRES)),
       m_mmToPixelsXform(m_pixelsToMmXform.inverted()),
       m_xform(xform),
@@ -47,21 +81,23 @@ ImageView::ImageView(const std::shared_ptr<Settings>& settings,
       m_alignment(optWidget.alignment()),
       m_leftRightLinked(optWidget.leftRightLinked()),
       m_topBottomLinked(optWidget.topBottomLinked()),
-      m_guidesFreeIndex(0),
       m_contextMenu(new QMenu(this)),
-      m_guideUnderMouse(-1),
-      m_innerRectVerticalDragModifier(Qt::ControlModifier),
-      m_innerRectHorizontalDragModifier(Qt::ShiftModifier),
       m_nullContentRect((m_innerRect.width() < 1) && (m_innerRect.height() < 1)),
-      m_contentMask(contentMask) {
+      m_contentMask(std::move(contentMask)) {
   setMouseTracking(true);
 
   interactionState().setDefaultStatusTip(tr("Resize margins by dragging any of the solid lines."));
 
   // Setup interaction stuff.
-  static const int masks_by_edge[] = {TOP, RIGHT, BOTTOM, LEFT};
-  static const int masks_by_corner[] = {TOP | LEFT, TOP | RIGHT, BOTTOM | RIGHT, BOTTOM | LEFT};
-  for (int i = 0; i < 4; ++i) {
+  static constexpr std::uint8_t kLeft = std::to_underlying(Edge::LEFT);
+  static constexpr std::uint8_t kRight = std::to_underlying(Edge::RIGHT);
+  static constexpr std::uint8_t kTop = std::to_underlying(Edge::TOP);
+  static constexpr std::uint8_t kBottom = std::to_underlying(Edge::BOTTOM);
+  static constexpr std::array<std::uint8_t, 4> kMasksByEdge{kTop, kRight, kBottom, kLeft};
+  static constexpr std::array<std::uint8_t, 4> kMasksByCorner{
+      static_cast<std::uint8_t>(kTop | kLeft), static_cast<std::uint8_t>(kTop | kRight),
+      static_cast<std::uint8_t>(kBottom | kRight), static_cast<std::uint8_t>(kBottom | kLeft)};
+  for (std::size_t i = 0; i < 4; ++i) {
     // Proximity priority - inner rect higher than middle, corners higher than edges.
     m_innerCorners[i].setProximityPriorityCallback([](const auto&...) { return 4; });
     m_innerEdges[i].setProximityPriorityCallback([](const auto&...) { return 3; });
@@ -69,42 +105,49 @@ ImageView::ImageView(const std::shared_ptr<Settings>& settings,
     m_middleEdges[i].setProximityPriorityCallback([](const auto&...) { return 1; });
 
     // Proximity.
-    m_innerCorners[i].setProximityCallback([this, mask = masks_by_corner[i], rect = &m_innerRect](const auto& pt) {
-          return this->cornerProximity(mask, rect, pt); });
-    m_middleCorners[i].setProximityCallback([this, mask = masks_by_corner[i], rect = &m_middleRect](const auto& pt) {
-      return this->cornerProximity(mask, rect, pt); });
-    m_innerEdges[i].setProximityCallback([this, mask = masks_by_edge[i], rect = &m_innerRect](const auto& pt) {
-      return this->edgeProximity(mask, rect, pt); });
-    m_middleEdges[i].setProximityCallback([this, mask = masks_by_edge[i], rect = &m_middleRect](const auto& pt) {
-      return this->edgeProximity(mask, rect, pt); });
+    m_innerCorners[i].setProximityCallback([this, mask = kMasksByCorner[i], rect = &m_innerRect](const auto& pt) {
+      return this->cornerProximity(mask, rect, pt);
+    });
+    m_middleCorners[i].setProximityCallback([this, mask = kMasksByCorner[i], rect = &m_middleRect](const auto& pt) {
+      return this->cornerProximity(mask, rect, pt);
+    });
+    m_innerEdges[i].setProximityCallback([this, mask = kMasksByEdge[i], rect = &m_innerRect](const auto& pt) {
+      return this->edgeProximity(mask, rect, pt);
+    });
+    m_middleEdges[i].setProximityCallback([this, mask = kMasksByEdge[i], rect = &m_middleRect](const auto& pt) {
+      return this->edgeProximity(mask, rect, pt);
+    });
 
     // Drag initiation.
-    m_innerCorners[i].setDragInitiatedCallback([this](const auto& imageView) {return this->dragInitiated(imageView); });
-    m_middleCorners[i].setDragInitiatedCallback([this](const auto& imageView) {return this->dragInitiated(imageView); });
-    m_innerEdges[i].setDragInitiatedCallback([this](const auto& imageView) {return this->dragInitiated(imageView); });
-    m_middleEdges[i].setDragInitiatedCallback([this](const auto& imageView) {return this->dragInitiated(imageView); });
+    m_innerCorners[i].setDragInitiatedCallback([this](const auto& imageView) { return this->dragInitiated(imageView); });
+    m_middleCorners[i].setDragInitiatedCallback(
+        [this](const auto& imageView) { return this->dragInitiated(imageView); });
+    m_innerEdges[i].setDragInitiatedCallback([this](const auto& imageView) { return this->dragInitiated(imageView); });
+    m_middleEdges[i].setDragInitiatedCallback([this](const auto& imageView) { return this->dragInitiated(imageView); });
 
     // Drag continuation.
     m_innerCorners[i].setDragContinuationCallback(
-        [this, mask = masks_by_corner[i]](const QPointF& pt, [[maybe_unused]] QFlags<Qt::KeyboardModifier> modifiers) {
-          return this->innerRectDragContinuation(mask, pt); });
+        [this, mask = kMasksByCorner[i]](const QPointF& pt, [[maybe_unused]] QFlags<Qt::KeyboardModifier> modifiers) {
+          return this->innerRectDragContinuation(mask, pt);
+        });
 
     m_middleCorners[i].setDragContinuationCallback(
-        [this, mask = masks_by_corner[i]](const QPointF& pt, [[maybe_unused]] QFlags<Qt::KeyboardModifier> modifiers) {
-          return this->middleRectDragContinuation(mask, pt); });
+        [this, mask = kMasksByCorner[i]](const QPointF& pt, [[maybe_unused]] QFlags<Qt::KeyboardModifier> modifiers) {
+          return this->middleRectDragContinuation(mask, pt);
+        });
 
     m_innerEdges[i].setDragContinuationCallback(
-        [this, mask = masks_by_edge[i]](const QPointF& pt, [[maybe_unused]] QFlags<Qt::KeyboardModifier> modifiers) {
-          return this->innerRectDragContinuation(mask, pt); });
+        [this, mask = kMasksByEdge[i]](const QPointF& pt, [[maybe_unused]] QFlags<Qt::KeyboardModifier> modifiers) {
+          return this->innerRectDragContinuation(mask, pt);
+        });
 
     m_middleEdges[i].setDragContinuationCallback(
-        [this, mask = masks_by_edge[i]](const QPointF& pt, [[maybe_unused]] QFlags<Qt::KeyboardModifier> modifiers) {
-          return this->middleRectDragContinuation(mask, pt); });
+        [this, mask = kMasksByEdge[i]](const QPointF& pt, [[maybe_unused]] QFlags<Qt::KeyboardModifier> modifiers) {
+          return this->middleRectDragContinuation(mask, pt);
+        });
 
     // Drag finishing.
-    auto callback = [this]([[maybe_unused]] const QPointF& pt) {
-      this->dragFinished();
-    };
+    const auto callback = [this]([[maybe_unused]] const QPointF& pt) { this->dragFinished(); };
 
     m_innerCorners[i].setDragFinishedCallback(callback);
     m_middleCorners[i].setDragFinishedCallback(callback);
@@ -116,13 +159,13 @@ ImageView::ImageView(const std::shared_ptr<Settings>& settings,
     m_innerEdgeHandlers[i].setObject(&m_innerEdges[i]);
     m_middleEdgeHandlers[i].setObject(&m_middleEdges[i]);
 
-    Qt::CursorShape cornerCursor = (i & 1) ? Qt::SizeBDiagCursor : Qt::SizeFDiagCursor;
+    const Qt::CursorShape cornerCursor = (i & 1U) ? Qt::SizeBDiagCursor : Qt::SizeFDiagCursor;
     m_innerCornerHandlers[i].setProximityCursor(cornerCursor);
     m_innerCornerHandlers[i].setInteractionCursor(cornerCursor);
     m_middleCornerHandlers[i].setProximityCursor(cornerCursor);
     m_middleCornerHandlers[i].setInteractionCursor(cornerCursor);
 
-    Qt::CursorShape edgeCursor = (i & 1) ? Qt::SizeHorCursor : Qt::SizeVerCursor;
+    const Qt::CursorShape edgeCursor = (i & 1U) ? Qt::SizeHorCursor : Qt::SizeVerCursor;
     m_innerEdgeHandlers[i].setProximityCursor(edgeCursor);
     m_innerEdgeHandlers[i].setInteractionCursor(edgeCursor);
     m_middleEdgeHandlers[i].setProximityCursor(edgeCursor);
@@ -148,7 +191,7 @@ ImageView::ImageView(const std::shared_ptr<Settings>& settings,
     m_innerRectAreaHandler.setInteractionStatusTip(tr("Release left mouse button to finish dragging."));
     m_innerRectAreaHandler.setKeyboardModifiers({m_innerRectVerticalDragModifier, m_innerRectHorizontalDragModifier,
                                                  m_innerRectVerticalDragModifier | m_innerRectHorizontalDragModifier});
-    Qt::CursorShape cursor = Qt::DragMoveCursor;
+    const Qt::CursorShape cursor = Qt::DragMoveCursor;
     m_innerRectAreaHandler.setProximityCursor(cursor);
     m_innerRectAreaHandler.setInteractionCursor(cursor);
     makeLastFollower(m_innerRectAreaHandler);
@@ -224,7 +267,7 @@ void ImageView::alignmentChanged(const Alignment& alignment) {
 
   enableMiddleRectInteraction(isShowingMiddleRectEnabled());
 
-  if (sizeChanged == Settings::AGGREGATE_SIZE_CHANGED) {
+  if (sizeChanged == Settings::AggregateSizeChanged::AGGREGATE_SIZE_CHANGED) {
     emit invalidateAllThumbnails();
   } else {
     emit invalidateThumbnail(m_pageId);
@@ -235,7 +278,7 @@ void ImageView::aggregateHardSizeChanged() {
   m_aggregateHardSizeMM = m_settings->getAggregateHardSizeMM();
   m_committedAggregateHardSizeMM = m_aggregateHardSizeMM;
   recalcOuterRect();
-  updatePresentationTransform(FIT);
+  updatePresentationTransform(FitMode::FIT);
 }
 
 void ImageView::onPaint(QPainter& painter, [[maybe_unused]] const InteractionState& interaction) {
@@ -245,11 +288,11 @@ void ImageView::onPaint(QPainter& painter, [[maybe_unused]] const InteractionSta
     // "Align with other pages" is turned off.
     // Different color is useful on a thumbnail list to
     // distinguish "safe" pages from potentially problematic ones.
-    bgColor = QColor(0x58, 0x7f, 0xf4, 70);
-    fgColor = QColor(0x00, 0x52, 0xff);
+    bgColor = kUnalignedBgColor;
+    fgColor = kUnalignedFgColor;
   } else {
-    bgColor = QColor(0xbb, 0x00, 0xff, 40);
-    fgColor = QColor(0xbe, 0x5b, 0xec);
+    bgColor = kAlignedBgColor;
+    fgColor = kAlignedFgColor;
   }
 
   QPainterPath outerOutline;
@@ -271,7 +314,7 @@ void ImageView::onPaint(QPainter& painter, [[maybe_unused]] const InteractionSta
 
   QPen pen(fgColor);
   pen.setCosmetic(true);
-  pen.setWidthF(2.0);
+  pen.setWidthF(kBoxPenWidth);
   painter.setPen(pen);
   painter.setBrush(Qt::NoBrush);
 
@@ -291,10 +334,10 @@ void ImageView::onPaint(QPainter& painter, [[maybe_unused]] const InteractionSta
     if (!m_guides.empty()) {
       painter.setWorldTransform(QTransform());
 
-      QPen pen(QColor(0x00, 0x9d, 0x9f));
+      QPen pen(kGuidePenColor);
       pen.setStyle(Qt::DashLine);
       pen.setCosmetic(true);
-      pen.setWidthF(2.0);
+      pen.setWidthF(kBoxPenWidth);
       painter.setPen(pen);
       painter.setBrush(Qt::NoBrush);
 
@@ -306,42 +349,42 @@ void ImageView::onPaint(QPainter& painter, [[maybe_unused]] const InteractionSta
   }
 }  // ImageView::onPaint
 
-Proximity ImageView::cornerProximity(const int edgeMask, const QRectF* box, const QPointF& mousePos) const {
+Proximity ImageView::cornerProximity(const std::uint8_t edgeMask, const QRectF* box, const QPointF& mousePos) const {
   const QRectF r(virtualToWidget().mapRect(*box));
   QPointF pt;
 
-  if (edgeMask & TOP) {
+  if (edgeMask & std::to_underlying(Edge::TOP)) {
     pt.setY(r.top());
-  } else if (edgeMask & BOTTOM) {
+  } else if (edgeMask & std::to_underlying(Edge::BOTTOM)) {
     pt.setY(r.bottom());
   }
 
-  if (edgeMask & LEFT) {
+  if (edgeMask & std::to_underlying(Edge::LEFT)) {
     pt.setX(r.left());
-  } else if (edgeMask & RIGHT) {
+  } else if (edgeMask & std::to_underlying(Edge::RIGHT)) {
     pt.setX(r.right());
   }
-  return Proximity(pt, mousePos);
+  return {pt, mousePos};
 }
 
-Proximity ImageView::edgeProximity(const int edgeMask, const QRectF* box, const QPointF& mousePos) const {
+Proximity ImageView::edgeProximity(const std::uint8_t edgeMask, const QRectF* box, const QPointF& mousePos) const {
   const QRectF r(virtualToWidget().mapRect(*box));
   QLineF line;
 
-  switch (edgeMask) {
-    case TOP:
+  switch (static_cast<Edge>(edgeMask)) {
+    case Edge::TOP:
       line.setP1(r.topLeft());
       line.setP2(r.topRight());
       break;
-    case BOTTOM:
+    case Edge::BOTTOM:
       line.setP1(r.bottomLeft());
       line.setP2(r.bottomRight());
       break;
-    case LEFT:
+    case Edge::LEFT:
       line.setP1(r.topLeft());
       line.setP2(r.bottomLeft());
       break;
-    case RIGHT:
+    case Edge::RIGHT:
       line.setP1(r.topRight());
       line.setP2(r.bottomRight());
       break;
@@ -359,7 +402,7 @@ void ImageView::dragInitiated(const QPointF& mousePos) {
   m_beforeResizing.focalPoint = getWidgetFocalPoint();
 }
 
-void ImageView::innerRectDragContinuation(int edgeMask, const QPointF& mousePos) {
+void ImageView::innerRectDragContinuation(std::uint8_t edgeMask, const QPointF& mousePos) {
   // What really happens when we resize the inner box is resizing
   // the middle box in the opposite direction and moving the scene
   // on screen so that the object being dragged is still under mouse.
@@ -370,23 +413,23 @@ void ImageView::innerRectDragContinuation(int edgeMask, const QPointF& mousePos)
   qreal topAdjust = 0;
   qreal bottomAdjust = 0;
 
-  if (edgeMask & LEFT) {
+  if (edgeMask & std::to_underlying(Edge::LEFT)) {
     leftAdjust = delta.x();
     if (m_leftRightLinked) {
       rightAdjust = -leftAdjust;
     }
-  } else if (edgeMask & RIGHT) {
+  } else if (edgeMask & std::to_underlying(Edge::RIGHT)) {
     rightAdjust = delta.x();
     if (m_leftRightLinked) {
       leftAdjust = -rightAdjust;
     }
   }
-  if (edgeMask & TOP) {
+  if (edgeMask & std::to_underlying(Edge::TOP)) {
     topAdjust = delta.y();
     if (m_topBottomLinked) {
       bottomAdjust = -topAdjust;
     }
-  } else if (edgeMask & BOTTOM) {
+  } else if (edgeMask & std::to_underlying(Edge::BOTTOM)) {
     bottomAdjust = delta.y();
     if (m_topBottomLinked) {
       topAdjust = -bottomAdjust;
@@ -404,14 +447,14 @@ void ImageView::innerRectDragContinuation(int edgeMask, const QPointF& mousePos)
   qreal effectiveDy = 0;
 
   const QRectF& oldWidgetRect = m_beforeResizing.middleWidgetRect;
-  if (edgeMask & LEFT) {
+  if (edgeMask & std::to_underlying(Edge::LEFT)) {
     effectiveDx = oldWidgetRect.left() - widgetRect.left();
-  } else if (edgeMask & RIGHT) {
+  } else if (edgeMask & std::to_underlying(Edge::RIGHT)) {
     effectiveDx = oldWidgetRect.right() - widgetRect.right();
   }
-  if (edgeMask & TOP) {
+  if (edgeMask & std::to_underlying(Edge::TOP)) {
     effectiveDy = oldWidgetRect.top() - widgetRect.top();
-  } else if (edgeMask & BOTTOM) {
+  } else if (edgeMask & std::to_underlying(Edge::BOTTOM)) {
     effectiveDy = oldWidgetRect.bottom() - widgetRect.bottom();
   }
 
@@ -425,12 +468,12 @@ void ImageView::innerRectDragContinuation(int edgeMask, const QPointF& mousePos)
 
   recalcOuterRect();
 
-  updatePresentationTransform(DONT_FIT);
+  updatePresentationTransform(FitMode::DONT_FIT);
 
   emit marginsSetLocally(calcHardMarginsMM());
 }  // ImageView::innerRectDragContinuation
 
-void ImageView::middleRectDragContinuation(const int edgeMask, const QPointF& mousePos) {
+void ImageView::middleRectDragContinuation(const std::uint8_t edgeMask, const QPointF& mousePos) {
   const QPointF delta(mousePos - m_beforeResizing.mousePos);
   qreal leftAdjust = 0;
   qreal rightAdjust = 0;
@@ -440,7 +483,7 @@ void ImageView::middleRectDragContinuation(const int edgeMask, const QPointF& mo
   const QRectF bounds(maxViewportRect());
   const QRectF oldMiddleRect(m_beforeResizing.middleWidgetRect);
 
-  if (edgeMask & LEFT) {
+  if (edgeMask & std::to_underlying(Edge::LEFT)) {
     leftAdjust = delta.x();
     if (oldMiddleRect.left() + leftAdjust < bounds.left()) {
       leftAdjust = bounds.left() - oldMiddleRect.left();
@@ -448,7 +491,7 @@ void ImageView::middleRectDragContinuation(const int edgeMask, const QPointF& mo
     if (m_leftRightLinked) {
       rightAdjust = -leftAdjust;
     }
-  } else if (edgeMask & RIGHT) {
+  } else if (edgeMask & std::to_underlying(Edge::RIGHT)) {
     rightAdjust = delta.x();
     if (oldMiddleRect.right() + rightAdjust > bounds.right()) {
       rightAdjust = bounds.right() - oldMiddleRect.right();
@@ -457,7 +500,7 @@ void ImageView::middleRectDragContinuation(const int edgeMask, const QPointF& mo
       leftAdjust = -rightAdjust;
     }
   }
-  if (edgeMask & TOP) {
+  if (edgeMask & std::to_underlying(Edge::TOP)) {
     topAdjust = delta.y();
     if (oldMiddleRect.top() + topAdjust < bounds.top()) {
       topAdjust = bounds.top() - oldMiddleRect.top();
@@ -465,7 +508,7 @@ void ImageView::middleRectDragContinuation(const int edgeMask, const QPointF& mo
     if (m_topBottomLinked) {
       bottomAdjust = -topAdjust;
     }
-  } else if (edgeMask & BOTTOM) {
+  } else if (edgeMask & std::to_underlying(Edge::BOTTOM)) {
     bottomAdjust = delta.y();
     if (oldMiddleRect.bottom() + bottomAdjust > bounds.bottom()) {
       bottomAdjust = bounds.bottom() - oldMiddleRect.bottom();
@@ -487,7 +530,7 @@ void ImageView::middleRectDragContinuation(const int edgeMask, const QPointF& mo
 
   recalcOuterRect();
 
-  updatePresentationTransform(DONT_FIT);
+  updatePresentationTransform(FitMode::DONT_FIT);
 
   emit marginsSetLocally(calcHardMarginsMM());
 }  // ImageView::middleRectDragContinuation
@@ -497,9 +540,9 @@ void ImageView::dragFinished() {
 
   const QRectF extendedViewport(maxViewportRect().adjusted(-0.5, -0.5, 0.5, 0.5));
   if (extendedViewport.contains(m_beforeResizing.middleWidgetRect)) {
-    updatePresentationTransform(FIT);
+    updatePresentationTransform(FitMode::FIT);
   } else {
-    updatePresentationTransform(DONT_FIT);
+    updatePresentationTransform(FitMode::DONT_FIT);
   }
 
   invalidateThumbnails(aggSizeChanged);
@@ -545,7 +588,7 @@ void ImageView::recalcBoxesAndFit(const Margins& marginsMm) {
  * \note virtualToImage() and imageToVirtual() are not affected by this.
  */
 void ImageView::updatePresentationTransform(const FitMode fitMode) {
-  if (fitMode == DONT_FIT) {
+  if (fitMode == FitMode::DONT_FIT) {
     updateTransformPreservingScale(
         ImagePresentation(imageToVirtual(), m_xform.resultingPreCropArea().intersected(m_outerRect), m_outerRect));
   } else {
@@ -632,9 +675,9 @@ ImageView::AggregateSizeChanged ImageView::commitHardMargins(const Margins& marg
   m_settings->setHardMarginsMM(m_pageId, marginsMm);
   m_aggregateHardSizeMM = m_settings->getAggregateHardSizeMM();
 
-  AggregateSizeChanged changed = AGGREGATE_SIZE_UNCHANGED;
+  AggregateSizeChanged changed = AggregateSizeChanged::AGGREGATE_SIZE_UNCHANGED;
   if (m_committedAggregateHardSizeMM != m_aggregateHardSizeMM) {
-    changed = AGGREGATE_SIZE_CHANGED;
+    changed = AggregateSizeChanged::AGGREGATE_SIZE_CHANGED;
   }
 
   m_committedAggregateHardSizeMM = m_aggregateHardSizeMM;
@@ -642,7 +685,7 @@ ImageView::AggregateSizeChanged ImageView::commitHardMargins(const Margins& marg
 }
 
 void ImageView::invalidateThumbnails(const AggregateSizeChanged aggSizeChanged) {
-  if (aggSizeChanged == AGGREGATE_SIZE_CHANGED) {
+  if (aggSizeChanged == AggregateSizeChanged::AGGREGATE_SIZE_CHANGED) {
     emit invalidateAllThumbnails();
   } else {
     emit invalidateThumbnail(m_pageId);
@@ -720,7 +763,7 @@ void ImageView::onContextMenuEvent(QContextMenuEvent* event, InteractionState& i
 
 void ImageView::setupGuides() {
   for (const Guide& guide : m_settings->guides()) {
-    m_guides[m_guidesFreeIndex] = m_mmToPixelsXform.map(guide);
+    m_guides[m_guidesFreeIndex] = Guide(m_mmToPixelsXform.map(static_cast<QLineF>(guide)));
     setupGuideInteraction(m_guidesFreeIndex++);
   }
 }
@@ -794,7 +837,7 @@ QTransform ImageView::guideToWidgetCs() const {
 void ImageView::syncGuidesSettings() {
   m_settings->guides().clear();
   for (const auto& idxAndGuide : m_guides) {
-    m_settings->guides().emplace_back(m_pixelsToMmXform.map(idxAndGuide.second));
+    m_settings->guides().emplace_back(m_pixelsToMmXform.map(static_cast<QLineF>(idxAndGuide.second)));
   }
 }
 
@@ -846,7 +889,7 @@ void ImageView::guideMoveRequest(const int index, QLineF line) {
     }
   }
 
-  m_guides[index] = widgetToGuideCs().map(line);
+  m_guides[index] = Guide(widgetToGuideCs().map(line));
   update();
 }
 
@@ -857,7 +900,7 @@ void ImageView::guideDragFinished() {
 QLineF ImageView::widgetGuideLine(const int index) const {
   const QRectF widgetRect(viewport()->rect());
   const Guide& guide = m_guides.at(index);
-  QLineF guideLine = guideToWidgetCs().map(guide);
+  QLineF guideLine = guideToWidgetCs().map(static_cast<QLineF>(guide));
   if (guide.getOrientation() == Qt::Horizontal) {
     guideLine = QLineF(widgetRect.left(), guideLine.y1(), widgetRect.right(), guideLine.y2());
   } else {
@@ -938,20 +981,20 @@ void ImageView::innerRectMoveRequest(const QPointF& mousePos, const Qt::Keyboard
 
   recalcOuterRect();
 
-  updatePresentationTransform(DONT_FIT);
+  updatePresentationTransform(FitMode::DONT_FIT);
 
   emit marginsSetLocally(calcHardMarginsMM());
 }
 
 Proximity ImageView::rectProximity(const QRectF& box, const QPointF& mousePos) const {
-  double value = virtualToWidget().mapRect(box).contains(mousePos) ? 0 : std::numeric_limits<double>::max();
+  const double value = virtualToWidget().mapRect(box).contains(mousePos) ? 0 : std::numeric_limits<double>::max();
   return Proximity::fromSqDist(value);
 }
 
 void ImageView::onMouseDoubleClickEvent(QMouseEvent* event, [[maybe_unused]] InteractionState& interaction) {
   if (event->button() == Qt::LeftButton) {
     if (!m_alignment.isNull() && !m_guides.empty()) {
-      attachContentToNearestGuide(QPointF(0.5, 0.5) + event->pos(), event->modifiers());
+      attachContentToNearestGuide(QPointF(kPixelCenterOffset, kPixelCenterOffset) + event->pos(), event->modifiers());
     }
   }
 }
@@ -961,8 +1004,9 @@ void ImageView::attachContentToNearestGuide(const QPointF& pos, const Qt::Keyboa
   const QTransform contentImageToVirtual(m_contentMask.contentToOriginalXform() * imageToVirtual());
 
   const QPointF contentPos = widgetToContentImage.map(pos);
-  QRect findingArea((contentPos - QPointF(15, 15)).toPoint(), QSize(30, 30));
-  QRect foundArea = m_contentMask.findContentInArea(findingArea);
+  const QRect findingArea((contentPos - QPointF(kContentSearchHalfSize, kContentSearchHalfSize)).toPoint(),
+                          QSize(kContentSearchSize, kContentSearchSize));
+  const QRect foundArea = m_contentMask.findContentInArea(findingArea);
   if (foundArea.isEmpty()) {
     return;
   }
@@ -1063,7 +1107,7 @@ void ImageView::attachContentToNearestGuide(const QPointF& pos, const Qt::Keyboa
 }
 
 void ImageView::enableMiddleRectInteraction(const bool state) {
-  bool internalState = m_middleCornerHandlers[0].is_linked();
+  const bool internalState = m_middleCornerHandlers[0].is_linked();
   if (state == internalState) {
     // Don't enable or disable the interaction if that's already done.
     return;

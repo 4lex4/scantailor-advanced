@@ -3,11 +3,16 @@
 
 #include "Task.h"
 
+#include <QObject>
+#include <memory>
 #include <utility>
 
+#include "AbstractFilter.h"
+#include "ContentMask.h"
 #include "Dpm.h"
 #include "Filter.h"
 #include "FilterData.h"
+#include "FilterResult.h"
 #include "FilterUiInterface.h"
 #include "ImageView.h"
 #include "OptionsWidget.h"
@@ -24,10 +29,10 @@ class Task::UiUpdater : public FilterResult {
  public:
   UiUpdater(std::shared_ptr<Filter> filter,
             std::shared_ptr<Settings> settings,
-            const PageId& pageId,
+            PageId pageId,
             const QImage& image,
             const ImageTransformation& xform,
-            const ContentMask& contentMask,
+            ContentMask contentMask,
             const QRectF& adaptedContentRect,
             bool aggSizeChanged,
             bool batch);
@@ -52,13 +57,13 @@ class Task::UiUpdater : public FilterResult {
 Task::Task(std::shared_ptr<Filter> filter,
            std::shared_ptr<output::Task> nextTask,
            std::shared_ptr<Settings> settings,
-           const PageId& pageId,
+           PageId pageId,
            bool batch,
            [[maybe_unused]] bool debug)
     : m_filter(std::move(filter)),
       m_nextTask(std::move(nextTask)),
       m_settings(std::move(settings)),
-      m_pageId(pageId),
+      m_pageId(std::move(pageId)),
       m_batchProcessing(batch) {}
 
 Task::~Task() = default;
@@ -101,19 +106,19 @@ FilterResultPtr Task::process(const TaskStatus& status,
 
 Task::UiUpdater::UiUpdater(std::shared_ptr<Filter> filter,
                            std::shared_ptr<Settings> settings,
-                           const PageId& pageId,
+                           PageId pageId,
                            const QImage& image,
                            const ImageTransformation& xform,
-                           const ContentMask& contentMask,
+                           ContentMask contentMask,
                            const QRectF& adaptedContentRect,
                            const bool aggSizeChanged,
                            const bool batch)
     : m_filter(std::move(filter)),
       m_settings(std::move(settings)),
-      m_pageId(pageId),
+      m_pageId(std::move(pageId)),
       m_image(image),
       m_downscaledImage(ImageView::createDownscaledImage(image)),
-      m_contentMask(contentMask),
+      m_contentMask(std::move(contentMask)),
       m_xform(xform),
       m_adaptedContentRect(adaptedContentRect),
       m_aggSizeChanged(aggSizeChanged),
@@ -133,23 +138,21 @@ void Task::UiUpdater::updateUI(FilterUiInterface* ui) {
 
   OptionsWidget* const optWidget = m_filter->optionsWidget();
   optWidget->postUpdateUI();
-  ui->setOptionsWidget(optWidget, ui->Ownership::KEEP);
+  ui->setOptionsWidget(optWidget, FilterUiInterface::Ownership::KEEP);
 
-  auto* view = new ImageView(m_settings, m_pageId, m_image, m_downscaledImage, m_contentMask, m_xform,
-                             m_adaptedContentRect, *optWidget);
-  ui->setImageWidget(view, ui->Ownership::TRANSFER);
+  auto* view = std::make_unique<ImageView>(m_settings, m_pageId, m_image, m_downscaledImage, m_contentMask, m_xform,
+                                           m_adaptedContentRect, *optWidget)
+                   .release();
+  ui->setImageWidget(view, FilterUiInterface::Ownership::TRANSFER);
 
-  QObject::connect(view, SIGNAL(invalidateThumbnail(const PageId&)), optWidget,
-                   SIGNAL(invalidateThumbnail(const PageId&)));
-  QObject::connect(view, SIGNAL(invalidateAllThumbnails()), optWidget, SIGNAL(invalidateAllThumbnails()));
-  QObject::connect(view, SIGNAL(marginsSetLocally(const Margins&)), optWidget,
-                   SLOT(marginsSetExternally(const Margins&)));
-  QObject::connect(optWidget, SIGNAL(marginsSetLocally(const Margins&)), view,
-                   SLOT(marginsSetExternally(const Margins&)));
-  QObject::connect(optWidget, SIGNAL(topBottomLinkToggled(bool)), view, SLOT(topBottomLinkToggled(bool)));
-  QObject::connect(optWidget, SIGNAL(leftRightLinkToggled(bool)), view, SLOT(leftRightLinkToggled(bool)));
-  QObject::connect(optWidget, SIGNAL(alignmentChanged(const Alignment&)), view,
-                   SLOT(alignmentChanged(const Alignment&)));
-  QObject::connect(optWidget, SIGNAL(aggregateHardSizeChanged()), view, SLOT(aggregateHardSizeChanged()));
+  QObject::connect(view, &ImageView::invalidateThumbnail, optWidget,
+                   static_cast<void (FilterOptionsWidget::*)(const PageId&)>(&FilterOptionsWidget::invalidateThumbnail));
+  QObject::connect(view, &ImageView::invalidateAllThumbnails, optWidget, &FilterOptionsWidget::invalidateAllThumbnails);
+  QObject::connect(view, &ImageView::marginsSetLocally, optWidget, &OptionsWidget::marginsSetExternally);
+  QObject::connect(optWidget, &OptionsWidget::marginsSetLocally, view, &ImageView::marginsSetExternally);
+  QObject::connect(optWidget, &OptionsWidget::topBottomLinkToggled, view, &ImageView::topBottomLinkToggled);
+  QObject::connect(optWidget, &OptionsWidget::leftRightLinkToggled, view, &ImageView::leftRightLinkToggled);
+  QObject::connect(optWidget, &OptionsWidget::alignmentChanged, view, &ImageView::alignmentChanged);
+  QObject::connect(optWidget, &OptionsWidget::aggregateHardSizeChanged, view, &ImageView::aggregateHardSizeChanged);
 }  // Task::UiUpdater::updateUI
 }  // namespace page_layout

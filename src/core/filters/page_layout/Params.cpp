@@ -3,6 +3,8 @@
 
 #include "Params.h"
 
+#include "Alignment.h"
+#include "Margins.h"
 #include "XmlMarshaller.h"
 #include "XmlUnmarshaller.h"
 

@@ -23,7 +23,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, const PageSelec
     : m_settings(std::move(settings)),
       m_pageSelectionAccessor(pageSelectionAccessor),
       m_despeckleLevel(1.0),
-      m_lastTab(TAB_OUTPUT),
+      m_lastTab(ImageViewTab::TAB_OUTPUT),
       m_connectionManager(std::bind(&OptionsWidget::setupUiConnections, this)) {
   setupUi(this);
 
@@ -414,9 +414,9 @@ void OptionsWidget::dewarpingChanged(const std::set<PageId>& pages, const Dewarp
       // we reload not just on TAB_FILL_ZONES but on all tabs except TAB_DEWARPING.
       // PS: the static original <-> dewarped mappings are constructed
       // in Task::UiUpdater::updateUI().  Look for "new DewarpingPointMapper" there.
-      if ((opt.dewarpingMode() == DewarpingMode::AUTO) || (m_lastTab != TAB_DEWARPING) || (opt.dewarpingMode() == DewarpingMode::MARGINAL)) {
+      if ((opt.dewarpingMode() == DewarpingMode::AUTO) || (m_lastTab != ImageViewTab::TAB_DEWARPING) || (opt.dewarpingMode() == DewarpingMode::MARGINAL)) {
         // Switch to the Output tab after reloading.
-        m_lastTab = TAB_OUTPUT;
+        m_lastTab = ImageViewTab::TAB_OUTPUT;
         // These depend on the value of m_lastTab.
         updateDpiDisplay();
         updateColorsDisplay();
@@ -579,10 +579,10 @@ void OptionsWidget::updateColorsDisplay() {
   morphologicalSmoothingCB->setChecked(blackWhiteOptions.isMorphologicalSmoothingEnabled());
   morphologicalSmoothingCB->setVisible(thresholdOptionsVisible);
 
-  modePanel->setVisible(m_lastTab != TAB_DEWARPING);
+  modePanel->setVisible(m_lastTab != ImageViewTab::TAB_DEWARPING);
   pictureShapeOptions->setVisible(pictureShapeVisible);
   thresholdOptions->setVisible(thresholdOptionsVisible);
-  despecklePanel->setVisible(thresholdOptionsVisible && m_lastTab != TAB_DEWARPING);
+  despecklePanel->setVisible(thresholdOptionsVisible && m_lastTab != ImageViewTab::TAB_DEWARPING);
 
   splittingOptions->setVisible(splittingOptionsVisible);
   splittingCB->setChecked(m_splittingOptions.isSplitOutput());
@@ -656,7 +656,7 @@ void OptionsWidget::updateColorsDisplay() {
 }  // OptionsWidget::updateColorsDisplay
 
 void OptionsWidget::updateDewarpingDisplay() {
-  depthPerceptionPanel->setVisible(m_lastTab == TAB_DEWARPING);
+  depthPerceptionPanel->setVisible(m_lastTab == ImageViewTab::TAB_DEWARPING);
 
   switch (m_dewarpingOptions.dewarpingMode()) {
     case DewarpingMode::OFF:

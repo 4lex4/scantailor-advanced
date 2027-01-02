@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_PAGE_LAYOUT_OPTIONSWIDGET_H_
-#define SCANTAILOR_PAGE_LAYOUT_OPTIONSWIDGET_H_
+#pragma once
 
 #include <UnitsListener.h>
 #include <core/ConnectionManager.h>
@@ -26,10 +25,11 @@ class ProjectPages;
 namespace page_layout {
 class Settings;
 
+// NOLINTNEXTLINE(misc-multiple-inheritance)
 class OptionsWidget : public FilterOptionsWidget, public UnitsListener, private Ui::OptionsWidget {
   Q_OBJECT
  public:
-  OptionsWidget(std::shared_ptr<Settings> settings, const PageSelectionAccessor& pageSelectionAccessor);
+  OptionsWidget(std::shared_ptr<Settings> settings, PageSelectionAccessor pageSelectionAccessor);
 
   ~OptionsWidget() override;
 
@@ -121,11 +121,10 @@ class OptionsWidget : public FilterOptionsWidget, public UnitsListener, private 
   Dpi m_dpi;
   Margins m_marginsMM;
   Alignment m_alignment;
-  bool m_leftRightLinked;
-  bool m_topBottomLinked;
-  QButtonGroup* m_alignmentButtonGroup;
+  bool m_leftRightLinked{true};
+  bool m_topBottomLinked{true};
+  QButtonGroup* m_alignmentButtonGroup{nullptr};
 
   ConnectionManager m_connectionManager;
 };
 }  // namespace page_layout
-#endif  // ifndef SCANTAILOR_PAGE_LAYOUT_OPTIONSWIDGET_H_

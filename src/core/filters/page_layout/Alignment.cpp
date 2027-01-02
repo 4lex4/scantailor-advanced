@@ -6,8 +6,7 @@
 #include <QDomDocument>
 
 namespace page_layout {
-Alignment::Alignment(Vertical vertical, Horizontal horizontal)
-    : m_vertical(vertical), m_horizontal(horizontal), m_isNull(false) {}
+Alignment::Alignment(Vertical vertical, Horizontal horizontal) : m_vertical(vertical), m_horizontal(horizontal) {}
 
 Alignment::Alignment(const QDomElement& el) {
   const QString vert = el.attribute("vert");

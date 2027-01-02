@@ -136,7 +136,7 @@ std::shared_ptr<Task> Filter::createTask(const PageId& pageId,
                                          const OutputFileNameGenerator& outFileNameGen,
                                          const bool batch,
                                          const bool debug) {
-  ImageViewTab lastTab(TAB_OUTPUT);
+  ImageViewTab lastTab(ImageViewTab::TAB_OUTPUT);
   if (m_optionsWidget.get() != nullptr) {
     lastTab = m_optionsWidget->lastTab();
   }

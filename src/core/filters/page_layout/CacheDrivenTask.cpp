@@ -5,6 +5,7 @@
 
 #include <core/ApplicationSettings.h>
 
+#include <memory>
 #include <utility>
 
 #include "IncompleteThumbnail.h"
@@ -37,7 +38,7 @@ void CacheDrivenTask::process(const PageInfo& pageInfo,
     return;
   }
 
-  Params newParams(
+  const Params newParams(
       m_settings->updateContentSizeAndGetParams(pageInfo.id(), pageRect, contentRect, params->contentSizeMM()));
 
   const QRectF adaptedContentRect(Utils::adaptContentRect(xform, contentRect));
@@ -53,7 +54,7 @@ void CacheDrivenTask::process(const PageInfo& pageInfo,
     return;
   }
 
-  ApplicationSettings& settings = ApplicationSettings::getInstance();
+  const ApplicationSettings& settings = ApplicationSettings::getInstance();
   const double deviationCoef = settings.getMarginsDeviationCoef();
   const double deviationThreshold = settings.getMarginsDeviationThreshold();
 

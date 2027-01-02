@@ -12,6 +12,8 @@
 #include <QRectF>
 #include <QSizeF>
 #include <QTransform>
+#include <array>
+#include <cstdint>
 #include <memory>
 #include <unordered_map>
 
@@ -32,14 +34,15 @@ namespace page_layout {
 class OptionsWidget;
 class Settings;
 
+// NOLINTNEXTLINE(misc-multiple-inheritance)
 class ImageView : public ImageViewBase, private InteractionHandler {
   Q_OBJECT
  public:
   ImageView(const std::shared_ptr<Settings>& settings,
-            const PageId& pageId,
+            PageId pageId,
             const QImage& image,
             const QImage& downscaledImage,
-            const ContentMask& contentMask,
+            ContentMask contentMask,
             const ImageTransformation& xform,
             const QRectF& adaptedContentRect,
             const OptionsWidget& optWidget);
@@ -70,11 +73,11 @@ class ImageView : public ImageViewBase, private InteractionHandler {
   void updatePhysSize() override;
 
  private:
-  enum Edge { LEFT = 1, RIGHT = 2, TOP = 4, BOTTOM = 8 };
+  enum class Edge : std::uint8_t { LEFT = 1, RIGHT = 2, TOP = 4, BOTTOM = 8 };
 
-  enum FitMode { FIT, DONT_FIT };
+  enum class FitMode : std::uint8_t { FIT, DONT_FIT };
 
-  enum AggregateSizeChanged { AGGREGATE_SIZE_UNCHANGED, AGGREGATE_SIZE_CHANGED };
+  enum class AggregateSizeChanged : std::uint8_t { AGGREGATE_SIZE_UNCHANGED, AGGREGATE_SIZE_CHANGED };
 
   struct StateBeforeResizing {
     /**
@@ -110,15 +113,15 @@ class ImageView : public ImageViewBase, private InteractionHandler {
 
   void onMouseDoubleClickEvent(QMouseEvent* event, InteractionState& interaction) override;
 
-  Proximity cornerProximity(int edgeMask, const QRectF* box, const QPointF& mousePos) const;
+  Proximity cornerProximity(std::uint8_t edgeMask, const QRectF* box, const QPointF& mousePos) const;
 
-  Proximity edgeProximity(int edgeMask, const QRectF* box, const QPointF& mousePos) const;
+  Proximity edgeProximity(std::uint8_t edgeMask, const QRectF* box, const QPointF& mousePos) const;
 
   void dragInitiated(const QPointF& mousePos);
 
-  void innerRectDragContinuation(int edgeMask, const QPointF& mousePos);
+  void innerRectDragContinuation(std::uint8_t edgeMask, const QPointF& mousePos);
 
-  void middleRectDragContinuation(int edgeMask, const QPointF& mousePos);
+  void middleRectDragContinuation(std::uint8_t edgeMask, const QPointF& mousePos);
 
   void dragFinished();
 
@@ -183,15 +186,15 @@ class ImageView : public ImageViewBase, private InteractionHandler {
   bool isShowingMiddleRectEnabled() const;
 
 
-  DraggableObject m_innerCorners[4];
-  ObjectDragHandler m_innerCornerHandlers[4];
-  DraggableObject m_innerEdges[4];
-  ObjectDragHandler m_innerEdgeHandlers[4];
+  std::array<DraggableObject, 4> m_innerCorners;
+  std::array<ObjectDragHandler, 4> m_innerCornerHandlers;
+  std::array<DraggableObject, 4> m_innerEdges;
+  std::array<ObjectDragHandler, 4> m_innerEdgeHandlers;
 
-  DraggableObject m_middleCorners[4];
-  ObjectDragHandler m_middleCornerHandlers[4];
-  DraggableObject m_middleEdges[4];
-  ObjectDragHandler m_middleEdgeHandlers[4];
+  std::array<DraggableObject, 4> m_middleCorners;
+  std::array<ObjectDragHandler, 4> m_middleCornerHandlers;
+  std::array<DraggableObject, 4> m_middleEdges;
+  std::array<ObjectDragHandler, 4> m_middleEdgeHandlers;
 
   DragHandler m_dragHandler;
   ZoomHandler m_zoomHandler;
@@ -266,26 +269,26 @@ class ImageView : public ImageViewBase, private InteractionHandler {
 
   /** Guides settings. */
   std::unordered_map<int, Guide> m_guides;
-  int m_guidesFreeIndex;
+  int m_guidesFreeIndex{0};
 
   std::unordered_map<int, DraggableLineSegment> m_draggableGuides;
   std::unordered_map<int, ObjectDragHandler> m_draggableGuideHandlers;
 
   QMenu* m_contextMenu;
-  QAction* m_addHorizontalGuideAction;
-  QAction* m_addVerticalGuideAction;
-  QAction* m_removeAllGuidesAction;
-  QAction* m_removeGuideUnderMouseAction;
-  QAction* m_guideActionsSeparator;
-  QAction* m_showMiddleRectAction;
+  QAction* m_addHorizontalGuideAction{nullptr};
+  QAction* m_addVerticalGuideAction{nullptr};
+  QAction* m_removeAllGuidesAction{nullptr};
+  QAction* m_removeGuideUnderMouseAction{nullptr};
+  QAction* m_guideActionsSeparator{nullptr};
+  QAction* m_showMiddleRectAction{nullptr};
   QPointF m_lastContextMenuPos;
-  int m_guideUnderMouse;
+  int m_guideUnderMouse{-1};
 
   DraggableObject m_innerRectArea;
   ObjectDragHandler m_innerRectAreaHandler;
 
-  Qt::KeyboardModifier m_innerRectVerticalDragModifier;
-  Qt::KeyboardModifier m_innerRectHorizontalDragModifier;
+  Qt::KeyboardModifier m_innerRectVerticalDragModifier{Qt::ControlModifier};
+  Qt::KeyboardModifier m_innerRectHorizontalDragModifier{Qt::ShiftModifier};
 
   const bool m_nullContentRect;
 

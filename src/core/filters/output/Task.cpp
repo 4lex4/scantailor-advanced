@@ -428,7 +428,7 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data, 
   const DespeckleState despeckleState(outImg, specklesImg, params.despeckleLevel(), params.outputDpi());
 
   DespeckleVisualization despeckleVisualization;
-  if (m_lastTab == TAB_DESPECKLING) {
+  if (m_lastTab == ImageViewTab::TAB_DESPECKLING) {
     // Because constructing DespeckleVisualization takes a noticeable
     // amount of time, we only do it if we are sure we'll need it.
     // Otherwise it will get constructed on demand.
@@ -500,11 +500,11 @@ void Task::UiUpdater::updateUI(FilterUiInterface* ui) {
   optWidget->postUpdateUI();
   ui->setOptionsWidget(optWidget, ui->Ownership::KEEP);
 
-  auto tabImageRectMap = std::make_unique<std::unordered_map<ImageViewTab, QRectF, std::hash<int>>>();
+  auto tabImageRectMap = std::make_unique<std::unordered_map<ImageViewTab, QRectF>>();
 
   auto imageView = std::make_unique<ImageView>(m_outputImage, m_downscaledOutputImage);
   const QPixmap downscaledOutputPixmap(imageView->downscaledPixmap());
-  tabImageRectMap->insert(std::pair<ImageViewTab, QRectF>(TAB_OUTPUT, m_xform.resultingRect()));
+  tabImageRectMap->insert(std::pair<ImageViewTab, QRectF>(ImageViewTab::TAB_OUTPUT, m_xform.resultingRect()));
 
   auto preCropArea = m_xform.resultingPreCropArea();
   std::vector<QPointF> preCropAreaStdVector(preCropArea.constBegin(), preCropArea.constEnd());
@@ -522,7 +522,7 @@ void Task::UiUpdater::updateUI(FilterUiInterface* ui) {
   QObject::connect(dewarpingView.get(), SIGNAL(distortionModelChanged(const dewarping::DistortionModel&)), optWidget,
                    SLOT(distortionModelChanged(const dewarping::DistortionModel&)));
   tabImageRectMap->insert(
-      std::pair<ImageViewTab, QRectF>(TAB_DEWARPING, m_xform.resultingPreCropArea().boundingRect()));
+      std::pair<ImageViewTab, QRectF>(ImageViewTab::TAB_DEWARPING, m_xform.resultingPreCropArea().boundingRect()));
 
   std::unique_ptr<QWidget> pictureZoneEditor;
   if (m_pictureMask.isNull()) {
@@ -534,7 +534,7 @@ void Task::UiUpdater::updateUI(FilterUiInterface* ui) {
     QObject::connect(pictureZoneEditor.get(), SIGNAL(invalidateThumbnail(const PageId&)), optWidget,
                      SIGNAL(invalidateThumbnail(const PageId&)));
     tabImageRectMap->insert(
-        std::pair<ImageViewTab, QRectF>(TAB_PICTURE_ZONES, m_xform.resultingPreCropArea().boundingRect()));
+        std::pair<ImageViewTab, QRectF>(ImageViewTab::TAB_PICTURE_ZONES, m_xform.resultingPreCropArea().boundingRect()));
   }
 
   // We make sure we never need to update the original <-> output
@@ -561,7 +561,7 @@ void Task::UiUpdater::updateUI(FilterUiInterface* ui) {
                                                          outputToOrig, m_pageId, m_settings);
   QObject::connect(fillZoneEditor.get(), SIGNAL(invalidateThumbnail(const PageId&)), optWidget,
                    SIGNAL(invalidateThumbnail(const PageId&)));
-  tabImageRectMap->insert(std::pair<ImageViewTab, QRectF>(TAB_FILL_ZONES, m_xform.resultingRect()));
+  tabImageRectMap->insert(std::pair<ImageViewTab, QRectF>(ImageViewTab::TAB_FILL_ZONES, m_xform.resultingRect()));
 
   std::unique_ptr<QWidget> despeckleView;
   if (m_params.colorParams().colorMode() == ColorMode::COLOR_GRAYSCALE) {
@@ -570,17 +570,17 @@ void Task::UiUpdater::updateUI(FilterUiInterface* ui) {
     despeckleView = std::make_unique<output::DespeckleView>(m_despeckleState, m_despeckleVisualization, m_debug);
     QObject::connect(optWidget, SIGNAL(despeckleLevelChanged(double, bool*)), despeckleView.get(),
                      SLOT(despeckleLevelChanged(double, bool*)));
-    tabImageRectMap->insert(std::pair<ImageViewTab, QRectF>(TAB_DESPECKLING, m_xform.resultingRect()));
+    tabImageRectMap->insert(std::pair<ImageViewTab, QRectF>(ImageViewTab::TAB_DESPECKLING, m_xform.resultingRect()));
   }
 
   auto tabWidget = std::make_unique<TabbedImageView>();
   tabWidget->setDocumentMode(true);
   tabWidget->setTabPosition(QTabWidget::East);
-  tabWidget->addTab(imageView.release(), tr("Output"), TAB_OUTPUT);
-  tabWidget->addTab(pictureZoneEditor.release(), tr("Picture Zones"), TAB_PICTURE_ZONES);
-  tabWidget->addTab(fillZoneEditor.release(), tr("Fill Zones"), TAB_FILL_ZONES);
-  tabWidget->addTab(dewarpingView.release(), tr("Dewarping"), TAB_DEWARPING);
-  tabWidget->addTab(despeckleView.release(), tr("Despeckling"), TAB_DESPECKLING);
+  tabWidget->addTab(imageView.release(), tr("Output"), ImageViewTab::TAB_OUTPUT);
+  tabWidget->addTab(pictureZoneEditor.release(), tr("Picture Zones"), ImageViewTab::TAB_PICTURE_ZONES);
+  tabWidget->addTab(fillZoneEditor.release(), tr("Fill Zones"), ImageViewTab::TAB_FILL_ZONES);
+  tabWidget->addTab(dewarpingView.release(), tr("Dewarping"), ImageViewTab::TAB_DEWARPING);
+  tabWidget->addTab(despeckleView.release(), tr("Despeckling"), ImageViewTab::TAB_DESPECKLING);
   tabWidget->setCurrentTab(optWidget->lastTab());
   tabWidget->setImageRectMap(std::move(tabImageRectMap));
 

@@ -5,6 +5,7 @@
 
 #include <DeviationProvider.h>
 
+#include <cstdint>
 #include <memory>
 
 #include "Margins.h"
@@ -24,7 +25,7 @@ class Guide;
 
 class Settings : private NonCopyable {
  public:
-  enum AggregateSizeChanged { AGGREGATE_SIZE_UNCHANGED, AGGREGATE_SIZE_CHANGED };
+  enum class AggregateSizeChanged : std::uint8_t { AGGREGATE_SIZE_UNCHANGED, AGGREGATE_SIZE_CHANGED };
 
   Settings();
 
@@ -57,9 +58,9 @@ class Settings : private NonCopyable {
    *
    * May return a null unique_ptr if the specified page is unknown to us.
    */
-  std::unique_ptr<Params> getPageParams(const PageId& pageId) const;
+  [[nodiscard]] std::unique_ptr<Params> getPageParams(const PageId& pageId) const;
 
-  bool isParamsNull(const PageId& pageId) const;
+  [[nodiscard]] bool isParamsNull(const PageId& pageId) const;
 
   /**
    * \brief Set all page parameters at once.
@@ -86,7 +87,7 @@ class Settings : private NonCopyable {
    * If no margins were assigned to the specified page, the default
    * margins are returned.
    */
-  Margins getHardMarginsMM(const PageId& pageId) const;
+  [[nodiscard]] Margins getHardMarginsMM(const PageId& pageId) const;
 
   /**
    * \brief Sets hard margins for the specified page.
@@ -105,7 +106,7 @@ class Settings : private NonCopyable {
    * If no alignment was specified, the default alignment is returned,
    * which is "center vertically and horizontally".
    */
-  Alignment getPageAlignment(const PageId& pageId) const;
+  [[nodiscard]] Alignment getPageAlignment(const PageId& pageId) const;
 
   /**
    * \brief Sets alignment for the specified page.
@@ -127,7 +128,7 @@ class Settings : private NonCopyable {
   /**
    * \brief Returns the aggregate (max width + max height) hard page size.
    */
-  QSizeF getAggregateHardSizeMM() const;
+  [[nodiscard]] QSizeF getAggregateHardSizeMM() const;
 
   /**
    * \brief Same as getAggregateHardSizeMM(), but assumes a specified
@@ -136,17 +137,19 @@ class Settings : private NonCopyable {
    * This function doesn't modify anything, it just pretends that
    * the size and alignment of a specified page have changed.
    */
-  QSizeF getAggregateHardSizeMM(const PageId& pageId, const QSizeF& hardSizeMm, const Alignment& alignment) const;
+  [[nodiscard]] QSizeF getAggregateHardSizeMM(const PageId& pageId,
+                                              const QSizeF& hardSizeMm,
+                                              const Alignment& alignment) const;
 
   bool isPageAutoMarginsEnabled(const PageId& pageId);
 
   void setPageAutoMarginsEnabled(const PageId& pageId, bool state);
 
-  const DeviationProvider<PageId>& deviationProvider() const;
+  [[nodiscard]] const DeviationProvider<PageId>& deviationProvider() const;
 
   std::vector<Guide>& guides();
 
-  bool isShowingMiddleRectEnabled() const;
+  [[nodiscard]] bool isShowingMiddleRectEnabled() const;
 
   void enableShowingMiddleRect(bool state);
 

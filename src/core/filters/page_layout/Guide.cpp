@@ -5,6 +5,13 @@
 
 #include <foundation/Utils.h>
 
+#include <QDomDocument>
+#include <QDomElement>
+#include <QLineF>
+#include <Qt>
+#include <cmath>
+#include <numbers>
+
 using namespace foundation;
 
 namespace page_layout {
@@ -16,14 +23,14 @@ Guide::Guide(const QLineF& line)
 
 Qt::Orientation Guide::lineOrientation(const QLineF& line) {
   const double angleCos = std::abs((line.p2().x() - line.p1().x()) / line.length());
-  return (angleCos > (1.0 / std::sqrt(2))) ? Qt::Horizontal : Qt::Vertical;
+  return (angleCos > (1.0 / std::numbers::sqrt2)) ? Qt::Horizontal : Qt::Vertical;
 }
 
 Guide::operator QLineF() const {
   if (m_orientation == Qt::Horizontal) {
-    return QLineF(0, m_position, 1, m_position);
+    return {0, m_position, 1, m_position};
   } else {
-    return QLineF(m_position, 0, m_position, 1);
+    return {m_position, 0, m_position, 1};
   }
 }
 

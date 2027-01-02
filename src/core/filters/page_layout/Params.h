@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_PAGE_LAYOUT_PARAMS_H_
-#define SCANTAILOR_PAGE_LAYOUT_PARAMS_H_
+#pragma once
 
 #include <QRectF>
 #include <QSizeF>
@@ -27,17 +26,17 @@ class Params {
 
   explicit Params(const QDomElement& el);
 
-  const Margins& hardMarginsMM() const;
+  [[nodiscard]] const Margins& hardMarginsMM() const;
 
-  const QRectF& contentRect() const;
+  [[nodiscard]] const QRectF& contentRect() const;
 
-  const QRectF& pageRect() const;
+  [[nodiscard]] const QRectF& pageRect() const;
 
-  const QSizeF& contentSizeMM() const;
+  [[nodiscard]] const QSizeF& contentSizeMM() const;
 
-  const Alignment& alignment() const;
+  [[nodiscard]] const Alignment& alignment() const;
 
-  bool isAutoMarginsEnabled() const;
+  [[nodiscard]] bool isAutoMarginsEnabled() const;
 
   QDomElement toXml(QDomDocument& doc, const QString& name) const;
 
@@ -75,4 +74,3 @@ inline bool Params::isAutoMarginsEnabled() const {
   return m_autoMargins;
 }
 }  // namespace page_layout
-#endif  // ifndef SCANTAILOR_PAGE_LAYOUT_PARAMS_H_

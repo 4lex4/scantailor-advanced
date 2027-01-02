@@ -6,18 +6,27 @@
 #include <DeviationProvider.h>
 
 #include <QMutex>
+#include <QMutexLocker>
+#include <algorithm>
 #include <boost/multi_index/composite_key.hpp>
 #include <boost/multi_index/hashed_index.hpp>
+#include <boost/multi_index/indexed_by.hpp>
 #include <boost/multi_index/mem_fun.hpp>
-#include <boost/multi_index/member.hpp>
 #include <boost/multi_index/ordered_index.hpp>
 #include <boost/multi_index/sequenced_index.hpp>
+#include <boost/multi_index/tag.hpp>
 #include <boost/multi_index_container.hpp>
+#include <boost/multi_index_container_fwd.hpp>
+#include <cmath>
+#include <functional>
+#include <memory>
 #include <utility>
+#include <vector>
 
 #include "AbstractRelinker.h"
 #include "Guide.h"
 #include "PageId.h"
+#include "PageInfo.h"
 #include "PageSequence.h"
 #include "Params.h"
 #include "RelinkablePath.h"
@@ -27,17 +36,14 @@ using namespace ::boost;
 using namespace ::boost::multi_index;
 
 namespace page_layout {
+namespace {
+constexpr double kDefaultHorizontalMarginMm{10.0};
+constexpr double kDefaultVerticalMarginMm{5.0};
+}  // namespace
+
 class Settings::Item {
  public:
-  PageId pageId;
-  Margins hardMarginsMM;
-  QRectF pageRect;
-  QRectF contentRect;
-  QSizeF contentSizeMM;
-  Alignment alignment;
-  bool autoMargins;
-
-  Item(const PageId& pageId,
+  Item(PageId pageId,
        const Margins& hardMarginsMm,
        const QRectF& pageRect,
        const QRectF& contentRect,
@@ -45,15 +51,53 @@ class Settings::Item {
        const Alignment& alignment,
        bool autoMargins);
 
-  double hardWidthMM() const;
+  [[nodiscard]] const PageId& pageId() const { return m_pageId; }
 
-  double hardHeightMM() const;
+  PageId& mutablePageId() { return m_pageId; }
 
-  double influenceHardWidthMM() const;
+  [[nodiscard]] const Margins& hardMarginsMM() const { return m_hardMarginsMM; }
 
-  double influenceHardHeightMM() const;
+  [[nodiscard]] const QRectF& pageRect() const { return m_pageRect; }
 
-  bool alignedWithOthers() const { return !alignment.isNull(); }
+  [[nodiscard]] const QRectF& contentRect() const { return m_contentRect; }
+
+  [[nodiscard]] const QSizeF& contentSizeMM() const { return m_contentSizeMM; }
+
+  [[nodiscard]] const Alignment& alignment() const { return m_alignment; }
+
+  [[nodiscard]] bool autoMargins() const { return m_autoMargins; }
+
+  void setHardMargins(const Margins& marginsMm, bool autoMargins) {
+    m_hardMarginsMM = marginsMm;
+    m_autoMargins = autoMargins;
+  }
+
+  void setAlignment(const Alignment& alignment) { m_alignment = alignment; }
+
+  void setContentSize(const QSizeF& contentSizeMm, const QRectF& contentRect, const QRectF& pageRect) {
+    m_contentSizeMM = contentSizeMm;
+    m_contentRect = contentRect;
+    m_pageRect = pageRect;
+  }
+
+  [[nodiscard]] double hardWidthMM() const;
+
+  [[nodiscard]] double hardHeightMM() const;
+
+  [[nodiscard]] double influenceHardWidthMM() const;
+
+  [[nodiscard]] double influenceHardHeightMM() const;
+
+  [[nodiscard]] bool alignedWithOthers() const { return !m_alignment.isNull(); }
+
+ private:
+  PageId m_pageId;
+  Margins m_hardMarginsMM;
+  QRectF m_pageRect;
+  QRectF m_contentRect;
+  QSizeF m_contentSizeMM;
+  Alignment m_alignment;
+  bool m_autoMargins;
 };
 
 
@@ -62,10 +106,7 @@ class Settings::ModifyMargins {
   ModifyMargins(const Margins& marginsMm, const bool autoMargins)
       : m_marginsMM(marginsMm), m_autoMargins(autoMargins) {}
 
-  void operator()(Item& item) {
-    item.hardMarginsMM = m_marginsMM;
-    item.autoMargins = m_autoMargins;
-  }
+  void operator()(Item& item) { item.setHardMargins(m_marginsMM, m_autoMargins); }
 
  private:
   Margins m_marginsMM;
@@ -77,7 +118,7 @@ class Settings::ModifyAlignment {
  public:
   explicit ModifyAlignment(const Alignment& alignment) : m_alignment(alignment) {}
 
-  void operator()(Item& item) { item.alignment = m_alignment; }
+  void operator()(Item& item) { item.setAlignment(m_alignment); }
 
  private:
   Alignment m_alignment;
@@ -89,11 +130,7 @@ class Settings::ModifyContentSize {
   ModifyContentSize(const QSizeF& contentSizeMm, const QRectF& contentRect, const QRectF& pageRect)
       : m_contentSizeMM(contentSizeMm), m_contentRect(contentRect), m_pageRect(pageRect) {}
 
-  void operator()(Item& item) {
-    item.contentSizeMM = m_contentSizeMM;
-    item.contentRect = m_contentRect;
-    item.pageRect = m_pageRect;
-  }
+  void operator()(Item& item) { item.setContentSize(m_contentSizeMM, m_contentRect, m_pageRect); }
 
  private:
   QSizeF m_contentSizeMM;
@@ -166,20 +203,20 @@ class Settings::Impl {
 
   using Container = multi_index_container<
       Item,
-      indexed_by<hashed_unique<member<Item, PageId, &Item::pageId>, std::hash<PageId>>,
+      indexed_by<hashed_unique<const_mem_fun<Item, const PageId&, &Item::pageId>, std::hash<PageId>>,
                  sequenced<tag<SequencedTag>>,
                  ordered_non_unique<tag<DescWidthTag>,
                                     // ORDER BY alignedWithOthers DESC, hardWidthMM DESC
                                     composite_key<Item,
                                                   const_mem_fun<Item, bool, &Item::alignedWithOthers>,
                                                   const_mem_fun<Item, double, &Item::hardWidthMM>>,
-                                    composite_key_compare<std::greater<>, std::greater<double>>>,
+                                    composite_key_compare<std::greater<>, std::greater<>>>,
                  ordered_non_unique<tag<DescHeightTag>,
                                     // ORDER BY alignedWithOthers DESC, hardHeightMM DESC
                                     composite_key<Item,
                                                   const_mem_fun<Item, bool, &Item::alignedWithOthers>,
                                                   const_mem_fun<Item, double, &Item::hardHeightMM>>,
-                                    composite_key_compare<std::greater<>, std::greater<double>>>>>;
+                                    composite_key_compare<std::greater<>, std::greater<>>>>>;
 
   using UnorderedItems = Container::index<SequencedTag>::type;
   using DescWidthOrder = Container::index<DescWidthTag>::type;
@@ -194,10 +231,10 @@ class Settings::Impl {
   const QSizeF m_invalidSize;
   const Margins m_defaultHardMarginsMM;
   const Alignment m_defaultAlignment;
-  const bool m_autoMarginsDefault;
+  const bool m_autoMarginsDefault{false};
   DeviationProvider<PageId> m_deviationProvider;
   std::vector<Guide> m_guides;
-  bool m_showMiddleRect;
+  bool m_showMiddleRect{true};
 };
 
 
@@ -305,35 +342,35 @@ void Settings::enableShowingMiddleRect(const bool state) {
 
 /*============================== Settings::Item =============================*/
 
-Settings::Item::Item(const PageId& pageId,
+Settings::Item::Item(PageId pageId,
                      const Margins& hardMarginsMm,
                      const QRectF& pageRect,
                      const QRectF& contentRect,
                      const QSizeF& contentSizeMm,
                      const Alignment& alignment,
                      const bool autoMargins)
-    : pageId(pageId),
-      hardMarginsMM(hardMarginsMm),
-      pageRect(pageRect),
-      contentRect(contentRect),
-      contentSizeMM(contentSizeMm),
-      alignment(alignment),
-      autoMargins(autoMargins) {}
+    : m_pageId(std::move(pageId)),
+      m_hardMarginsMM(hardMarginsMm),
+      m_pageRect(pageRect),
+      m_contentRect(contentRect),
+      m_contentSizeMM(contentSizeMm),
+      m_alignment(alignment),
+      m_autoMargins(autoMargins) {}
 
 double Settings::Item::hardWidthMM() const {
-  return contentSizeMM.width() + hardMarginsMM.left() + hardMarginsMM.right();
+  return m_contentSizeMM.width() + m_hardMarginsMM.left() + m_hardMarginsMM.right();
 }
 
 double Settings::Item::hardHeightMM() const {
-  return contentSizeMM.height() + hardMarginsMM.top() + hardMarginsMM.bottom();
+  return m_contentSizeMM.height() + m_hardMarginsMM.top() + m_hardMarginsMM.bottom();
 }
 
 double Settings::Item::influenceHardWidthMM() const {
-  return alignment.isNull() ? 0.0 : hardWidthMM();
+  return m_alignment.isNull() ? 0.0 : hardWidthMM();
 }
 
 double Settings::Item::influenceHardHeightMM() const {
-  return alignment.isNull() ? 0.0 : hardHeightMM();
+  return m_alignment.isNull() ? 0.0 : hardHeightMM();
 }
 
 /*============================= Settings::Impl ==============================*/
@@ -345,16 +382,17 @@ Settings::Impl::Impl()
       m_descHeightOrder(m_items.get<DescHeightTag>()),
       m_invalidRect(),
       m_invalidSize(),
-      m_defaultHardMarginsMM(Margins(10.0, 5.0, 10.0, 5.0)),
-      m_defaultAlignment(Alignment::Vertical::TOP, Alignment::Horizontal::HCENTER),
-      m_autoMarginsDefault(false),
-      m_showMiddleRect(true) {
+      m_defaultHardMarginsMM(Margins(kDefaultHorizontalMarginMm,
+                                     kDefaultVerticalMarginMm,
+                                     kDefaultHorizontalMarginMm,
+                                     kDefaultVerticalMarginMm)),
+      m_defaultAlignment(Alignment::Vertical::TOP, Alignment::Horizontal::HCENTER) {
   m_deviationProvider.setComputeValueByKey([this](const PageId& pageId) -> double {
-    auto it = m_items.find(pageId);
+    const auto it = m_items.find(pageId);
     if (it != m_items.end()) {
-      const Margins& marginsMm = it->hardMarginsMM;
-      double horHardMargins = marginsMm.left() + marginsMm.right();
-      double vertHardMargins = marginsMm.top() + marginsMm.bottom();
+      const Margins& marginsMm = it->hardMarginsMM();
+      const double horHardMargins = marginsMm.left() + marginsMm.right();
+      const double vertHardMargins = marginsMm.top() + marginsMm.bottom();
       return std::sqrt(std::pow(horHardMargins, 2) + std::pow(vertHardMargins, 2));
     }
     return NAN;
@@ -370,13 +408,13 @@ void Settings::Impl::clear() {
 }
 
 void Settings::Impl::performRelinking(const AbstractRelinker& relinker) {
-  QMutexLocker locker(&m_mutex);
+  const QMutexLocker locker(&m_mutex);
   Container newItems;
 
   for (const Item& item : m_unorderedItems) {
-    const RelinkablePath oldPath(item.pageId.imageId().filePath(), RelinkablePath::RelinkablePathType::File);
+    const RelinkablePath oldPath(item.pageId().imageId().filePath(), RelinkablePath::RelinkablePathType::File);
     Item newItem(item);
-    newItem.pageId.imageId().setFilePath(relinker.substitutionPathFor(oldPath));
+    newItem.mutablePageId().imageId().setFilePath(relinker.substitutionPathFor(oldPath));
     newItems.insert(newItem);
   }
 
@@ -384,7 +422,7 @@ void Settings::Impl::performRelinking(const AbstractRelinker& relinker) {
 
   m_deviationProvider.clear();
   for (const Item& item : m_unorderedItems) {
-    m_deviationProvider.addOrUpdate(item.pageId);
+    m_deviationProvider.addOrUpdate(item.pageId());
   }
 }
 
@@ -397,15 +435,15 @@ void Settings::Impl::removePagesMissingFrom(const PageSequence& pages) {
   for (const PageInfo& page : pages) {
     sortedPages.push_back(page.id());
   }
-  std::sort(sortedPages.begin(), sortedPages.end());
+  std::ranges::sort(sortedPages, std::less<>{});
 
   UnorderedItems::const_iterator it(m_unorderedItems.begin());
   const UnorderedItems::const_iterator end(m_unorderedItems.end());
   while (it != end) {
-    if (std::binary_search(sortedPages.begin(), sortedPages.end(), it->pageId)) {
+    if (std::ranges::binary_search(sortedPages, it->pageId(), std::less<>{})) {
       ++it;
     } else {
-      m_deviationProvider.remove(it->pageId);
+      m_deviationProvider.remove(it->pageId());
       m_unorderedItems.erase(it++);
     }
   }
@@ -419,7 +457,7 @@ bool Settings::Impl::checkEverythingDefined(const PageSequence& pages, const Pag
       continue;
     }
     const Container::iterator it(m_items.find(pageInfo.id()));
-    if ((it == m_items.end()) || !it->contentSizeMM.isValid()) {
+    if ((it == m_items.end()) || !it->contentSizeMM().isValid()) {
       return false;
     }
   }
@@ -433,8 +471,8 @@ std::unique_ptr<Params> Settings::Impl::getPageParams(const PageId& pageId) cons
   if (it == m_items.end()) {
     return nullptr;
   }
-  return std::make_unique<Params>(it->hardMarginsMM, it->pageRect, it->contentRect, it->contentSizeMM, it->alignment,
-                                  it->autoMargins);
+  return std::make_unique<Params>(it->hardMarginsMM(), it->pageRect(), it->contentRect(), it->contentSizeMM(),
+                                  it->alignment(), it->autoMargins());
 }
 
 void Settings::Impl::setPageParams(const PageId& pageId, const Params& params) {
@@ -480,8 +518,8 @@ Params Settings::Impl::updateContentSizeAndGetParams(const PageId& pageId,
   }
 
   m_deviationProvider.addOrUpdate(pageId);
-  return Params(itemIt->hardMarginsMM, itemIt->pageRect, itemIt->contentRect, itemIt->contentSizeMM, itemIt->alignment,
-                itemIt->autoMargins);
+  return {itemIt->hardMarginsMM(), itemIt->pageRect(), itemIt->contentRect(), itemIt->contentSizeMM(),
+          itemIt->alignment(), itemIt->autoMargins()};
 }  // Settings::Impl::updateContentSizeAndGetParams
 
 Margins Settings::Impl::getHardMarginsMM(const PageId& pageId) const {
@@ -491,7 +529,7 @@ Margins Settings::Impl::getHardMarginsMM(const PageId& pageId) const {
   if (it == m_items.end()) {
     return m_defaultHardMarginsMM;
   } else {
-    return it->hardMarginsMM;
+    return it->hardMarginsMM();
   }
 }
 
@@ -504,7 +542,7 @@ void Settings::Impl::setHardMarginsMM(const PageId& pageId, const Margins& margi
                     m_autoMarginsDefault);
     m_items.insert(it, item);
   } else {
-    m_items.modify(it, ModifyMargins(marginsMm, it->autoMargins));
+    m_items.modify(it, ModifyMargins(marginsMm, it->autoMargins()));
   }
 
   m_deviationProvider.addOrUpdate(pageId);
@@ -517,7 +555,7 @@ Alignment Settings::Impl::getPageAlignment(const PageId& pageId) const {
   if (it == m_items.end()) {
     return m_defaultAlignment;
   } else {
-    return it->alignment;
+    return it->alignment();
   }
 }
 
@@ -539,9 +577,9 @@ Settings::AggregateSizeChanged Settings::Impl::setPageAlignment(const PageId& pa
 
   const QSizeF aggSizeAfter(getAggregateHardSizeMMLocked());
   if (aggSizeBefore == aggSizeAfter) {
-    return AGGREGATE_SIZE_UNCHANGED;
+    return AggregateSizeChanged::AGGREGATE_SIZE_UNCHANGED;
   } else {
-    return AGGREGATE_SIZE_CHANGED;
+    return AggregateSizeChanged::AGGREGATE_SIZE_CHANGED;
   }
 }
 
@@ -556,16 +594,16 @@ Settings::AggregateSizeChanged Settings::Impl::setContentSizeMM(const PageId& pa
                     m_autoMarginsDefault);
     m_items.insert(it, item);
   } else {
-    m_items.modify(it, ModifyContentSize(contentSizeMm, m_invalidRect, it->pageRect));
+    m_items.modify(it, ModifyContentSize(contentSizeMm, m_invalidRect, it->pageRect()));
   }
 
   m_deviationProvider.addOrUpdate(pageId);
 
   const QSizeF aggSizeAfter(getAggregateHardSizeMMLocked());
   if (aggSizeBefore == aggSizeAfter) {
-    return AGGREGATE_SIZE_UNCHANGED;
+    return AggregateSizeChanged::AGGREGATE_SIZE_UNCHANGED;
   } else {
-    return AGGREGATE_SIZE_CHANGED;
+    return AggregateSizeChanged::AGGREGATE_SIZE_CHANGED;
   }
 }
 
@@ -574,7 +612,7 @@ void Settings::Impl::invalidateContentSize(const PageId& pageId) {
 
   const Container::iterator it(m_items.find(pageId));
   if (it != m_items.end()) {
-    m_items.modify(it, ModifyContentSize(m_invalidSize, m_invalidRect, it->pageRect));
+    m_items.modify(it, ModifyContentSize(m_invalidSize, m_invalidRect, it->pageRect()));
   }
 
   m_deviationProvider.addOrUpdate(pageId);
@@ -587,7 +625,7 @@ QSizeF Settings::Impl::getAggregateHardSizeMM() const {
 
 QSizeF Settings::Impl::getAggregateHardSizeMMLocked() const {
   if (m_items.empty()) {
-    return QSizeF(0.0, 0.0);
+    return {0.0, 0.0};
   }
 
   const Item& maxWidthItem = *m_descWidthOrder.begin();
@@ -595,7 +633,7 @@ QSizeF Settings::Impl::getAggregateHardSizeMMLocked() const {
 
   const double width = maxWidthItem.influenceHardWidthMM();
   const double height = maxHeightItem.influenceHardHeightMM();
-  return QSizeF(width, height);
+  return {width, height};
 }
 
 QSizeF Settings::Impl::getAggregateHardSizeMM(const PageId& pageId,
@@ -608,21 +646,21 @@ QSizeF Settings::Impl::getAggregateHardSizeMM(const PageId& pageId,
   const QMutexLocker locker(&m_mutex);
 
   if (m_items.empty()) {
-    return QSizeF(0.0, 0.0);
+    return {0.0, 0.0};
   }
 
   double width = 0.0;
 
   {
     DescWidthOrder::iterator it(m_descWidthOrder.begin());
-    if (it->pageId != pageId) {
+    if (it->pageId() != pageId) {
       width = it->influenceHardWidthMM();
     } else {
       ++it;
       if (it == m_descWidthOrder.end()) {
         width = hardSizeMm.width();
       } else {
-        width = std::max(hardSizeMm.width(), qreal(it->influenceHardWidthMM()));
+        width = std::max(static_cast<double>(hardSizeMm.width()), it->influenceHardWidthMM());
       }
     }
   }
@@ -631,18 +669,18 @@ QSizeF Settings::Impl::getAggregateHardSizeMM(const PageId& pageId,
 
   {
     DescHeightOrder::iterator it(m_descHeightOrder.begin());
-    if (it->pageId != pageId) {
+    if (it->pageId() != pageId) {
       height = it->influenceHardHeightMM();
     } else {
       ++it;
       if (it == m_descHeightOrder.end()) {
         height = hardSizeMm.height();
       } else {
-        height = std::max(hardSizeMm.height(), qreal(it->influenceHardHeightMM()));
+        height = std::max(static_cast<double>(hardSizeMm.height()), it->influenceHardHeightMM());
       }
     }
   }
-  return QSizeF(width, height);
+  return {width, height};
 }  // Settings::Impl::getAggregateHardSizeMM
 
 bool Settings::Impl::isPageAutoMarginsEnabled(const PageId& pageId) {
@@ -652,7 +690,7 @@ bool Settings::Impl::isPageAutoMarginsEnabled(const PageId& pageId) {
   if (it == m_items.end()) {
     return m_autoMarginsDefault;
   } else {
-    return it->autoMargins;
+    return it->autoMargins();
   }
 }
 
@@ -665,7 +703,7 @@ void Settings::Impl::setPageAutoMarginsEnabled(const PageId& pageId, const bool 
                     state);
     m_items.insert(it, item);
   } else {
-    m_items.modify(it, ModifyMargins(it->hardMarginsMM, state));
+    m_items.modify(it, ModifyMargins(it->hardMarginsMM(), state));
   }
 }
 

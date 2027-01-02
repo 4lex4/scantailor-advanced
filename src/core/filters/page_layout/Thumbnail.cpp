@@ -5,14 +5,24 @@
 
 #include <PolygonUtils.h>
 
+#include <QColor>
 #include <QPainter>
+#include <Qt>
+#include <memory>
 #include <utility>
 
+#include "ThumbnailBase.h"
 #include "Utils.h"
 
 using namespace imageproc;
 
 namespace page_layout {
+namespace {
+constexpr QColor kUnalignedBgColor{0x58, 0x7f, 0xf4, 70};
+constexpr QColor kUnalignedFgColor{0x00, 0x52, 0xff};
+constexpr QColor kAlignedBgColor{0xbb, 0x00, 0xff, 40};
+constexpr QColor kAlignedFgColor{0xbe, 0x5b, 0xec};
+}  // namespace
 Thumbnail::Thumbnail(std::shared_ptr<ThumbnailPixmapCache> thumbnailCache,
                      const QSizeF& maxSize,
                      const ImageId& imageId,
@@ -55,11 +65,11 @@ void Thumbnail::paintOverImage(QPainter& painter, [[maybe_unused]] const QTransf
     // "Align with other pages" is turned off.
     // Different color is useful on a thumbnail list to
     // distinguish "safe" pages from potentially problematic ones.
-    bgColor = QColor(0x58, 0x7f, 0xf4, 70);
-    fgColor = QColor(0x00, 0x52, 0xff);
+    bgColor = kUnalignedBgColor;
+    fgColor = kUnalignedFgColor;
   } else {
-    bgColor = QColor(0xbb, 0x00, 0xff, 40);
-    fgColor = QColor(0xbe, 0x5b, 0xec);
+    bgColor = kAlignedBgColor;
+    fgColor = kAlignedFgColor;
   }
 
   // we round inner rect to check whether content rect is empty and this is just an adapted rect.

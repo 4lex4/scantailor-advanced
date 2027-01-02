@@ -7,6 +7,9 @@
 #include <core/DefaultParams.h>
 #include <core/DefaultParamsProvider.h>
 
+#include <QLineF>
+#include <QTransform>
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 
@@ -14,8 +17,13 @@
 #include "ImageTransformation.h"
 #include "Margins.h"
 #include "Params.h"
+#include "Units.h"
 
 namespace page_layout {
+namespace {
+constexpr double kCenterSplitFactor{0.5};
+}  // namespace
+
 QRectF Utils::adaptContentRect(const ImageTransformation& xform, const QRectF& contentRect) {
   if (!contentRect.isEmpty()) {
     return contentRect;
@@ -23,7 +31,7 @@ QRectF Utils::adaptContentRect(const ImageTransformation& xform, const QRectF& c
 
   const QPointF center(xform.resultingRect().center());
   const QPointF delta(0.01, 0.01);
-  return QRectF(center - delta, center + delta);
+  return {center - delta, center + delta};
 }
 
 QSizeF Utils::calcRectSizeMM(const ImageTransformation& xform, const QRectF& rect) {
@@ -34,7 +42,7 @@ QSizeF Utils::calcRectSizeMM(const ImageTransformation& xform, const QRectF& rec
 
   const double width = virtToMm.map(horLine).length();
   const double height = virtToMm.map(verLine).length();
-  return QSizeF(width, height);
+  return {width, height};
 }
 
 void Utils::extendPolyRectWithMargins(QPolygonF& polyRect, const Margins& margins) {
@@ -69,21 +77,21 @@ Margins Utils::calcMarginsMM(const ImageTransformation& xform, const QRectF& pag
 
   const QSizeF pageSizeMm(Utils::calcRectSizeMM(xform, pageRect));
 
-  double widthMM = pageSizeMm.width() - contentSizeMm.width();
-  double heightMM = pageSizeMm.height() - contentSizeMm.height();
+  const double widthMM = pageSizeMm.width() - contentSizeMm.width();
+  const double heightMM = pageSizeMm.height() - contentSizeMm.height();
 
-  auto left = double(contentRect.left() - pageRect.left());
-  auto right = double(pageRect.right() - contentRect.right());
-  auto top = double(contentRect.top() - pageRect.top());
-  auto bottom = double(pageRect.bottom() - contentRect.bottom());
-  double hSpace = left + right;
-  double vSpace = top + bottom;
+  const double left = contentRect.left() - pageRect.left();
+  const double right = pageRect.right() - contentRect.right();
+  const double top = contentRect.top() - pageRect.top();
+  const double bottom = pageRect.bottom() - contentRect.bottom();
+  const double hSpace = left + right;
+  const double vSpace = top + bottom;
 
-  double lMM = (hSpace < 1.0) ? 0.0 : (left * widthMM / hSpace);
-  double rMM = (hSpace < 1.0) ? 0.0 : (right * widthMM / hSpace);
-  double tMM = (vSpace < 1.0) ? 0.0 : (top * heightMM / vSpace);
-  double bMM = (vSpace < 1.0) ? 0.0 : (bottom * heightMM / vSpace);
-  return Margins(lMM, tMM, rMM, bMM);
+  const double lMM = (hSpace < 1.0) ? 0.0 : (left * widthMM / hSpace);
+  const double rMM = (hSpace < 1.0) ? 0.0 : (right * widthMM / hSpace);
+  const double tMM = (vSpace < 1.0) ? 0.0 : (top * heightMM / vSpace);
+  const double bMM = (vSpace < 1.0) ? 0.0 : (bottom * heightMM / vSpace);
+  return {lMM, tMM, rMM, bMM};
 }
 
 Margins Utils::calcSoftMarginsMM(const QSizeF& hardSizeMm,
@@ -94,7 +102,7 @@ Margins Utils::calcSoftMarginsMM(const QSizeF& hardSizeMm,
                                  const QRectF& pageRect) {
   if (alignment.isNull()) {
     // This means we are not aligning this page with others.
-    return Margins();
+    return {};
   }
 
   double top = 0.0;
@@ -126,13 +134,13 @@ Margins Utils::calcSoftMarginsMM(const QSizeF& hardSizeMm,
     if (deltaWidth > .0) {
       aggLeftBorder = ((contentRectCenterXInMm / pageRectSizeMm.width()) * aggregateHardSizeMm.width())
                       - (hardSizeMm.width() / 2);
-      aggLeftBorder = qBound(.0, aggLeftBorder, deltaWidth);
+      aggLeftBorder = std::clamp(aggLeftBorder, 0.0, deltaWidth);
       aggRightBorder = deltaWidth - aggLeftBorder;
     }
     if (deltaHeight > .0) {
       aggTopBorder = ((contentRectCenterYInMm / pageRectSizeMm.height()) * aggregateHardSizeMm.height())
                      - (hardSizeMm.height() / 2);
-      aggTopBorder = qBound(.0, aggTopBorder, deltaHeight);
+      aggTopBorder = std::clamp(aggTopBorder, 0.0, deltaHeight);
       aggBottomBorder = deltaHeight - aggTopBorder;
     }
   }
@@ -153,7 +161,7 @@ Margins Utils::calcSoftMarginsMM(const QSizeF& hardSizeMm,
         right = deltaWidth;
         break;
       case Alignment::Horizontal::HCENTER:
-        left = right = 0.5 * deltaWidth;
+        left = right = kCenterSplitFactor * deltaWidth;
         break;
       case Alignment::Horizontal::RIGHT:
         left = deltaWidth;
@@ -181,7 +189,7 @@ Margins Utils::calcSoftMarginsMM(const QSizeF& hardSizeMm,
         bottom = deltaHeight;
         break;
       case Alignment::Vertical::VCENTER:
-        top = bottom = 0.5 * deltaHeight;
+        top = bottom = kCenterSplitFactor * deltaHeight;
         break;
       case Alignment::Vertical::BOTTOM:
         top = deltaHeight;
@@ -192,7 +200,7 @@ Margins Utils::calcSoftMarginsMM(const QSizeF& hardSizeMm,
         break;
     }
   }
-  return Margins(left, top, right, bottom);
+  return {left, top, right, bottom};
 }  // Utils::calcSoftMarginsMM
 
 QPolygonF Utils::calcPageRectPhys(const ImageTransformation& xform,
@@ -205,8 +213,8 @@ QPolygonF Utils::calcPageRectPhys(const ImageTransformation& xform,
   extendPolyRectWithMargins(polyMm, params.hardMarginsMM());
 
   const QSizeF hardSizeMm(QLineF(polyMm[0], polyMm[1]).length(), QLineF(polyMm[0], polyMm[3]).length());
-  Margins softMarginsMm(calcSoftMarginsMM(hardSizeMm, aggregateHardSizeMm, params.alignment(), params.contentRect(),
-                                          params.contentSizeMM(), params.pageRect()));
+  const Margins softMarginsMm(calcSoftMarginsMM(hardSizeMm, aggregateHardSizeMm, params.alignment(),
+                                                params.contentRect(), params.contentSizeMM(), params.pageRect()));
 
   extendPolyRectWithMargins(polyMm, softMarginsMm);
   return pixelsToMmTransform.inverted().map(polyMm);
@@ -246,7 +254,7 @@ Params Utils::buildDefaultParams(const Dpi& dpi) {
   unitsConverter.convert(leftMargin, topMargin, defaultParams.getUnits(), Units::MILLIMETRES);
   unitsConverter.convert(rightMargin, bottomMargin, defaultParams.getUnits(), Units::MILLIMETRES);
 
-  return Params(Margins(leftMargin, topMargin, rightMargin, bottomMargin), QRectF(), QRectF(), QSizeF(),
-                pageLayoutParams.getAlignment(), pageLayoutParams.isAutoMargins());
+  return {Margins(leftMargin, topMargin, rightMargin, bottomMargin), QRectF(), QRectF(), QSizeF(),
+          pageLayoutParams.getAlignment(), pageLayoutParams.isAutoMargins()};
 }
 }  // namespace page_layout

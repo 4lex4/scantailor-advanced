@@ -82,6 +82,6 @@ class Filter : public AbstractFilter, private NonCopyable {
   std::shared_ptr<Settings> m_settings;
   SafeDeletingQObjectPtr<OptionsWidget> m_optionsWidget;
   std::vector<PageOrderOption> m_pageOrderOptions;
-  int m_selectedPageOrder;
+  int m_selectedPageOrder{0};
 };
 }  // namespace page_layout

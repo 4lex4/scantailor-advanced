@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_PAGE_LAYOUT_GUIDE_H_
-#define SCANTAILOR_PAGE_LAYOUT_GUIDE_H_
+#pragma once
 
 #include <QDomElement>
 #include <QtCore>
@@ -14,17 +13,17 @@ class Guide {
 
   Guide(Qt::Orientation orientation, double position);
 
-  Guide(const QLineF& line);
+  explicit Guide(const QLineF& line);
 
   explicit Guide(const QDomElement& el);
 
   QDomElement toXml(QDomDocument& doc, const QString& name) const;
 
-  operator QLineF() const;
+  explicit operator QLineF() const;
 
-  Qt::Orientation getOrientation() const;
+  [[nodiscard]] Qt::Orientation getOrientation() const;
 
-  double getPosition() const;
+  [[nodiscard]] double getPosition() const;
 
   void setPosition(double position);
 
@@ -52,5 +51,3 @@ inline void Guide::setPosition(double position) {
   Guide::m_position = position;
 }
 }  // namespace page_layout
-
-#endif  // ifndef SCANTAILOR_PAGE_LAYOUT_GUIDE_H_

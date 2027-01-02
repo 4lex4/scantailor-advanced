@@ -6,24 +6,38 @@
 #include <UnitsProvider.h>
 #include <core/IconProvider.h>
 
+#include <QAbstractButton>
+#include <QButtonGroup>
+#include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QSettings>
+#include <Qt>
+#include <cassert>
+#include <memory>
+#include <qtmetamacros.h>
+#include <set>
 #include <utility>
 
 #include "../../Utils.h"
 #include "ApplyDialog.h"
+#include "PageInfo.h"
 #include "Settings.h"
+#include "Units.h"
 
 using namespace core;
 
 namespace page_layout {
-OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, const PageSelectionAccessor& pageSelectionAccessor)
+namespace {
+constexpr double kDefaultUnitStep{0.01};
+}  // namespace
+
+OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, PageSelectionAccessor pageSelectionAccessor)
     : m_settings(std::move(settings)),
-      m_pageSelectionAccessor(pageSelectionAccessor),
-      m_leftRightLinked(true),
-      m_topBottomLinked(true),
-      m_connectionManager(std::bind(&OptionsWidget::setupUiConnections, this)) {
+      m_pageSelectionAccessor(std::move(pageSelectionAccessor)),
+      m_alignmentButtonGroup(std::make_unique<QButtonGroup>(this).release()),
+      m_connectionManager([this]() { setupUiConnections(); }) {
   {
-    QSettings appSettings;
+    const QSettings appSettings;
     m_leftRightLinked = appSettings.value("margins/leftRightLinked", true).toBool();
     m_topBottomLinked = appSettings.value("margins/topBottomLinked", true).toBool();
   }
@@ -45,7 +59,6 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, const PageSelec
   Utils::mapSetValue(m_alignmentByButton, alignBottomBtn, Alignment(Alignment::Vertical::BOTTOM, Alignment::Horizontal::HCENTER));
   Utils::mapSetValue(m_alignmentByButton, alignBottomRightBtn, Alignment(Alignment::Vertical::BOTTOM, Alignment::Horizontal::RIGHT));
 
-  m_alignmentButtonGroup = new QButtonGroup(this);
   for (const auto& buttonAndAlignment : m_alignmentByButton) {
     m_alignmentButtonGroup->addButton(buttonAndAlignment.first);
   }
@@ -56,7 +69,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, const PageSelec
 OptionsWidget::~OptionsWidget() = default;
 
 void OptionsWidget::preUpdateUI(const PageInfo& pageInfo, const Margins& marginsMm, const Alignment& alignment) {
-  auto block = m_connectionManager.getScopedBlock();
+  const auto block = m_connectionManager.getScopedBlock();
 
   m_pageId = pageInfo.id();
   m_dpi = pageInfo.metadata().dpi();
@@ -115,7 +128,7 @@ void OptionsWidget::preUpdateUI(const PageInfo& pageInfo, const Margins& margins
 }  // OptionsWidget::preUpdateUI
 
 void OptionsWidget::postUpdateUI() {
-  auto block = m_connectionManager.getScopedBlock();
+  const auto block = m_connectionManager.getScopedBlock();
 
   marginsGroup->setEnabled(true);
   alignmentGroup->setEnabled(true);
@@ -137,10 +150,10 @@ void OptionsWidget::marginsSetExternally(const Margins& marginsMm) {
 }
 
 void OptionsWidget::onUnitsChanged(Units units) {
-  auto block = m_connectionManager.getScopedBlock();
+  const auto block = m_connectionManager.getScopedBlock();
 
-  int decimals;
-  double step;
+  int decimals = 0;
+  double step = 0.0;
   switch (units) {
     case Units::PIXELS:
     case Units::MILLIMETRES:
@@ -149,7 +162,7 @@ void OptionsWidget::onUnitsChanged(Units units) {
       break;
     default:
       decimals = 2;
-      step = 0.01;
+      step = kDefaultUnitStep;
       break;
   }
 
@@ -167,12 +180,12 @@ void OptionsWidget::onUnitsChanged(Units units) {
 
 void OptionsWidget::horMarginsChanged(const double val) {
   if (m_leftRightLinked) {
-    auto block = m_connectionManager.getScopedBlock();
+    const auto block = m_connectionManager.getScopedBlock();
     leftMarginSpinBox->setValue(val);
     rightMarginSpinBox->setValue(val);
   }
 
-  double dummy;
+  double dummy = 0.0;
   double leftMarginSpinBoxValue = leftMarginSpinBox->value();
   double rightMarginSpinBoxValue = rightMarginSpinBox->value();
   UnitsProvider::getInstance().convertTo(leftMarginSpinBoxValue, dummy, Units::MILLIMETRES, m_dpi);
@@ -186,12 +199,12 @@ void OptionsWidget::horMarginsChanged(const double val) {
 
 void OptionsWidget::vertMarginsChanged(const double val) {
   if (m_topBottomLinked) {
-    auto block = m_connectionManager.getScopedBlock();
+    const auto block = m_connectionManager.getScopedBlock();
     topMarginSpinBox->setValue(val);
     bottomMarginSpinBox->setValue(val);
   }
 
-  double dummy;
+  double dummy = 0.0;
   double topMarginSpinBoxValue = topMarginSpinBox->value();
   double bottomMarginSpinBoxValue = bottomMarginSpinBox->value();
   UnitsProvider::getInstance().convertTo(dummy, topMarginSpinBoxValue, Units::MILLIMETRES, m_dpi);
@@ -291,18 +304,18 @@ void OptionsWidget::alignmentButtonClicked() {
 }
 
 void OptionsWidget::showApplyMarginsDialog() {
-  auto* dialog = new ApplyDialog(this, m_pageId, m_pageSelectionAccessor);
+  auto* dialog = std::make_unique<ApplyDialog>(this, m_pageId, m_pageSelectionAccessor).release();
   dialog->setAttribute(Qt::WA_DeleteOnClose);
   dialog->setWindowTitle(tr("Apply Margins"));
-  connect(dialog, SIGNAL(accepted(const std::set<PageId>&)), this, SLOT(applyMargins(const std::set<PageId>&)));
+  connect(dialog, &ApplyDialog::accepted, this, &OptionsWidget::applyMargins);
   dialog->show();
 }
 
 void OptionsWidget::showApplyAlignmentDialog() {
-  auto* dialog = new ApplyDialog(this, m_pageId, m_pageSelectionAccessor);
+  auto* dialog = std::make_unique<ApplyDialog>(this, m_pageId, m_pageSelectionAccessor).release();
   dialog->setAttribute(Qt::WA_DeleteOnClose);
   dialog->setWindowTitle(tr("Apply Alignment"));
-  connect(dialog, SIGNAL(accepted(const std::set<PageId>&)), this, SLOT(applyAlignment(const std::set<PageId>&)));
+  connect(dialog, &ApplyDialog::accepted, this, &OptionsWidget::applyAlignment);
   dialog->show();
 }
 
@@ -346,7 +359,7 @@ void OptionsWidget::applyAlignment(const std::set<PageId>& pages) {
 }
 
 void OptionsWidget::updateMarginsDisplay() {
-  auto block = m_connectionManager.getScopedBlock();
+  const auto block = m_connectionManager.getScopedBlock();
 
   double topMarginValue = m_marginsMM.top();
   double bottomMarginValue = m_marginsMM.bottom();
@@ -371,8 +384,8 @@ void OptionsWidget::updateLinkDisplay(QToolButton* button, const bool linked) {
 }
 
 void OptionsWidget::updateAlignmentButtonsEnabled() {
-  bool enableHorizontalButtons = !m_alignment.isAutoHorizontal() ? alignWithOthersCB->isChecked() : false;
-  bool enableVerticalButtons = !m_alignment.isAutoVertical() ? alignWithOthersCB->isChecked() : false;
+  const bool enableHorizontalButtons = !m_alignment.isAutoHorizontal() ? alignWithOthersCB->isChecked() : false;
+  const bool enableVerticalButtons = !m_alignment.isAutoVertical() ? alignWithOthersCB->isChecked() : false;
 
   alignTopLeftBtn->setEnabled(enableHorizontalButtons && enableVerticalButtons);
   alignTopBtn->setEnabled(enableVerticalButtons);
@@ -396,27 +409,36 @@ void OptionsWidget::updateMarginsControlsEnabled() {
   leftRightLink->setEnabled(enabled);
 }
 
-#define CONNECT(...) m_connectionManager.addConnection(connect(__VA_ARGS__))
-
 void OptionsWidget::setupUiConnections() {
-  CONNECT(topMarginSpinBox, SIGNAL(valueChanged(double)), this, SLOT(vertMarginsChanged(double)));
-  CONNECT(bottomMarginSpinBox, SIGNAL(valueChanged(double)), this, SLOT(vertMarginsChanged(double)));
-  CONNECT(leftMarginSpinBox, SIGNAL(valueChanged(double)), this, SLOT(horMarginsChanged(double)));
-  CONNECT(rightMarginSpinBox, SIGNAL(valueChanged(double)), this, SLOT(horMarginsChanged(double)));
-  CONNECT(autoMargins, SIGNAL(toggled(bool)), this, SLOT(autoMarginsToggled(bool)));
-  CONNECT(hAlignmentModeCB, SIGNAL(currentIndexChanged(int)), this, SLOT(horizontalAlignmentModeChanged(int)));
-  CONNECT(vAlignmentModeCB, SIGNAL(currentIndexChanged(int)), this, SLOT(verticalAlignmentModeChanged(int)));
-  CONNECT(topBottomLink, SIGNAL(clicked()), this, SLOT(topBottomLinkClicked()));
-  CONNECT(leftRightLink, SIGNAL(clicked()), this, SLOT(leftRightLinkClicked()));
-  CONNECT(applyMarginsBtn, SIGNAL(clicked()), this, SLOT(showApplyMarginsDialog()));
-  CONNECT(alignWithOthersCB, SIGNAL(toggled(bool)), this, SLOT(alignWithOthersToggled()));
-  CONNECT(applyAlignmentBtn, SIGNAL(clicked()), this, SLOT(showApplyAlignmentDialog()));
+  m_connectionManager.addConnection(
+      connect(topMarginSpinBox, &QDoubleSpinBox::valueChanged, this, &OptionsWidget::vertMarginsChanged));
+  m_connectionManager.addConnection(
+      connect(bottomMarginSpinBox, &QDoubleSpinBox::valueChanged, this, &OptionsWidget::vertMarginsChanged));
+  m_connectionManager.addConnection(
+      connect(leftMarginSpinBox, &QDoubleSpinBox::valueChanged, this, &OptionsWidget::horMarginsChanged));
+  m_connectionManager.addConnection(
+      connect(rightMarginSpinBox, &QDoubleSpinBox::valueChanged, this, &OptionsWidget::horMarginsChanged));
+  m_connectionManager.addConnection(
+      connect(autoMargins, &QAbstractButton::toggled, this, &OptionsWidget::autoMarginsToggled));
+  m_connectionManager.addConnection(
+      connect(hAlignmentModeCB, &QComboBox::currentIndexChanged, this, &OptionsWidget::horizontalAlignmentModeChanged));
+  m_connectionManager.addConnection(
+      connect(vAlignmentModeCB, &QComboBox::currentIndexChanged, this, &OptionsWidget::verticalAlignmentModeChanged));
+  m_connectionManager.addConnection(
+      connect(topBottomLink, &QAbstractButton::clicked, this, &OptionsWidget::topBottomLinkClicked));
+  m_connectionManager.addConnection(
+      connect(leftRightLink, &QAbstractButton::clicked, this, &OptionsWidget::leftRightLinkClicked));
+  m_connectionManager.addConnection(
+      connect(applyMarginsBtn, &QAbstractButton::clicked, this, &OptionsWidget::showApplyMarginsDialog));
+  m_connectionManager.addConnection(
+      connect(alignWithOthersCB, &QAbstractButton::toggled, this, &OptionsWidget::alignWithOthersToggled));
+  m_connectionManager.addConnection(
+      connect(applyAlignmentBtn, &QAbstractButton::clicked, this, &OptionsWidget::showApplyAlignmentDialog));
   for (const auto& kv : m_alignmentByButton) {
-    CONNECT(kv.first, SIGNAL(clicked()), this, SLOT(alignmentButtonClicked()));
+    m_connectionManager.addConnection(
+        connect(kv.first, &QAbstractButton::clicked, this, &OptionsWidget::alignmentButtonClicked));
   }
 }
-
-#undef CONNECT
 
 bool OptionsWidget::leftRightLinked() const {
   return m_leftRightLinked;
@@ -435,7 +457,7 @@ const Alignment& OptionsWidget::alignment() const {
 }
 
 void OptionsWidget::updateAutoModeButtons() {
-  auto block = m_connectionManager.getScopedBlock();
+  const auto block = m_connectionManager.getScopedBlock();
 
   if (m_alignment.isAutoVertical() && !m_alignment.isAutoHorizontal()) {
     switch (m_alignmentByButton.at(getCheckedAlignmentButton()).horizontal()) {
@@ -482,7 +504,7 @@ void OptionsWidget::updateAlignmentModeEnabled() {
 }
 
 void OptionsWidget::setupIcons() {
-  auto& iconProvider = IconProvider::getInstance();
+  const auto& iconProvider = IconProvider::getInstance();
   topBottomLink->setIcon(iconProvider.getIcon("ver_chain"));
   leftRightLink->setIcon(iconProvider.getIcon("ver_chain"));
   alignTopLeftBtn->setIcon(iconProvider.getIcon("stock-gravity-north-west"));

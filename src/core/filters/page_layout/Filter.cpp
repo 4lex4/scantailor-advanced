@@ -7,7 +7,10 @@
 #include <filters/output/CacheDrivenTask.h>
 #include <filters/output/Task.h>
 
+#include <cassert>
+#include <memory>
 #include <utility>
+#include <vector>
 
 #include "CacheDrivenTask.h"
 #include "FilterUiInterface.h"
@@ -15,6 +18,8 @@
 #include "OptionsWidget.h"
 #include "OrderByHeightProvider.h"
 #include "OrderByWidthProvider.h"
+#include "PageOrderOption.h"
+#include "PageView.h"
 #include "Params.h"
 #include "ProjectPages.h"
 #include "ProjectReader.h"
@@ -25,8 +30,8 @@
 
 namespace page_layout {
 Filter::Filter(std::shared_ptr<ProjectPages> pages, const PageSelectionAccessor& pageSelectionAccessor)
-    : m_pages(std::move(pages)), m_settings(std::make_shared<Settings>()), m_selectedPageOrder(0) {
-  m_optionsWidget.reset(new OptionsWidget(m_settings, pageSelectionAccessor));
+    : m_pages(std::move(pages)), m_settings(std::make_shared<Settings>()) {
+  m_optionsWidget.reset(std::make_unique<OptionsWidget>(m_settings, pageSelectionAccessor).release());
 
   const PageOrderOption::ProviderPtr defaultOrder;
   const auto orderByWidth = std::make_shared<OrderByWidthProvider>(m_settings);
@@ -73,7 +78,7 @@ void Filter::preUpdateUI(FilterUiInterface* ui, const PageInfo& pageInfo) {
   const Margins marginsMm(m_settings->getHardMarginsMM(pageInfo.id()));
   const Alignment alignment(m_settings->getPageAlignment(pageInfo.id()));
   m_optionsWidget->preUpdateUI(pageInfo, marginsMm, alignment);
-  ui->setOptionsWidget(m_optionsWidget.get(), ui->Ownership::KEEP);
+  ui->setOptionsWidget(m_optionsWidget.get(), FilterUiInterface::Ownership::KEEP);
 }
 
 QDomElement Filter::saveSettings(const ProjectWriter& writer, QDomDocument& doc) const {

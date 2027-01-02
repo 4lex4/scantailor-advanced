@@ -3,16 +3,29 @@
 
 #include "OutputImageParams.h"
 
+#include <DistortionModel.h>
 #include <foundation/Utils.h>
 
 #include <cmath>
+#include <utility>
 
+#include "ColorParams.h"
+#include "DepthPerception.h"
+#include "DewarpingOptions.h"
+#include "Dpi.h"
+#include "OutputProcessingParams.h"
+#include "PictureShapeOptions.h"
+#include "SplittingOptions.h"
 #include "XmlMarshaller.h"
 #include "XmlUnmarshaller.h"
 
 using namespace foundation;
 
 namespace output {
+namespace {
+constexpr double kPartialXformEpsilon{0.0001};
+}  // namespace
+
 OutputImageParams::OutputImageParams(const QSize& outImageSize,
                                      const QRect& contentRect,
                                      ImageTransformation xform,
@@ -20,7 +33,7 @@ OutputImageParams::OutputImageParams(const QSize& outImageSize,
                                      const ColorParams& colorParams,
                                      const SplittingOptions& splittingOptions,
                                      const DewarpingOptions& dewarpingOptions,
-                                     const dewarping::DistortionModel& distortionModel,
+                                     dewarping::DistortionModel distortionModel,
                                      const DepthPerception& depthPerception,
                                      const double despeckleLevel,
                                      const PictureShapeOptions& pictureShapeOptions,
@@ -33,7 +46,7 @@ OutputImageParams::OutputImageParams(const QSize& outImageSize,
       m_colorParams(colorParams),
       m_splittingOptions(splittingOptions),
       m_pictureShapeOptions(pictureShapeOptions),
-      m_distortionModel(distortionModel),
+      m_distortionModel(std::move(distortionModel)),
       m_depthPerception(depthPerception),
       m_dewarpingOptions(dewarpingOptions),
       m_despeckleLevel(despeckleLevel),
@@ -41,7 +54,7 @@ OutputImageParams::OutputImageParams(const QSize& outImageSize,
       m_blackOnWhite(isBlackOnWhite) {
   // For historical reasons, we disregard post-cropping and post-scaling here.
   xform.setPostCropArea(QPolygonF());  // Resets post-scale as well.
-  m_partialXform = xform.transform();
+  m_partialXform = PartialXform(xform.transform());
 }
 
 OutputImageParams::OutputImageParams(const QDomElement& el)
@@ -195,6 +208,6 @@ bool OutputImageParams::PartialXform::matches(const PartialXform& other) const {
 }
 
 bool OutputImageParams::PartialXform::closeEnough(double v1, double v2) {
-  return std::fabs(v1 - v2) < 0.0001;
+  return std::fabs(v1 - v2) < kPartialXformEpsilon;
 }
 }  // namespace output

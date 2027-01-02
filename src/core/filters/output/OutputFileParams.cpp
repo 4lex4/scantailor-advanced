@@ -19,10 +19,10 @@ OutputFileParams::OutputFileParams(const QFileInfo& fileInfo) : m_size(-1), m_mo
 
 OutputFileParams::OutputFileParams(const QDomElement& el) : m_size(-1), m_modifiedTime(0) {
   if (el.hasAttribute("size")) {
-    m_size = (qint64) el.attribute("size").toLongLong();
+    m_size = el.attribute("size").toLongLong();
   }
   if (el.hasAttribute("mtime")) {
-    m_modifiedTime = (time_t) el.attribute("mtime").toLongLong();
+    m_modifiedTime = el.attribute("mtime").toLongLong();
   }
 }
 
@@ -33,7 +33,7 @@ QDomElement OutputFileParams::toXml(QDomDocument& doc, const QString& name) cons
     el.setAttribute("mtime", QString::number(m_modifiedTime));
     return el;
   } else {
-    return QDomElement();
+    return {};
   }
 }
 }  // namespace output

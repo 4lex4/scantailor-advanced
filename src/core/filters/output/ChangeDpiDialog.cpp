@@ -3,21 +3,41 @@
 
 #include "ChangeDpiDialog.h"
 
+#include <QButtonGroup>
+#include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QIntValidator>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QWidget>
+#include <algorithm>
+#include <array>
+#include <memory>
+#include <qtmetamacros.h>
+#include <set>
+#include <utility>
 
+#include "Dpi.h"
+#include "PageId.h"
 #include "PageSelectionAccessor.h"
 
 namespace output {
+namespace {
+constexpr int kMaxCustomDpiInput{ 9999 };
+constexpr int kMinValidDpi{ 72 };
+constexpr int kMaxValidDpi{ 1200 };
+}  // namespace
+
 ChangeDpiDialog::ChangeDpiDialog(QWidget* parent,
                                  const Dpi& dpi,
-                                 const PageId& curPage,
+                                 PageId curPage,
                                  const PageSelectionAccessor& pageSelectionAccessor)
     : QDialog(parent),
       m_pages(pageSelectionAccessor.allPages()),
       m_selectedPages(pageSelectionAccessor.selectedPages()),
-      m_curPage(curPage),
-      m_scopeGroup(new QButtonGroup(this)) {
+      m_curPage(std::move(curPage)),
+      m_scopeGroup(std::make_unique<QButtonGroup>(this).release()) {
   setupUi(this);
   m_scopeGroup->addButton(thisPageRB);
   m_scopeGroup->addButton(allPagesRB);
@@ -27,15 +47,15 @@ ChangeDpiDialog::ChangeDpiDialog(QWidget* parent,
     selectedPagesWidget->setEnabled(false);
   }
 
-  dpiSelector->setValidator(new QIntValidator(dpiSelector));
+  dpiSelector->setValidator(std::make_unique<QIntValidator>(dpiSelector).release());
 
-  static const int common_dpis[] = {300, 400, 600};
+  static constexpr std::array<int, 3> kCommonDpis{300, 400, 600};
 
   const int requestedDpi = std::max(dpi.horizontal(), dpi.vertical());
   m_customDpiString = QString::number(requestedDpi);
 
   int selectedIndex = -1;
-  for (const int cdpi : common_dpis) {
+  for (const int cdpi : kCommonDpis) {
     if (cdpi == requestedDpi) {
       selectedIndex = dpiSelector->count();
     }
@@ -54,12 +74,12 @@ ChangeDpiDialog::ChangeDpiDialog(QWidget* parent,
     dpiSelector->lineEdit()->setText(m_customDpiString);
     // It looks like we need to set a new validator
     // every time we make the combo box editable.
-    dpiSelector->setValidator(new QIntValidator(0, 9999, dpiSelector));
+    dpiSelector->setValidator(std::make_unique<QIntValidator>(0, kMaxCustomDpiInput, dpiSelector).release());
   }
 
-  connect(dpiSelector, SIGNAL(activated(int)), this, SLOT(dpiSelectionChanged(int)));
-  connect(dpiSelector, SIGNAL(editTextChanged(const QString&)), this, SLOT(dpiEditTextChanged(const QString&)));
-  connect(buttonBox, SIGNAL(accepted()), this, SLOT(onSubmit()));
+  connect(dpiSelector, &QComboBox::activated, this, &ChangeDpiDialog::dpiSelectionChanged);
+  connect(dpiSelector, &QComboBox::editTextChanged, this, &ChangeDpiDialog::dpiEditTextChanged);
+  connect(buttonBox, &QDialogButtonBox::accepted, this, &ChangeDpiDialog::onSubmit);
 }
 
 ChangeDpiDialog::~ChangeDpiDialog() = default;
@@ -71,7 +91,7 @@ void ChangeDpiDialog::dpiSelectionChanged(const int index) {
     dpiSelector->lineEdit()->selectAll();
     // It looks like we need to set a new validator
     // every time we make the combo box editable.
-    dpiSelector->setValidator(new QIntValidator(0, 9999, dpiSelector));
+    dpiSelector->setValidator(std::make_unique<QIntValidator>(0, kMaxCustomDpiInput, dpiSelector).release());
   }
 }
 
@@ -89,12 +109,12 @@ void ChangeDpiDialog::onSubmit() {
   }
 
   const int dpi = dpiStr.toInt();
-  if (dpi < 72) {
+  if (dpi < kMinValidDpi) {
     QMessageBox::warning(this, tr("Error"), tr("DPI is too low!"));
     return;
   }
 
-  if (dpi > 1200) {
+  if (dpi > kMaxValidDpi) {
     QMessageBox::warning(this, tr("Error"), tr("DPI is too high!"));
     return;
   }

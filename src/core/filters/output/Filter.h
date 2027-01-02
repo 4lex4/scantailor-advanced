@@ -71,6 +71,6 @@ class Filter : public AbstractFilter, private NonCopyable {
   PictureZonePropFactory m_pictureZonePropFactory;
   FillZonePropFactory m_fillZonePropFactory;
   std::vector<PageOrderOption> m_pageOrderOptions;
-  int m_selectedPageOrder;
+  int m_selectedPageOrder{ 0 };
 };
 }  // namespace output

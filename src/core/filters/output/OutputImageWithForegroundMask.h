@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_OUTPUT_OUTPUTIMAGEWITHFOREGROUNDMASK_H_
-#define SCANTAILOR_OUTPUT_OUTPUTIMAGEWITHFOREGROUNDMASK_H_
+#pragma once
 
 #include <imageproc/BinaryImage.h>
 
@@ -20,13 +19,13 @@ class OutputImageWithForegroundMask : public OutputImagePlain, public virtual Ou
 
   OutputImageWithForegroundMask() = default;
 
-  OutputImageWithForegroundMask(const QImage& image, const imageproc::BinaryImage& mask, ForegroundType type);
+  OutputImageWithForegroundMask(const QImage& image, imageproc::BinaryImage mask, ForegroundType type);
 
-  bool isNull() const override;
+  [[nodiscard]] bool isNull() const override;
 
-  QImage getForegroundImage() const override;
+  [[nodiscard]] QImage getForegroundImage() const override;
 
-  QImage getBackgroundImage() const override;
+  [[nodiscard]] QImage getBackgroundImage() const override;
 
  protected:
   static ForegroundType getForegroundType(const QImage& foregroundImage);
@@ -36,6 +35,3 @@ class OutputImageWithForegroundMask : public OutputImagePlain, public virtual Ou
   ForegroundType m_foregroundType = ForegroundType::COLOR;
 };
 }  // namespace output
-
-
-#endif  // SCANTAILOR_OUTPUT_OUTPUTIMAGEWITHFOREGROUNDMASK_H_

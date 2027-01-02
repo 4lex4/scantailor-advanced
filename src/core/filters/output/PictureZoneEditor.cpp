@@ -3,23 +3,41 @@
 
 #include "PictureZoneEditor.h"
 
+#include <BinaryImage.h>
 #include <Constants.h>
 #include <GrayImage.h>
 #include <Transform.h>
 
+#include <QDialog>
+#include <QObject>
 #include <QPainter>
+#include <QPoint>
 #include <QPointer>
+#include <QPolygonF>
+#include <QRgb>
+#include <QSize>
+#include <QTimer>
+#include <Qt>
+#include <cmath>
+#include <memory>
+#include <qtmetamacros.h>
 #include <utility>
 
+#include "AbstractCommand.h"
 #include "BackgroundExecutor.h"
+#include "EditableSpline.h"
+#include "ImagePixmapUnion.h"
 #include "ImagePresentation.h"
-#include "ImageTransformation.h"
 #include "OutputMargins.h"
+#include "PageId.h"
 #include "PictureLayerProperty.h"
 #include "PictureZonePropDialog.h"
 #include "PixmapRenderer.h"
+#include "PropertySet.h"
+#include "SerializableSpline.h"
 #include "Settings.h"
 #include "Zone.h"
+#include "ZoneEditorBase.h"
 #include "ZoneSet.h"
 
 namespace output {
@@ -31,7 +49,7 @@ class PictureZoneEditor::MaskTransformTask : public AbstractCommand<std::shared_
                                              public QObject {
  public:
   MaskTransformTask(PictureZoneEditor* zoneEditor,
-                    const BinaryImage& mask,
+                    BinaryImage mask,
                     const QTransform& xform,
                     const QSize& targetSize);
 
@@ -71,7 +89,7 @@ class PictureZoneEditor::MaskTransformTask : public AbstractCommand<std::shared_
 
 PictureZoneEditor::PictureZoneEditor(const QImage& image,
                                      const ImagePixmapUnion& downscaledImage,
-                                     const imageproc::BinaryImage& pictureMask,
+                                     imageproc::BinaryImage pictureMask,
                                      const QTransform& imageToVirt,
                                      const QPolygonF& virtDisplayArea,
                                      const PageId& pageId,
@@ -79,17 +97,19 @@ PictureZoneEditor::PictureZoneEditor(const QImage& image,
     : ZoneEditorBase(image, downscaledImage, ImagePresentation(imageToVirt, virtDisplayArea), OutputMargins()),
       m_dragHandler(*this),
       m_zoomHandler(*this),
-      m_origPictureMask(pictureMask),
-      m_pictureMaskAnimationPhase(270),
+      m_origPictureMask(std::move(pictureMask)),
       m_pageId(pageId),
       m_settings(std::move(settings)) {
+  constexpr int kAnimateIntervalMs{ 120 };
+  constexpr int kRebuildIntervalMs{ 150 };
+
   zones().setDefaultProperties(m_settings->defaultPictureZoneProperties());
 
   setMouseTracking(true);
 
   context().setShowPropertiesCommand(
       [this](const auto& command) {showPropertiesDialog(command);});
-  connect(&zones(), SIGNAL(committed()), SLOT(commitZones()));
+  connect(&zones(), &EditableZoneSet::committed, this, &PictureZoneEditor::commitZones);
 
   makeLastFollower(*context().createDefaultInteraction());
 
@@ -101,16 +121,16 @@ PictureZoneEditor::PictureZoneEditor(const QImage& image,
   rootInteractionHandler().makeLastFollower(m_dragHandler);
   rootInteractionHandler().makeLastFollower(m_zoomHandler);
 
-  connect(&m_pictureMaskAnimateTimer, SIGNAL(timeout()), SLOT(advancePictureMaskAnimation()));
+  connect(&m_pictureMaskAnimateTimer, &QTimer::timeout, this, &PictureZoneEditor::advancePictureMaskAnimation);
   m_pictureMaskAnimateTimer.setSingleShot(true);
-  m_pictureMaskAnimateTimer.setInterval(120);
+  m_pictureMaskAnimateTimer.setInterval(kAnimateIntervalMs);
 
-  connect(&m_pictureMaskRebuildTimer, SIGNAL(timeout()), SLOT(initiateBuildingScreenPictureMask()));
+  connect(&m_pictureMaskRebuildTimer, &QTimer::timeout, this, &PictureZoneEditor::initiateBuildingScreenPictureMask);
   m_pictureMaskRebuildTimer.setSingleShot(true);
-  m_pictureMaskRebuildTimer.setInterval(150);
+  m_pictureMaskRebuildTimer.setInterval(kRebuildIntervalMs);
 
   for (const Zone& zone : m_settings->pictureZonesForPage(pageId)) {
-    auto spline = std::make_shared<EditableSpline>(zone.spline());
+    const auto spline = std::make_shared<EditableSpline>(zone.spline());
     zones().addZone(spline, zone.properties());
   }
 }
@@ -151,7 +171,9 @@ void PictureZoneEditor::onPaint(QPainter& painter, [[maybe_unused]] const Intera
 }
 
 void PictureZoneEditor::advancePictureMaskAnimation() {
-  m_pictureMaskAnimationPhase = (m_pictureMaskAnimationPhase + 40) % 360;
+  constexpr int kPhaseStepDegrees{ 40 };
+  constexpr int kFullCircleDegrees{ 360 };
+  m_pictureMaskAnimationPhase = (m_pictureMaskAnimationPhase + kPhaseStepDegrees) % kFullCircleDegrees;
   update();
 }
 
@@ -195,7 +217,7 @@ void PictureZoneEditor::initiateBuildingScreenPictureMask() {
 void PictureZoneEditor::screenPictureMaskBuilt(const QPoint& origin, const QImage& mask) {
   m_screenPictureMask = QPixmap::fromImage(mask);
   m_screenPictureMaskOrigin = origin;
-  m_pictureMaskAnimationPhase = 270;
+  m_pictureMaskAnimationPhase = kInitialAnimationPhase;
 
   m_maskTransformTask.reset();
   update();
@@ -213,7 +235,7 @@ void PictureZoneEditor::paintOverPictureMask(QPainter& painter) {
 
   // First pass: ERASER1
   for (const EditableZoneSet::Zone& zone : zones()) {
-    if (zone.properties()->locateOrDefault<PLP>()->layer() == PLP::ERASER1) {
+    if (zone.properties()->locateOrDefault<PLP>()->layer() == PLP::Layer::ERASER1) {
       painter.drawPolygon(zone.spline()->toPolygon(), Qt::WindingFill);
     }
   }
@@ -222,7 +244,7 @@ void PictureZoneEditor::paintOverPictureMask(QPainter& painter) {
 
   // Second pass: PAINTER2
   for (const EditableZoneSet::Zone& zone : zones()) {
-    if (zone.properties()->locateOrDefault<PLP>()->layer() == PLP::PAINTER2) {
+    if (zone.properties()->locateOrDefault<PLP>()->layer() == PLP::Layer::PAINTER2) {
       painter.drawPolygon(zone.spline()->toPolygon(), Qt::WindingFill);
     }
   }
@@ -231,7 +253,7 @@ void PictureZoneEditor::paintOverPictureMask(QPainter& painter) {
 
   // Third pass: ERASER3
   for (const EditableZoneSet::Zone& zone : zones()) {
-    if (zone.properties()->locateOrDefault<PLP>()->layer() == PLP::ERASER3) {
+    if (zone.properties()->locateOrDefault<PLP>()->layer() == PLP::Layer::ERASER3) {
       painter.drawPolygon(zone.spline()->toPolygon(), Qt::WindingFill);
     }
   }
@@ -246,7 +268,7 @@ void PictureZoneEditor::showPropertiesDialog(const EditableZoneSet::Zone& zone) 
   // We can't connect to the update() slot directly, as since some time,
   // Qt ignores such update requests on inactive windows.  Updating
   // it through a proxy slot does work though.
-  connect(&dialog, SIGNAL(updated()), SLOT(updateRequested()));
+  connect(&dialog, &PictureZonePropDialog::updated, this, &PictureZoneEditor::updateRequested);
 
   if (dialog.exec() == QDialog::Accepted) {
     zones().setDefaultProperties(*zone.properties());
@@ -277,10 +299,13 @@ void PictureZoneEditor::updateRequested() {
 /*============================= MaskTransformTask ===============================*/
 
 PictureZoneEditor::MaskTransformTask::MaskTransformTask(PictureZoneEditor* zoneEditor,
-                                                        const BinaryImage& mask,
+                                                        BinaryImage mask,
                                                         const QTransform& xform,
                                                         const QSize& targetSize)
-    : m_result(std::make_shared<Result>(zoneEditor)), m_origMask(mask), m_xform(xform), m_targetSize(targetSize) {}
+    : m_result(std::make_shared<Result>(zoneEditor)),
+      m_origMask(std::move(mask)),
+      m_xform(xform),
+      m_targetSize(targetSize) {}
 
 std::shared_ptr<AbstractCommand<void>> PictureZoneEditor::MaskTransformTask::operator()() {
   if (isCancelled()) {
@@ -290,12 +315,12 @@ std::shared_ptr<AbstractCommand<void>> PictureZoneEditor::MaskTransformTask::ope
   const QRect targetRect(
       m_xform.map(QRectF(m_origMask.rect())).boundingRect().toRect().intersected(QRect(QPoint(0, 0), m_targetSize)));
 
-  QImage grayMask(transformToGray(m_origMask.toQImage(), m_xform, targetRect, OutsidePixels::assumeWeakColor(Qt::black),
-                                  QSizeF(0.0, 0.0)));
+  const GrayImage grayMask(transformToGray(m_origMask.toQImage(), m_xform, targetRect,
+                                           OutsidePixels::assumeWeakColor(Qt::black), QSizeF(0.0, 0.0)));
 
   QImage mask(grayMask.size(), QImage::Format_ARGB32_Premultiplied);
   mask.fill(maskColor);
-  mask.setAlphaChannel(grayMask);
+  mask.setAlphaChannel(grayMask.toQImage());
 
   m_result->setData(targetRect.topLeft(), mask);
   return m_result;

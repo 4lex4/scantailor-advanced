@@ -17,7 +17,7 @@ QString despeckleLevelToString(const DespeckleLevel level) {
     case DespeckleLevel::AGGRESSIVE:
       return "aggressive";
   }
-  return QString();
+  return {};
 }
 
 DespeckleLevel despeckleLevelFromString(const QString& str) {

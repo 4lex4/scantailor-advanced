@@ -3,7 +3,11 @@
 
 #include "DespeckleState.h"
 
+#include <BWColor.h>
+#include <ImageBits.h>
 #include <RasterOp.h>
+
+#include <cstdint>
 
 #include "DebugImages.h"
 #include "Despeckle.h"
@@ -23,7 +27,7 @@ DespeckleState::DespeckleState(const QImage& output,
 }
 
 DespeckleVisualization DespeckleState::visualize() const {
-  return DespeckleVisualization(m_everythingMixed, m_speckles, m_dpi);
+  return {m_everythingMixed, m_speckles, m_dpi};
 }
 
 DespeckleState DespeckleState::redespeckle(const double level, const TaskStatus& status, DebugImages* dbg) const {
@@ -59,20 +63,25 @@ QImage DespeckleState::overlaySpeckles(const QImage& mixed, const imageproc::Bin
     return result;
   }
 
-  auto* resultLine = (uint32_t*) result.bits();
+  constexpr std::uint32_t kWordShift{ 5U };
+  constexpr std::uint32_t kWordMask{ 31U };
+  constexpr std::uint32_t kMsb{ std::uint32_t{ 1U } << 31U };
+  constexpr std::uint32_t kOpaqueBlack{ 0xff000000U };
+
+  auto* resultLine = imageproc::pixelData<std::uint32_t>(result);
   const int resultStride = result.bytesPerLine() / 4;
 
-  const uint32_t* specklesLine = speckles.data();
+  const std::uint32_t* specklesLine = speckles.data();
   const int specklesStride = speckles.wordsPerLine();
-  const uint32_t msb = uint32_t{1} << 31;
 
   const int width = result.width();
   const int height = result.height();
 
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
-      if (specklesLine[x >> 5] & (msb >> (x & 31))) {
-        resultLine[x] = 0xff000000;  // opaque black
+      const auto pixelIndex = static_cast<std::uint32_t>(x);
+      if (specklesLine[pixelIndex >> kWordShift] & (kMsb >> (pixelIndex & kWordMask))) {
+        resultLine[x] = kOpaqueBlack;  // opaque black
       }
     }
     resultLine += resultStride;
@@ -89,20 +98,25 @@ QImage DespeckleState::overlaySpeckles(const QImage& mixed, const imageproc::Bin
 BinaryImage DespeckleState::extractBW(const QImage& mixed) {
   BinaryImage result(mixed.size(), BWColor::WHITE);
 
-  const auto* mixedLine = (const uint32_t*) mixed.bits();
+  constexpr std::uint32_t kWordShift{ 5U };
+  constexpr std::uint32_t kWordMask{ 31U };
+  constexpr std::uint32_t kMsb{ std::uint32_t{ 1U } << 31U };
+  constexpr std::uint32_t kOpaqueBlack{ 0xff000000U };
+
+  const auto* mixedLine = imageproc::pixelData<std::uint32_t>(mixed);
   const int mixedStride = mixed.bytesPerLine() / 4;
 
-  uint32_t* resultLine = result.data();
+  std::uint32_t* resultLine = result.data();
   const int resultStride = result.wordsPerLine();
-  const uint32_t msb = uint32_t{1} << 31;
 
   const int width = result.width();
   const int height = result.height();
 
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
-      if (mixedLine[x] == 0xff000000) {
-        resultLine[x >> 5] |= msb >> (x & 31);
+      if (mixedLine[x] == kOpaqueBlack) {
+        const auto pixelIndex = static_cast<std::uint32_t>(x);
+        resultLine[pixelIndex >> kWordShift] |= kMsb >> (pixelIndex & kWordMask);
       }
     }
     mixedLine += mixedStride;

@@ -18,7 +18,7 @@ class Settings;
 
 class CacheDrivenTask : private NonCopyable {
  public:
-  CacheDrivenTask(std::shared_ptr<Settings> settings, const OutputFileNameGenerator& outFileNameGen);
+  CacheDrivenTask(std::shared_ptr<Settings> settings, OutputFileNameGenerator outFileNameGen);
 
   virtual ~CacheDrivenTask();
 

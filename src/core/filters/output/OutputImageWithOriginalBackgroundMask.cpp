@@ -3,17 +3,30 @@
 
 #include "OutputImageWithOriginalBackgroundMask.h"
 
+#include <imageproc/BWColor.h>
+#include <imageproc/BinaryThreshold.h>
 #include <imageproc/Dpm.h>
 #include <imageproc/ImageCombination.h>
+
+#include <memory>
+#include <utility>
+
+#include "ForegroundType.h"
+#include "OutputImageWithForegroundMask.h"
 
 using namespace imageproc;
 
 namespace output {
+namespace {
+constexpr int kMaxWhiteThreshold{255};
+}  // namespace
+
 OutputImageWithOriginalBackgroundMask::OutputImageWithOriginalBackgroundMask(const QImage& image,
                                                                              const BinaryImage& foregroundMask,
                                                                              ForegroundType foregroundType,
-                                                                             const BinaryImage& backgroundMask)
-    : OutputImageWithForegroundMask(image, foregroundMask, foregroundType), m_backgroundMask(backgroundMask) {}
+                                                                             BinaryImage backgroundMask)
+    : OutputImageWithForegroundMask(image, foregroundMask, foregroundType),
+      m_backgroundMask(std::move(backgroundMask)) {}
 
 bool OutputImageWithOriginalBackgroundMask::isNull() const {
   return OutputImageWithForegroundMask::isNull() || m_backgroundMask.isNull();
@@ -39,8 +52,8 @@ std::unique_ptr<OutputImageWithOriginalBackgroundMask> OutputImageWithOriginalBa
     return std::make_unique<OutputImageWithOriginalBackgroundMask>();
   }
 
-  BinaryImage foregroundMask = BinaryImage(originalBackground, BinaryThreshold(255)).inverted();
-  BinaryImage backgroundMask = BinaryImage(originalBackground, BinaryThreshold(1));
+  const BinaryImage foregroundMask = BinaryImage(originalBackground, BinaryThreshold(kMaxWhiteThreshold)).inverted();
+  const BinaryImage backgroundMask = BinaryImage(originalBackground, BinaryThreshold(1));
 
   QImage image(originalBackground);
   combineImages(image, foregroundImage, foregroundMask);

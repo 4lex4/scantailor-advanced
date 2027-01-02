@@ -24,12 +24,12 @@ class OutputFileParams {
 
   QDomElement toXml(QDomDocument& doc, const QString& name) const;
 
-  bool isValid() const;
+  [[nodiscard]] bool isValid() const;
 
   /**
    * \brief Returns true if it's likely we have two identical files.
    */
-  bool matches(const OutputFileParams& other) const;
+  [[nodiscard]] bool matches(const OutputFileParams& other) const;
 
  private:
   qint64 m_size;

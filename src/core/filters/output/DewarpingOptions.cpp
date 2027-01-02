@@ -5,6 +5,8 @@
 
 #include <foundation/Utils.h>
 
+#include <QDomDocument>
+#include <QDomElement>
 #include <cassert>
 
 using namespace foundation;
@@ -59,6 +61,6 @@ QString DewarpingOptions::formatDewarpingMode(DewarpingMode mode) {
   }
 
   assert(!"Unreachable");
-  return QString();
+  return {};
 }
 }  // namespace output

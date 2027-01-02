@@ -3,9 +3,16 @@
 
 #include "PictureZonePropDialog.h"
 
+#include <QDialog>
+#include <QObject>
+#include <QRadioButton>
+#include <QWidget>
+#include <memory>
+#include <qtmetamacros.h>
 #include <utility>
 
 #include "PictureLayerProperty.h"
+#include "PropertySet.h"
 
 namespace output {
 PictureZonePropDialog::PictureZonePropDialog(std::shared_ptr<PropertySet> props, QWidget* parent)
@@ -13,34 +20,34 @@ PictureZonePropDialog::PictureZonePropDialog(std::shared_ptr<PropertySet> props,
   ui.setupUi(this);
 
   switch (m_props->locateOrDefault<PictureLayerProperty>()->layer()) {
-    case PictureLayerProperty::NO_OP:
+    case PictureLayerProperty::Layer::NO_OP:
       break;
-    case PictureLayerProperty::ERASER1:
+    case PictureLayerProperty::Layer::ERASER1:
       ui.eraser1->setChecked(true);
       break;
-    case PictureLayerProperty::PAINTER2:
+    case PictureLayerProperty::Layer::PAINTER2:
       ui.painter2->setChecked(true);
       break;
-    case PictureLayerProperty::ERASER3:
+    case PictureLayerProperty::Layer::ERASER3:
       ui.eraser3->setChecked(true);
       break;
   }
 
-  connect(ui.eraser1, SIGNAL(toggled(bool)), SLOT(itemToggled(bool)));
-  connect(ui.painter2, SIGNAL(toggled(bool)), SLOT(itemToggled(bool)));
-  connect(ui.eraser3, SIGNAL(toggled(bool)), SLOT(itemToggled(bool)));
+  connect(ui.eraser1, &QRadioButton::toggled, this, &PictureZonePropDialog::itemToggled);
+  connect(ui.painter2, &QRadioButton::toggled, this, &PictureZonePropDialog::itemToggled);
+  connect(ui.eraser3, &QRadioButton::toggled, this, &PictureZonePropDialog::itemToggled);
 }
 
 void PictureZonePropDialog::itemToggled([[maybe_unused]] bool selected) {
-  PictureLayerProperty::Layer layer = PictureLayerProperty::NO_OP;
+  PictureLayerProperty::Layer layer = PictureLayerProperty::Layer::NO_OP;
 
-  QObject* const obj = sender();
+  const QObject* const obj = sender();
   if (obj == ui.eraser1) {
-    layer = PictureLayerProperty::ERASER1;
+    layer = PictureLayerProperty::Layer::ERASER1;
   } else if (obj == ui.painter2) {
-    layer = PictureLayerProperty::PAINTER2;
+    layer = PictureLayerProperty::Layer::PAINTER2;
   } else if (obj == ui.eraser3) {
-    layer = PictureLayerProperty::ERASER3;
+    layer = PictureLayerProperty::Layer::ERASER3;
   }
 
   m_props->locateOrCreate<PictureLayerProperty>()->setLayer(layer);

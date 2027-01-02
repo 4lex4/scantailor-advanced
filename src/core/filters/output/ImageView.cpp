@@ -3,7 +3,13 @@
 
 #include "ImageView.h"
 
+#include <QImage>
+#include <QRectF>
+#include <QTransform>
+
+#include "ImagePixmapUnion.h"
 #include "ImagePresentation.h"
+#include "ImageViewBase.h"
 #include "OutputMargins.h"
 
 namespace output {

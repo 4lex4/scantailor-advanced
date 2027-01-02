@@ -3,6 +3,11 @@
 
 #include "ColorParams.h"
 
+#include <QDomDocument>
+#include <QDomElement>
+#include <QString>
+#include <QStringLiteral>
+
 namespace output {
 ColorParams::ColorParams(const QDomElement& el)
     : m_colorMode(parseColorMode(el.attribute("colorMode"))),
@@ -18,9 +23,7 @@ QDomElement ColorParams::toXml(QDomDocument& doc, const QString& name) const {
 }
 
 ColorMode ColorParams::parseColorMode(const QString& str) {
-  if (str == "bw") {
-    return ColorMode::BLACK_AND_WHITE;
-  } else if (str == "colorOrGray") {
+  if (str == "colorOrGray") {
     return ColorMode::COLOR_GRAYSCALE;
   } else if (str == "mixed") {
     return ColorMode::MIXED;
@@ -31,10 +34,13 @@ ColorMode ColorParams::parseColorMode(const QString& str) {
 
 QString ColorParams::formatColorMode(const ColorMode mode) {
   switch (mode) {
-    case ColorMode::BLACK_AND_WHITE:   return QStringLiteral("bw");
-    case ColorMode::COLOR_GRAYSCALE:   return QStringLiteral("colorOrGray");
-    case ColorMode::MIXED:             return QStringLiteral("mixed");
+    case ColorMode::BLACK_AND_WHITE:
+      return QStringLiteral("bw");
+    case ColorMode::COLOR_GRAYSCALE:
+      return QStringLiteral("colorOrGray");
+    case ColorMode::MIXED:
+      return QStringLiteral("mixed");
   }
-  return QString();
+  return {};
 }
 }  // namespace output

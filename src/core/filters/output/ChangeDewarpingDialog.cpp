@@ -3,20 +3,31 @@
 
 #include "ChangeDewarpingDialog.h"
 
+#include <QButtonGroup>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QWidget>
+#include <memory>
+#include <qtmetamacros.h>
+#include <set>
+#include <utility>
+
+#include "DewarpingOptions.h"
+#include "PageId.h"
 #include "PageSelectionAccessor.h"
 
 namespace output {
 ChangeDewarpingDialog::ChangeDewarpingDialog(QWidget* parent,
-                                             const PageId& curPage,
+                                             PageId curPage,
                                              const DewarpingOptions& dewarpingOptions,
                                              const PageSelectionAccessor& pageSelectionAccessor)
     : QDialog(parent),
       m_pages(pageSelectionAccessor.allPages()),
       m_selectedPages(pageSelectionAccessor.selectedPages()),
-      m_curPage(curPage),
+      m_curPage(std::move(curPage)),
       m_dewarpingMode(dewarpingOptions.dewarpingMode()),
       m_dewarpingOptions(dewarpingOptions),
-      m_scopeGroup(new QButtonGroup(this)) {
+      m_scopeGroup(std::make_unique<QButtonGroup>(this).release()) {
 
   ui.setupUi(this);
   m_scopeGroup->addButton(ui.thisPageRB);
@@ -48,7 +59,7 @@ ChangeDewarpingDialog::ChangeDewarpingDialog(QWidget* parent,
   connect(ui.manualRB, &QRadioButton::clicked, this, [this]() { m_dewarpingMode = DewarpingMode::MANUAL; });
   connect(ui.marginalRB, &QRadioButton::clicked, this, [this]() { m_dewarpingMode = DewarpingMode::MARGINAL; });
 
-  connect(ui.buttonBox, SIGNAL(accepted()), this, SLOT(onSubmit()));
+  connect(ui.buttonBox, &QDialogButtonBox::accepted, this, &ChangeDewarpingDialog::onSubmit);
 }
 
 ChangeDewarpingDialog::~ChangeDewarpingDialog() = default;

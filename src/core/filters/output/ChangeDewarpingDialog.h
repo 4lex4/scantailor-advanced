@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_OUTPUT_CHANGEDEWARPINGDIALOG_H_
-#define SCANTAILOR_OUTPUT_CHANGEDEWARPINGDIALOG_H_
+#pragma once
 
 #include <QButtonGroup>
 #include <QDialog>
@@ -22,7 +21,7 @@ class ChangeDewarpingDialog : public QDialog {
   Q_OBJECT
  public:
   ChangeDewarpingDialog(QWidget* parent,
-                        const PageId& curPage,
+                        PageId curPage,
                         const DewarpingOptions& dewarpingOptions,
                         const PageSelectionAccessor& pageSelectionAccessor);
 
@@ -37,7 +36,7 @@ class ChangeDewarpingDialog : public QDialog {
   void onSubmit();
 
  private:
-  Ui::ChangeDewarpingDialog ui;
+  Ui::ChangeDewarpingDialog ui{};
   PageSequence m_pages;
   std::set<PageId> m_selectedPages;
   PageId m_curPage;
@@ -46,4 +45,3 @@ class ChangeDewarpingDialog : public QDialog {
   QButtonGroup* m_scopeGroup;
 };
 }  // namespace output
-#endif  // ifndef SCANTAILOR_OUTPUT_CHANGEDEWARPINGDIALOG_H_

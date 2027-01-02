@@ -3,11 +3,26 @@
 
 #include "Settings.h"
 
+#include <DistortionModel.h>
+
+#include <QMutexLocker>
+#include <Qt>
+#include <memory>
+
 #include "../../Utils.h"
 #include "AbstractRelinker.h"
+#include "ColorParams.h"
+#include "DepthPerception.h"
+#include "DewarpingOptions.h"
+#include "Dpi.h"
 #include "FillColorProperty.h"
+#include "OutputParams.h"
+#include "OutputProcessingParams.h"
 #include "PictureLayerProperty.h"
+#include "PictureShapeOptions.h"
 #include "RelinkablePath.h"
+#include "SplittingOptions.h"
+#include "ZoneSet.h"
 
 using namespace core;
 
@@ -87,7 +102,7 @@ Params Settings::getParams(const PageId& pageId) const {
   if (it != m_perPageParams.end()) {
     return it->second;
   } else {
-    return Params();
+    return {};
   }
 }
 
@@ -228,7 +243,7 @@ ZoneSet Settings::pictureZonesForPage(const PageId& pageId) const {
   if (it != m_perPagePictureZones.end()) {
     return it->second;
   } else {
-    return ZoneSet();
+    return {};
   }
 }
 
@@ -239,7 +254,7 @@ ZoneSet Settings::fillZonesForPage(const PageId& pageId) const {
   if (it != m_perPageFillZones.end()) {
     return it->second;
   } else {
-    return ZoneSet();
+    return {};
   }
 }
 
@@ -275,7 +290,7 @@ void Settings::setDefaultFillZoneProperties(const PropertySet& props) {
 
 PropertySet Settings::initialPictureZoneProps() {
   PropertySet props;
-  props.locateOrCreate<PictureLayerProperty>()->setLayer(PictureLayerProperty::PAINTER2);
+  props.locateOrCreate<PictureLayerProperty>()->setLayer(PictureLayerProperty::Layer::PAINTER2);
   return props;
 }
 
@@ -292,7 +307,7 @@ OutputProcessingParams Settings::getOutputProcessingParams(const PageId& pageId)
   if (it != m_perPageOutputProcessingParams.end()) {
     return it->second;
   } else {
-    return OutputProcessingParams();
+    return {};
   }
 }
 

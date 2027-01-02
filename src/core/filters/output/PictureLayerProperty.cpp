@@ -4,12 +4,12 @@
 #include "PictureLayerProperty.h"
 
 #include <QDomDocument>
+#include <memory>
 
+#include "Property.h"
 #include "PropertyFactory.h"
 
 namespace output {
-const char PictureLayerProperty::m_propertyName[] = "PictureZoneProperty";
-
 PictureLayerProperty::PictureLayerProperty(const QDomElement& el) : m_layer(layerFromString(el.attribute("layer"))) {}
 
 void PictureLayerProperty::registerIn(PropertyFactory& factory) {
@@ -33,13 +33,13 @@ std::shared_ptr<Property> PictureLayerProperty::construct(const QDomElement& el)
 
 PictureLayerProperty::Layer PictureLayerProperty::layerFromString(const QString& str) {
   if (str == "eraser1") {
-    return ERASER1;
+    return Layer::ERASER1;
   } else if (str == "painter2") {
-    return PAINTER2;
+    return Layer::PAINTER2;
   } else if (str == "eraser3") {
-    return ERASER3;
+    return Layer::ERASER3;
   } else {
-    return NO_OP;
+    return Layer::NO_OP;
   }
 }
 
@@ -47,13 +47,13 @@ QString PictureLayerProperty::layerToString(Layer layer) {
   QString str;
 
   switch (layer) {
-    case ERASER1:
+    case Layer::ERASER1:
       str = "eraser1";
       break;
-    case PAINTER2:
+    case Layer::PAINTER2:
       str = "painter2";
       break;
-    case ERASER3:
+    case Layer::ERASER3:
       str = "eraser3";
       break;
     default:

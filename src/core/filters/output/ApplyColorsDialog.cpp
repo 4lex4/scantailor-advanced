@@ -3,17 +3,27 @@
 
 #include "ApplyColorsDialog.h"
 
+#include <QButtonGroup>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QWidget>
+#include <memory>
+#include <qtmetamacros.h>
+#include <set>
+#include <utility>
+
+#include "PageId.h"
 #include "PageSelectionAccessor.h"
 
 namespace output {
 ApplyColorsDialog::ApplyColorsDialog(QWidget* parent,
-                                     const PageId& curPage,
+                                     PageId curPage,
                                      const PageSelectionAccessor& pageSelectionAccessor)
     : QDialog(parent),
       m_pages(pageSelectionAccessor.allPages()),
       m_selectedPages(pageSelectionAccessor.selectedPages()),
-      m_curPage(curPage),
-      m_scopeGroup(new QButtonGroup(this)) {
+      m_curPage(std::move(curPage)),
+      m_scopeGroup(std::make_unique<QButtonGroup>(this).release()) {
   setupUi(this);
   m_scopeGroup->addButton(thisPageRB);
   m_scopeGroup->addButton(allPagesRB);
@@ -24,7 +34,7 @@ ApplyColorsDialog::ApplyColorsDialog(QWidget* parent,
     selectedPagesHint->setEnabled(false);
   }
 
-  connect(buttonBox, SIGNAL(accepted()), this, SLOT(onSubmit()));
+  connect(buttonBox, &QDialogButtonBox::accepted, this, &ApplyColorsDialog::onSubmit);
 }
 
 ApplyColorsDialog::~ApplyColorsDialog() = default;

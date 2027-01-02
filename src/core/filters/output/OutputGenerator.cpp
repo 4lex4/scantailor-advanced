@@ -4,11 +4,13 @@
 #include "OutputGenerator.h"
 
 #include <AdjustBrightness.h>
+#include <BWColor.h>
 #include <Binarize.h>
 #include <BlackOnWhiteEstimator.h>
-#include <ConnCompEraser.h>
+#include <Connectivity.h>
 #include <ConnectivityMap.h>
 #include <Constants.h>
+#include <Curve.h>
 #include <CylindricalSurfaceDewarper.h>
 #include <Despeckle.h>
 #include <DewarpingPointMapper.h>
@@ -16,6 +18,7 @@
 #include <DrawOver.h>
 #include <GrayRasterOp.h>
 #include <Grayscale.h>
+#include <ImageBits.h>
 #include <InfluenceMap.h>
 #include <Morphology.h>
 #include <OrthogonalRotation.h>
@@ -44,11 +47,25 @@
 #include <QPainterPath>
 #include <QPointF>
 #include <QPolygonF>
+#include <QRgb>
 #include <QSize>
 #include <QTransform>
+#include <Qt>
+#include <QtNumeric>
+#include <algorithm>
+#include <bit>
+#include <cassert>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <functional>
+#include <memory>
+#include <stdexcept>
+#include <utility>
+#include <vector>
 
+#include "BlackWhiteOptions.h"
+#include "ColorCommonOptions.h"
 #include "ColorParams.h"
 #include "DebugImages.h"
 #include "DewarpingOptions.h"
@@ -57,15 +74,19 @@
 #include "FillColorProperty.h"
 #include "FilterData.h"
 #include "ForegroundType.h"
+#include "OutputImage.h"
 #include "OutputImageBuilder.h"
 #include "OutputProcessingParams.h"
+#include "OutputUtils.h"
 #include "Params.h"
 #include "PictureLayerProperty.h"
 #include "PictureShapeOptions.h"
 #include "RenderParams.h"
+#include "SerializableSpline.h"
 #include "Settings.h"
+#include "SplittingOptions.h"
 #include "TaskStatus.h"
-#include "OutputUtils.h"
+#include "Zone.h"
 #include "ZoneCategoryProperty.h"
 
 using namespace imageproc;
@@ -94,8 +115,8 @@ QSize OutputGenerator::outputImageSize() const {
 class OutputGenerator::Processor {
  public:
   Processor(const OutputGenerator& generator,
-            const PageId& pageId,
-            const std::shared_ptr<Settings>& settings,
+            PageId pageId,
+            std::shared_ptr<Settings> settings,
             const FilterData& input,
             const TaskStatus& status,
             DebugImages* dbg);
@@ -135,9 +156,9 @@ class OutputGenerator::Processor {
                                                     BinaryImage* autoPictureMask,
                                                     BinaryImage* specklesImage);
 
-  std::unique_ptr<OutputImage> buildEmptyImage() const;
+  [[nodiscard]] std::unique_ptr<OutputImage> buildEmptyImage() const;
 
-  double findSkew(const QImage& image) const;
+  [[nodiscard]] double findSkew(const QImage& image) const;
 
   void setupTrivialDistortionModel(DistortionModel& distortionModel) const;
 
@@ -145,12 +166,12 @@ class OutputGenerator::Processor {
                                                    const QTransform& distortionModelToTarget,
                                                    double depthPerception);
 
-  QImage dewarp(const QTransform& origToSrc,
-                const QImage& src,
-                const QTransform& srcToOutput,
-                const DistortionModel& distortionModel,
-                const DepthPerception& depthPerception,
-                const QColor& bgColor) const;
+  [[nodiscard]] QImage dewarp(const QTransform& origToSrc,
+                              const QImage& src,
+                              const QTransform& srcToOutput,
+                              const DistortionModel& distortionModel,
+                              const DepthPerception& depthPerception,
+                              const QColor& bgColor) const;
 
   GrayImage normalizeIlluminationGray(const QImage& input,
                                       const QPolygonF& areaToConsider,
@@ -158,29 +179,31 @@ class OutputGenerator::Processor {
                                       const QRect& targetRect,
                                       GrayImage* background = nullptr) const;
 
-  GrayImage detectPictures(const GrayImage& input300dpi) const;
+  [[nodiscard]] GrayImage detectPictures(const GrayImage& input300dpi) const;
 
-  BinaryImage estimateBinarizationMask(const GrayImage& graySource,
-                                       const QRect& sourceRect,
-                                       const QRect& sourceSubRect) const;
+  [[nodiscard]] BinaryImage estimateBinarizationMask(const GrayImage& graySource,
+                                                     const QRect& sourceRect,
+                                                     const QRect& sourceSubRect) const;
 
   void modifyBinarizationMask(BinaryImage& bwMask, const QRect& maskRect, const ZoneSet& zones) const;
 
-  BinaryThreshold adjustThreshold(BinaryThreshold threshold) const;
+  [[nodiscard]] BinaryThreshold adjustThreshold(BinaryThreshold threshold) const;
 
-  BinaryThreshold calcBinarizationThreshold(const QImage& image, const BinaryImage& mask) const;
+  [[nodiscard]] BinaryThreshold calcBinarizationThreshold(const QImage& image, const BinaryImage& mask) const;
 
-  BinaryThreshold calcBinarizationThreshold(const QImage& image,
-                                            const QPolygonF& cropArea,
-                                            const BinaryImage* mask = nullptr) const;
+  [[nodiscard]] BinaryThreshold calcBinarizationThreshold(const QImage& image,
+                                                          const QPolygonF& cropArea,
+                                                          const BinaryImage* mask = nullptr) const;
 
   void morphologicalSmoothInPlace(BinaryImage& binImg) const;
 
-  BinaryImage binarize(const QImage& image) const;
+  [[nodiscard]] BinaryImage binarize(const QImage& image) const;
 
-  BinaryImage binarize(const QImage& image, const BinaryImage& mask) const;
+  [[nodiscard]] BinaryImage binarize(const QImage& image, const BinaryImage& mask) const;
 
-  BinaryImage binarize(const QImage& image, const QPolygonF& cropArea, const BinaryImage* mask = nullptr) const;
+  [[nodiscard]] BinaryImage binarize(const QImage& image,
+                                     const QPolygonF& cropArea,
+                                     const BinaryImage* mask = nullptr) const;
 
   void maybeDespeckleInPlace(BinaryImage& image,
                              const QRect& imageRect,
@@ -189,33 +212,34 @@ class OutputGenerator::Processor {
                              BinaryImage* specklesImg,
                              const Dpi& dpi) const;
 
-  QImage segmentImage(const BinaryImage& image, const QImage& colorImage) const;
+  [[nodiscard]] QImage segmentImage(const BinaryImage& image, const QImage& colorImage) const;
 
-  QImage posterizeImage(const QImage& image, const QColor& backgroundColor = Qt::white) const;
+  [[nodiscard]] QImage posterizeImage(const QImage& image, const QColor& backgroundColor = Qt::white) const;
 
-  ForegroundType getForegroundType() const;
+  [[nodiscard]] ForegroundType getForegroundType() const;
 
   void processPictureZones(BinaryImage& mask, ZoneSet& pictureZones, const GrayImage& image);
 
-  QImage transformToWorkingCs(bool normalize) const;
+  [[nodiscard]] QImage transformToWorkingCs(bool normalize) const;
 
-  DistortionModel buildAutoDistortionModel(const GrayImage& warpedGrayOutput, const QTransform& toOriginal) const;
+  [[nodiscard]] DistortionModel buildAutoDistortionModel(const GrayImage& warpedGrayOutput,
+                                                         const QTransform& toOriginal) const;
 
-  DistortionModel buildMarginalDistortionModel() const;
+  [[nodiscard]] DistortionModel buildMarginalDistortionModel() const;
 
-  const ImageTransformation& m_xform;
-  const QRect& m_outRect;
-  const QRect& m_contentRect;
+  const ImageTransformation* m_xform;
+  QRect m_outRect;
+  QRect m_contentRect;
 
-  const PageId m_pageId;
-  const std::shared_ptr<Settings> m_settings;
+  PageId m_pageId;
+  std::shared_ptr<Settings> m_settings;
 
   Dpi m_dpi;
   ColorParams m_colorParams;
   SplittingOptions m_splittingOptions;
   PictureShapeOptions m_pictureShapeOptions;
   DewarpingOptions m_dewarpingOptions;
-  double m_despeckleLevel;
+  double m_despeckleLevel{ 0.0 };
   OutputProcessingParams m_outputProcessingParams;
 
   RenderParams m_renderParams;
@@ -232,15 +256,15 @@ class OutputGenerator::Processor {
   QPolygonF m_preCropAreaInOriginalCs;
   QPolygonF m_contentAreaInOriginalCs;
   QPolygonF m_outCropAreaInOriginalCs;
-  bool m_blank;
+  bool m_blank{ false };
 
-  bool m_blackOnWhite;
+  bool m_blackOnWhite{ true };
   QImage m_inputOrigImage;
   GrayImage m_inputGrayImage;
-  bool m_colorOriginal;
+  bool m_colorOriginal{ false };
 
-  const TaskStatus& m_status;
-  DebugImages* const m_dbg;
+  const TaskStatus* m_status;
+  DebugImages* m_dbg;
 
   QColor m_outsideBackgroundColor;
 };
@@ -261,21 +285,17 @@ std::unique_ptr<OutputImage> OutputGenerator::process(const TaskStatus& status,
 }
 
 OutputGenerator::Processor::Processor(const OutputGenerator& generator,
-                                      const PageId& pageId,
-                                      const std::shared_ptr<Settings>& settings,
+                                      PageId pageId,
+                                      std::shared_ptr<Settings> settings,
                                       const FilterData& input,
                                       const TaskStatus& status,
                                       DebugImages* dbg)
-    : m_xform(generator.m_xform),
+    : m_xform(&generator.m_xform),
       m_outRect(generator.m_outRect),
       m_contentRect(generator.m_contentRect),
-      m_pageId(pageId),
-      m_settings(settings),
-      m_despeckleLevel(0),
-      m_blank(false),
-      m_blackOnWhite(true),
-      m_colorOriginal(false),
-      m_status(status),
+      m_pageId(std::move(pageId)),
+      m_settings(std::move(settings)),
+      m_status(&status),
       m_dbg(dbg) {
   initParams();
   calcAreas();
@@ -314,9 +334,9 @@ void OutputGenerator::Processor::calcAreas() {
   m_targetSize = m_outRect.size().expandedTo(QSize(1, 1));
 
   if (m_renderParams.fillOffcut()) {
-    m_preCropArea = m_xform.resultingPreCropArea();
+    m_preCropArea = m_xform->resultingPreCropArea();
   } else {
-    const QPolygonF imageRectInOutputCs = m_xform.transform().map(m_xform.origRect());
+    const QPolygonF imageRectInOutputCs = m_xform->transform().map(m_xform->origRect());
     m_preCropArea = imageRectInOutputCs.intersected(QRectF(m_outRect));
   }
 
@@ -349,31 +369,34 @@ void OutputGenerator::Processor::calcAreas() {
   m_contentRectInWorkingCs = m_croppedContentRect.translated(-m_workingBoundingRect.topLeft());
   m_contentAreaInWorkingCs = m_croppedContentArea.translated(-m_workingBoundingRect.topLeft());
   m_outCropAreaInWorkingCs = m_outCropArea.translated(-m_workingBoundingRect.topLeft());
-  m_preCropAreaInOriginalCs = m_xform.transformBack().map(m_preCropArea);
-  m_contentAreaInOriginalCs = m_xform.transformBack().map(m_croppedContentArea);
-  m_outCropAreaInOriginalCs = m_xform.transformBack().map(m_outCropArea);
+  m_preCropAreaInOriginalCs = m_xform->transformBack().map(m_preCropArea);
+  m_contentAreaInOriginalCs = m_xform->transformBack().map(m_croppedContentArea);
+  m_outCropAreaInOriginalCs = m_xform->transformBack().map(m_outCropArea);
 }
 
 namespace {
 struct RaiseAboveBackground {
-  static uint8_t transform(uint8_t src, uint8_t dst) {
+  static std::uint8_t transform(std::uint8_t src, std::uint8_t dst) {
+    constexpr std::uint8_t kMaxGray{ 0xffU };
+    constexpr unsigned kMaxGrayValue{ 255U };
     // src: orig
     // dst: background (dst >= src)
     if (dst - src < 1) {
-      return 0xff;
+      return kMaxGray;
     }
     const unsigned orig = src;
     const unsigned background = dst;
-    return static_cast<uint8_t>((orig * 255 + background / 2) / background);
+    return static_cast<std::uint8_t>((orig * kMaxGrayValue + background / 2) / background);
   }
 };
 
 struct CombineInverted {
-  static uint8_t transform(uint8_t src, uint8_t dst) {
+  static std::uint8_t transform(std::uint8_t src, std::uint8_t dst) {
+    constexpr unsigned kMaxGrayValue{ 255U };
     const unsigned dilated = dst;
     const unsigned eroded = src;
-    const unsigned res = 255 - (255 - dilated) * eroded / 255;
-    return static_cast<uint8_t>(res);
+    const unsigned res = kMaxGrayValue - (kMaxGrayValue - dilated) * eroded / kMaxGrayValue;
+    return static_cast<std::uint8_t>(res);
   }
 };
 
@@ -382,25 +405,30 @@ template <typename PixelType>
 PixelType reserveBlackAndWhite(PixelType color);
 
 template <>
-uint32_t reserveBlackAndWhite(uint32_t color) {
+std::uint32_t reserveBlackAndWhite(std::uint32_t color) {
+  constexpr std::uint32_t kRgbMask{ 0x00FFFFFFU };
+  constexpr std::uint32_t kNearBlackArgb{ 0xFF010101U };
+  constexpr std::uint32_t kNearWhiteArgb{ 0xFFFEFEFEU };
   // We handle both RGB32 and ARGB32 here.
-  switch (color & 0x00FFFFFF) {
-    case 0x00000000:
-      return 0xFF010101;
-    case 0x00FFFFFF:
-      return 0xFFFEFEFE;
+  switch (color & kRgbMask) {
+    case 0x00000000U:
+      return kNearBlackArgb;
+    case kRgbMask:
+      return kNearWhiteArgb;
     default:
       return color;
   }
 }
 
 template <>
-uint8_t reserveBlackAndWhite(uint8_t color) {
+std::uint8_t reserveBlackAndWhite(std::uint8_t color) {
+  constexpr std::uint8_t kMaxByte{ 0xFFU };
+  constexpr std::uint8_t kNearWhiteByte{ 0xFEU };
   switch (color) {
-    case 0x00:
-      return 0x01;
-    case 0xFF:
-      return 0xFE;
+    case 0x00U:
+      return 0x01U;
+    case kMaxByte:
+      return kNearWhiteByte;
     default:
       return color;
   }
@@ -411,8 +439,8 @@ void reserveBlackAndWhite(QImage& img) {
   const int width = img.width();
   const int height = img.height();
 
-  auto* imageLine = reinterpret_cast<PixelType*>(img.bits());
-  const int imageStride = img.bytesPerLine() / sizeof(PixelType);
+  auto* imageLine = imageproc::pixelData<PixelType>(img);
+  const int imageStride = img.bytesPerLine() / static_cast<int>(sizeof(PixelType));
 
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
@@ -425,11 +453,11 @@ void reserveBlackAndWhite(QImage& img) {
 void reserveBlackAndWhite(QImage& img) {
   switch (img.format()) {
     case QImage::Format_Indexed8:
-      reserveBlackAndWhite<uint8_t>(img);
+      reserveBlackAndWhite<std::uint8_t>(img);
       break;
     case QImage::Format_RGB32:
     case QImage::Format_ARGB32:
-      reserveBlackAndWhite<uint32_t>(img);
+      reserveBlackAndWhite<std::uint32_t>(img);
       break;
     default:
       throw std::invalid_argument("reserveBlackAndWhite: wrong image format.");
@@ -438,18 +466,22 @@ void reserveBlackAndWhite(QImage& img) {
 
 template <typename PixelType>
 void reserveBlackAndWhite(QImage& img, const BinaryImage& mask) {
+  constexpr std::uint32_t kWordShift{ 5U };
+  constexpr std::uint32_t kWordMask{ 31U };
+  constexpr std::uint32_t kMsb{ std::uint32_t{ 1U } << 31U };
+
   const int width = img.width();
   const int height = img.height();
 
-  auto* imageLine = reinterpret_cast<PixelType*>(img.bits());
-  const int imageStride = img.bytesPerLine() / sizeof(PixelType);
-  const uint32_t* maskLine = mask.data();
+  auto* imageLine = imageproc::pixelData<PixelType>(img);
+  const int imageStride = img.bytesPerLine() / static_cast<int>(sizeof(PixelType));
+  const std::uint32_t* maskLine = mask.data();
   const int maskStride = mask.wordsPerLine();
-  const uint32_t msb = uint32_t{1} << 31;
 
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
-      if (maskLine[x >> 5] & (msb >> (x & 31))) {
+      const auto pixelIndex = static_cast<std::uint32_t>(x);
+      if (maskLine[pixelIndex >> kWordShift] & (kMsb >> (pixelIndex & kWordMask))) {
         imageLine[x] = reserveBlackAndWhite<PixelType>(imageLine[x]);
       }
     }
@@ -461,11 +493,11 @@ void reserveBlackAndWhite(QImage& img, const BinaryImage& mask) {
 void reserveBlackAndWhite(QImage& img, const BinaryImage& mask) {
   switch (img.format()) {
     case QImage::Format_Indexed8:
-      reserveBlackAndWhite<uint8_t>(img, mask);
+      reserveBlackAndWhite<std::uint8_t>(img, mask);
       break;
     case QImage::Format_RGB32:
     case QImage::Format_ARGB32:
-      reserveBlackAndWhite<uint32_t>(img, mask);
+      reserveBlackAndWhite<std::uint32_t>(img, mask);
       break;
     default:
       throw std::invalid_argument("reserveBlackAndWhite: wrong image format.");
@@ -474,18 +506,22 @@ void reserveBlackAndWhite(QImage& img, const BinaryImage& mask) {
 
 template <typename MixedPixel>
 void fillExcept(QImage& image, const BinaryImage& bwMask, const QColor& color) {
-  auto* imageLine = reinterpret_cast<MixedPixel*>(image.bits());
-  const int imageStride = image.bytesPerLine() / sizeof(MixedPixel);
-  const uint32_t* bwMaskLine = bwMask.data();
+  constexpr std::uint32_t kWordShift{ 5U };
+  constexpr std::uint32_t kWordMask{ 31U };
+  constexpr std::uint32_t kMsb{ std::uint32_t{ 1U } << 31U };
+
+  auto* imageLine = imageproc::pixelData<MixedPixel>(image);
+  const int imageStride = image.bytesPerLine() / static_cast<int>(sizeof(MixedPixel));
+  const std::uint32_t* bwMaskLine = bwMask.data();
   const int bwMaskStride = bwMask.wordsPerLine();
   const int width = image.width();
   const int height = image.height();
-  const uint32_t msb = uint32_t{1} << 31;
   const auto fillingPixel = static_cast<MixedPixel>(color.rgba());
 
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
-      if (!(bwMaskLine[x >> 5] & (msb >> (x & 31)))) {
+      const auto pixelIndex = static_cast<std::uint32_t>(x);
+      if (!(bwMaskLine[pixelIndex >> kWordShift] & (kMsb >> (pixelIndex & kWordMask)))) {
         imageLine[x] = fillingPixel;
       }
     }
@@ -495,21 +531,27 @@ void fillExcept(QImage& image, const BinaryImage& bwMask, const QColor& color) {
 }
 
 void fillExcept(BinaryImage& image, const BinaryImage& bwMask, const BWColor color) {
-  uint32_t* imageLine = image.data();
+  constexpr std::uint32_t kWordShift{ 5U };
+  constexpr std::uint32_t kWordMask{ 31U };
+  constexpr std::uint32_t kMsb{ std::uint32_t{ 1U } << 31U };
+
+  std::uint32_t* imageLine = image.data();
   const int imageStride = image.wordsPerLine();
-  const uint32_t* bwMaskLine = bwMask.data();
+  const std::uint32_t* bwMaskLine = bwMask.data();
   const int bwMaskStride = bwMask.wordsPerLine();
   const int width = image.width();
   const int height = image.height();
-  const uint32_t msb = uint32_t{1} << 31;
 
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
-      if (!(bwMaskLine[x >> 5] & (msb >> (x & 31)))) {
+      const auto pixelIndex = static_cast<std::uint32_t>(x);
+      const std::uint32_t wordIndex = pixelIndex >> kWordShift;
+      const std::uint32_t bitMask = kMsb >> (pixelIndex & kWordMask);
+      if (!(bwMaskLine[wordIndex] & bitMask)) {
         if (color == BWColor::BLACK) {
-          imageLine[x >> 5] |= (msb >> (x & 31));
+          imageLine[wordIndex] |= bitMask;
         } else {
-          imageLine[x >> 5] &= ~(msb >> (x & 31));
+          imageLine[wordIndex] &= ~bitMask;
         }
       }
     }
@@ -597,7 +639,8 @@ void fillMarginsInPlace(QImage& image, const BinaryImage& contentMask, const QCo
 void removeAutoPictureZones(ZoneSet& pictureZones) {
   for (auto it = pictureZones.begin(); it != pictureZones.end();) {
     const Zone& zone = *it;
-    if (zone.properties().locateOrDefault<ZoneCategoryProperty>()->zoneCategory() == ZoneCategoryProperty::AUTO) {
+    if (zone.properties().locateOrDefault<ZoneCategoryProperty>()->zoneCategory()
+        == ZoneCategoryProperty::ZoneCategory::AUTO) {
       it = pictureZones.erase(it);
     } else {
       ++it;
@@ -607,8 +650,8 @@ void removeAutoPictureZones(ZoneSet& pictureZones) {
 
 Zone createPictureZoneFromPoly(const QPolygonF& polygon) {
   PropertySet propertySet;
-  propertySet.locateOrCreate<output::PictureLayerProperty>()->setLayer(output::PictureLayerProperty::PAINTER2);
-  propertySet.locateOrCreate<output::ZoneCategoryProperty>()->setZoneCategory(ZoneCategoryProperty::AUTO);
+  propertySet.locateOrCreate<output::PictureLayerProperty>()->setLayer(output::PictureLayerProperty::Layer::PAINTER2);
+  propertySet.locateOrCreate<output::ZoneCategoryProperty>()->setZoneCategory(ZoneCategoryProperty::ZoneCategory::AUTO);
   return Zone(SerializableSpline(polygon), propertySet);
 }
 
@@ -729,35 +772,12 @@ void applyFillZonesToMask(BinaryImage& mask,
       );
 }
 
-const int MultiplyDeBruijnBitPosition[32] = {0,  1,  28, 2,  29, 14, 24, 3, 30, 22, 20, 15, 25, 17, 4,  8,
-                                             31, 27, 13, 23, 21, 19, 16, 7, 26, 12, 18, 6,  11, 5,  10, 9};
-
-const int MultiplyDeBruijnBitPosition2[32] = {0, 9,  1,  10, 13, 21, 2,  29, 11, 14, 16, 18, 22, 25, 3, 30,
-                                              8, 12, 20, 28, 15, 17, 24, 7,  19, 27, 23, 6,  26, 5,  4, 31};
-
-/**
- * aka "Count the consecutive zero bits (trailing) on the right with multiply and lookup"
- * from Bit Twiddling Hacks By Sean Eron Anderson
- *
- * https://graphics.stanford.edu/~seander/bithacks.html#ZerosOnRightMultLookup
- */
-inline int countConsecutiveZeroBitsTrailing(uint32_t v) {
-  return MultiplyDeBruijnBitPosition[((uint32_t)((v & -signed(v)) * 0x077CB531U)) >> 27];
+inline int countConsecutiveZeroBitsTrailing(std::uint32_t value) {
+  return value == 0U ? 0 : std::countr_zero(value);
 }
 
-/**
- * aka "Find the log base 2 of an N-bit integer in O(lg(N)) operations with multiply and lookup"
- * from Bit Twiddling Hacks By Sean Eron Anderson
- *
- * https://graphics.stanford.edu/~seander/bithacks.html#IntegerLogDeBruijn
- */
-inline int findPositionOfTheHighestBitSet(uint32_t v) {
-  v |= v >> 1;  // first round down to one less than a power of 2
-  v |= v >> 2;
-  v |= v >> 4;
-  v |= v >> 8;
-  v |= v >> 16;
-  return MultiplyDeBruijnBitPosition2[(uint32_t)(v * 0x07C4ACDDU) >> 27];
+inline int findPositionOfTheHighestBitSet(std::uint32_t value) {
+  return value == 0U ? 0 : static_cast<int>(std::bit_width(value) - 1);
 }
 
 std::vector<QRect> findRectAreas(const BinaryImage& mask, BWColor contentColor, int sensitivity) {
@@ -765,19 +785,23 @@ std::vector<QRect> findRectAreas(const BinaryImage& mask, BWColor contentColor, 
     return {};
   }
 
+  constexpr int kBitsPerWord{ 32 };
+  constexpr int kLastBitIndex{ 31 };
+  constexpr int kAreaOverlap{ 16 };
+
   std::vector<QRect> areas;
 
   const int w = mask.width();
   const int h = mask.height();
   const int wpl = mask.wordsPerLine();
-  const int lastWordIdx = (w - 1) >> 5;
-  const int lastWordBits = w - (lastWordIdx << 5);
-  const int lastWordUnusedBits = 32 - lastWordBits;
-  const uint32_t lastWordMask = ~uint32_t{0} << lastWordUnusedBits;
-  const uint32_t modifier = (contentColor == BWColor::WHITE) ? ~uint32_t{0} : 0;
-  const uint32_t* const data = mask.data();
+  const int lastWordIdx = (w - 1) / kBitsPerWord;
+  const int lastWordBits = w - (lastWordIdx * kBitsPerWord);
+  const int lastWordUnusedBits = kBitsPerWord - lastWordBits;
+  const std::uint32_t lastWordMask = ~std::uint32_t{ 0U } << static_cast<unsigned int>(lastWordUnusedBits);
+  const std::uint32_t modifier = (contentColor == BWColor::WHITE) ? ~std::uint32_t{ 0U } : 0U;
+  const std::uint32_t* const data = mask.data();
 
-  const uint32_t* line = data;
+  const std::uint32_t* line = data;
   // create list of filled continuous blocks on each line
   for (int y = 0; y < h; ++y, line += wpl) {
     QRect area;
@@ -785,20 +809,20 @@ std::vector<QRect> findRectAreas(const BinaryImage& mask, BWColor contentColor, 
     area.setBottom(y);
     bool areaFound = false;
     for (int i = 0; i <= lastWordIdx; ++i) {
-      uint32_t word = line[i] ^ modifier;
+      std::uint32_t word = line[i] ^ modifier;
       if (i == lastWordIdx) {
         // The last (possibly incomplete) word.
         word &= lastWordMask;
       }
       if (word) {
         if (!areaFound) {
-          area.setLeft((i << 5) + 31 - findPositionOfTheHighestBitSet(~line[i]));
+          area.setLeft((i * kBitsPerWord) + kLastBitIndex - findPositionOfTheHighestBitSet(~line[i]));
           areaFound = true;
         }
-        area.setRight(((i + 1) << 5) - 1);
+        area.setRight(((i + 1) * kBitsPerWord) - 1);
       } else {
         if (areaFound) {
-          uint32_t v = line[i - 1];
+          const std::uint32_t v = line[i - 1];
           if (v) {
             area.setRight(area.right() - countConsecutiveZeroBitsTrailing(~v));
           }
@@ -808,7 +832,7 @@ std::vector<QRect> findRectAreas(const BinaryImage& mask, BWColor contentColor, 
       }
     }
     if (areaFound) {
-      uint32_t v = line[lastWordIdx];
+      const std::uint32_t v = line[lastWordIdx];
       if (v) {
         area.setRight(area.right() - countConsecutiveZeroBitsTrailing(~v));
       }
@@ -818,17 +842,17 @@ std::vector<QRect> findRectAreas(const BinaryImage& mask, BWColor contentColor, 
 
   // join adjacent blocks of areas
   bool join = true;
-  int overlap = 16;
+  const int overlap = kAreaOverlap;
   while (join) {
     join = false;
     std::vector<QRect> tmp;
-    for (QRect area : areas) {
+    for (const QRect& area : areas) {
       // take an area and try to join with something in tmp
-      QRect enlArea(area.adjusted(-overlap, -overlap, overlap, overlap));
+      const QRect enlArea(area.adjusted(-overlap, -overlap, overlap, overlap));
       bool intersected = false;
       std::vector<QRect> tmp2;
-      for (QRect ta : tmp) {
-        QRect enlTA(ta.adjusted(-overlap, -overlap, overlap, overlap));
+      for (const QRect& ta : tmp) {
+        const QRect enlTA(ta.adjusted(-overlap, -overlap, overlap, overlap));
         if (enlArea.intersects(enlTA)) {
           intersected = true;
           join = true;
@@ -845,26 +869,26 @@ std::vector<QRect> findRectAreas(const BinaryImage& mask, BWColor contentColor, 
     areas = tmp;
   }
 
-  const auto percent = (float) (sensitivity / 100.);
-  if (percent < 1.) {
+  const auto percent = static_cast<float>(sensitivity / 100.0);
+  if (percent < 1.0f) {
     for (QRect& area : areas) {
-      int wordWidth = area.width() >> 5;
+      const int wordWidth = area.width() / kBitsPerWord;
 
-      int left = area.left();
-      int leftWord = left >> 5;
-      int right = area.x() + area.width();
-      int rightWord = right >> 5;
-      int top = area.top();
-      int bottom = area.bottom();
+      const int left = area.left();
+      const int leftWord = left / kBitsPerWord;
+      const int right = area.x() + area.width();
+      const int rightWord = right / kBitsPerWord;
+      const int top = area.top();
+      const int bottom = area.bottom();
 
-      const uint32_t* pdata = mask.data();
+      const std::uint32_t* pdata = mask.data();
 
-      const auto criterium = (int) (area.width() * percent);
-      const auto criteriumWord = (int) (wordWidth * percent);
+      const auto criterium = static_cast<int>(area.width() * percent);
+      const auto criteriumWord = static_cast<int>(wordWidth * percent);
 
       // cut the dirty upper lines
       for (int y = top; y < bottom; y++) {
-        line = pdata + wpl * y;
+        line = pdata + static_cast<std::ptrdiff_t>(wpl) * y;
 
         int mword = 0;
 
@@ -882,7 +906,7 @@ std::vector<QRect> findRectAreas(const BinaryImage& mask, BWColor contentColor, 
 
       // cut the dirty bottom lines
       for (int y = bottom; y > top; y--) {
-        line = pdata + wpl * y;
+        line = pdata + static_cast<std::ptrdiff_t>(wpl) * y;
 
         int mword = 0;
 
@@ -1014,21 +1038,21 @@ QSize calcLocalWindowSize(const Dpi& dpi) {
   return sizePixels;
 }
 
-void movePointToTopMargin(BinaryImage& bwImage, XSpline& spline, int idx) {
+void movePointToTopMargin(const BinaryImage& bwImage, XSpline& spline, int idx) {
+  constexpr int kMinWhiteRun{ 16 };
   QPointF pos = spline.controlPointPosition(idx);
 
   for (int j = 0; j < pos.y(); j++) {
     if (bwImage.getPixel(static_cast<int>(pos.x()), j) == BWColor::WHITE) {
       int count = 0;
-      int checkNum = 16;
 
-      for (int jj = j; jj < (j + checkNum); jj++) {
+      for (int jj = j; jj < (j + kMinWhiteRun); jj++) {
         if (bwImage.getPixel(static_cast<int>(pos.x()), jj) == BWColor::WHITE) {
           count++;
         }
       }
 
-      if (count == checkNum) {
+      if (count == kMinWhiteRun) {
         pos.setY(j);
         spline.moveControlPoint(idx, pos);
         break;
@@ -1037,21 +1061,21 @@ void movePointToTopMargin(BinaryImage& bwImage, XSpline& spline, int idx) {
   }
 }
 
-void movePointToBottomMargin(BinaryImage& bwImage, XSpline& spline, int idx) {
+void movePointToBottomMargin(const BinaryImage& bwImage, XSpline& spline, int idx) {
+  constexpr int kMinWhiteRun{ 16 };
   QPointF pos = spline.controlPointPosition(idx);
 
   for (int j = bwImage.height() - 1; j > pos.y(); j--) {
     if (bwImage.getPixel(static_cast<int>(pos.x()), j) == BWColor::WHITE) {
       int count = 0;
-      int checkNum = 16;
 
-      for (int jj = j; jj > (j - checkNum); jj--) {
+      for (int jj = j; jj > (j - kMinWhiteRun); jj--) {
         if (bwImage.getPixel(static_cast<int>(pos.x()), jj) == BWColor::WHITE) {
           count++;
         }
       }
 
-      if (count == checkNum) {
+      if (count == kMinWhiteRun) {
         pos.setY(j);
 
         spline.moveControlPoint(idx, pos);
@@ -1063,32 +1087,34 @@ void movePointToBottomMargin(BinaryImage& bwImage, XSpline& spline, int idx) {
 }
 
 void drawPoint(QImage& image, const QPointF& pt) {
-  QPoint pts = pt.toPoint();
+  constexpr int kMarkerHalfSize{ 10 };
+  constexpr int kMaxChannelValue{ 255 };
+  const QPoint pts = pt.toPoint();
 
-  for (int i = pts.x() - 10; i < pts.x() + 10; i++) {
-    for (int j = pts.y() - 10; j < pts.y() + 10; j++) {
-      QPoint p1(i, j);
+  for (int i = pts.x() - kMarkerHalfSize; i < pts.x() + kMarkerHalfSize; i++) {
+    for (int j = pts.y() - kMarkerHalfSize; j < pts.y() + kMarkerHalfSize; j++) {
+      const QPoint p1(i, j);
 
-      image.setPixel(p1, qRgb(255, 0, 0));
+      image.setPixel(p1, qRgb(kMaxChannelValue, 0, 0));
     }
   }
 }
 
-void movePointToTopMargin(BinaryImage& bwImage, std::vector<QPointF>& polyline, int idx) {
+void movePointToTopMargin(const BinaryImage& bwImage, std::vector<QPointF>& polyline, int idx) {
+  constexpr int kMinWhiteRun{ 16 };
   QPointF& pos = polyline[idx];
 
   for (int j = 0; j < pos.y(); j++) {
     if (bwImage.getPixel(static_cast<int>(pos.x()), j) == BWColor::WHITE) {
       int count = 0;
-      int checkNum = 16;
 
-      for (int jj = j; jj < (j + checkNum); jj++) {
+      for (int jj = j; jj < (j + kMinWhiteRun); jj++) {
         if (bwImage.getPixel(static_cast<int>(pos.x()), jj) == BWColor::WHITE) {
           count++;
         }
       }
 
-      if (count == checkNum) {
+      if (count == kMinWhiteRun) {
         pos.setY(j);
 
         break;
@@ -1097,21 +1123,21 @@ void movePointToTopMargin(BinaryImage& bwImage, std::vector<QPointF>& polyline, 
   }
 }
 
-void movePointToBottomMargin(BinaryImage& bwImage, std::vector<QPointF>& polyline, int idx) {
+void movePointToBottomMargin(const BinaryImage& bwImage, std::vector<QPointF>& polyline, int idx) {
+  constexpr int kMinWhiteRun{ 16 };
   QPointF& pos = polyline[idx];
 
   for (int j = bwImage.height() - 1; j > pos.y(); j--) {
     if (bwImage.getPixel(static_cast<int>(pos.x()), j) == BWColor::WHITE) {
       int count = 0;
-      int checkNum = 16;
 
-      for (int jj = j; jj > (j - checkNum); jj--) {
+      for (int jj = j; jj > (j - kMinWhiteRun); jj--) {
         if (bwImage.getPixel(static_cast<int>(pos.x()), jj) == BWColor::WHITE) {
           count++;
         }
       }
 
-      if (count == checkNum) {
+      if (count == kMinWhiteRun) {
         pos.setY(j);
 
         break;
@@ -1121,25 +1147,33 @@ void movePointToBottomMargin(BinaryImage& bwImage, std::vector<QPointF>& polylin
 }
 
 inline float vertBorderSkewAngle(const QPointF& top, const QPointF& bottom) {
+  constexpr double kHalfCircleDegrees{ 180.0 };
   return static_cast<float>(
-      std::abs(std::atan((bottom.x() - top.x()) / (bottom.y() - top.y())) * 180.0 / constants::PI));
+      std::abs(std::atan((bottom.x() - top.x()) / (bottom.y() - top.y())) * kHalfCircleDegrees / constants::PI));
 }
 
 QImage smoothToGrayscale(const QImage& src, const Dpi& dpi) {
+  constexpr int kLowDpiThreshold{ 200 };
+  constexpr int kMediumDpiThreshold{ 400 };
+  constexpr int kHighDpiThreshold{ 800 };
+  constexpr int kLowDpiWindow{ 5 };
+  constexpr int kMediumDpiWindow{ 7 };
+  constexpr int kHighDpiWindow{ 11 };
+
   const int minDpi = std::min(dpi.horizontal(), dpi.vertical());
-  int window;
-  int degree;
-  if (minDpi <= 200) {
-    window = 5;
+  int window{ 0 };
+  int degree{ 0 };
+  if (minDpi <= kLowDpiThreshold) {
+    window = kLowDpiWindow;
     degree = 3;
-  } else if (minDpi <= 400) {
-    window = 7;
+  } else if (minDpi <= kMediumDpiThreshold) {
+    window = kMediumDpiWindow;
     degree = 4;
-  } else if (minDpi <= 800) {
-    window = 11;
+  } else if (minDpi <= kHighDpiThreshold) {
+    window = kHighDpiWindow;
     degree = 4;
   } else {
-    window = 11;
+    window = kHighDpiWindow;
     degree = 2;
   }
   return savGolFilter(src, QSize(window, window), degree, degree);
@@ -1150,7 +1184,7 @@ QSize from300dpi(const QSize& size, const Dpi& targetDpi) {
   const double vscale = targetDpi.vertical() / 300.0;
   const int width = qRound(size.width() * hscale);
   const int height = qRound(size.height() * vscale);
-  return QSize(std::max(1, width), std::max(1, height));
+  return {std::max(1, width), std::max(1, height)};
 }
 
 QSize to300dpi(const QSize& size, const Dpi& sourceDpi) {
@@ -1158,14 +1192,14 @@ QSize to300dpi(const QSize& size, const Dpi& sourceDpi) {
   const double vscale = 300.0 / sourceDpi.vertical();
   const int width = qRound(size.width() * hscale);
   const int height = qRound(size.height() * vscale);
-  return QSize(std::max(1, width), std::max(1, height));
+  return {std::max(1, width), std::max(1, height)};
 }
 }  // namespace
 
 std::unique_ptr<OutputImage> OutputGenerator::Processor::buildEmptyImage() const {
   OutputImageBuilder imageBuilder;
 
-  BinaryImage emptyImage(m_targetSize, BWColor::WHITE);
+  const BinaryImage emptyImage(m_targetSize, BWColor::WHITE);
   imageBuilder.setImage(emptyImage.toQImage());
   if (m_renderParams.splitOutput()) {
     imageBuilder.setForegroundMask(emptyImage);
@@ -1177,7 +1211,7 @@ std::unique_ptr<OutputImage> OutputGenerator::Processor::buildEmptyImage() const
 }
 
 void OutputGenerator::Processor::updateBlackOnWhite(const FilterData& input) {
-  ApplicationSettings& appSettings = ApplicationSettings::getInstance();
+  const ApplicationSettings& appSettings = ApplicationSettings::getInstance();
   Params params = m_settings->getParams(m_pageId);
   if ((appSettings.isBlackOnWhiteDetectionEnabled() && appSettings.isBlackOnWhiteDetectionOutputEnabled())
       && !m_settings->getOutputProcessingParams(m_pageId).isBlackOnWhiteSetManually()) {
@@ -1238,7 +1272,7 @@ std::unique_ptr<OutputImage> OutputGenerator::Processor::processWithoutDewarping
         = BackgroundColorCalculator::calcDominantBackgroundColor(maybeNormalized, m_outCropAreaInWorkingCs);
   }
 
-  m_status.throwIfCancelled();
+  m_status->throwIfCancelled();
 
   if (m_renderParams.binaryOutput()) {
     QImage maybeSmoothed;
@@ -1250,7 +1284,7 @@ std::unique_ptr<OutputImage> OutputGenerator::Processor::processWithoutDewarping
       if (m_dbg) {
         m_dbg->add(maybeSmoothed, "smoothed");
       }
-      m_status.throwIfCancelled();
+      m_status->throwIfCancelled();
     }
 
     // don't destroy as it's needed for color segmentation
@@ -1263,11 +1297,11 @@ std::unique_ptr<OutputImage> OutputGenerator::Processor::processWithoutDewarping
     if (m_dbg) {
       m_dbg->add(bwContent, "binarized_and_cropped");
     }
-    m_status.throwIfCancelled();
+    m_status->throwIfCancelled();
 
     if (m_renderParams.needMorphologicalSmoothing()) {
       morphologicalSmoothInPlace(bwContent);
-      m_status.throwIfCancelled();
+      m_status->throwIfCancelled();
     }
 
     BinaryImage dst(m_targetSize, BWColor::WHITE);
@@ -1285,7 +1319,7 @@ std::unique_ptr<OutputImage> OutputGenerator::Processor::processWithoutDewarping
         dst.invert();
       }
 
-      applyFillZonesInPlace(dst, fillZones, m_xform.transform());
+      applyFillZonesInPlace(dst, fillZones, m_xform->transform());
 
       imageBuilder.setImage(dst.toQImage());
     } else {
@@ -1311,11 +1345,11 @@ std::unique_ptr<OutputImage> OutputGenerator::Processor::processWithoutDewarping
         segmentedImage.invertPixels();
       }
 
-      applyFillZonesInPlace(segmentedImage, fillZones, m_xform.transform(), false);
+      applyFillZonesInPlace(segmentedImage, fillZones, m_xform->transform(), false);
       if (m_dbg) {
         m_dbg->add(segmentedImage, "segmented_with_fill_zones");
       }
-      m_status.throwIfCancelled();
+      m_status->throwIfCancelled();
 
       imageBuilder.setImage(segmentedImage);
     }
@@ -1330,7 +1364,7 @@ std::unique_ptr<OutputImage> OutputGenerator::Processor::processWithoutDewarping
     if (m_dbg) {
       m_dbg->add(bwMask, "bwMask");
     }
-    m_status.throwIfCancelled();
+    m_status->throwIfCancelled();
 
     if (autoPictureMask) {
       if (autoPictureMask->size() != m_targetSize) {
@@ -1339,14 +1373,14 @@ std::unique_ptr<OutputImage> OutputGenerator::Processor::processWithoutDewarping
       autoPictureMask->fill(BWColor::BLACK);
       rasterOp<RopSrc>(*autoPictureMask, m_croppedContentRect, bwMask, m_contentRectInWorkingCs.topLeft());
     }
-    m_status.throwIfCancelled();
+    m_status->throwIfCancelled();
 
     modifyBinarizationMask(bwMask, m_workingBoundingRect, pictureZones);
     fillMarginsInPlace(bwMask, m_contentAreaInWorkingCs, BWColor::BLACK);
     if (m_dbg) {
       m_dbg->add(bwMask, "bwMask with zones");
     }
-    m_status.throwIfCancelled();
+    m_status->throwIfCancelled();
 
     if (m_renderParams.needBinarization()) {
       QImage maybeSmoothed;
@@ -1357,7 +1391,7 @@ std::unique_ptr<OutputImage> OutputGenerator::Processor::processWithoutDewarping
         if (m_dbg) {
           m_dbg->add(maybeSmoothed, "smoothed");
         }
-        m_status.throwIfCancelled();
+        m_status->throwIfCancelled();
       }
 
       BinaryImage bwMaskFilled(bwMask);
@@ -1368,7 +1402,7 @@ std::unique_ptr<OutputImage> OutputGenerator::Processor::processWithoutDewarping
       if (m_dbg) {
         m_dbg->add(bwContent, "binarized_and_cropped");
       }
-      m_status.throwIfCancelled();
+      m_status->throwIfCancelled();
 
       if (m_renderParams.needMorphologicalSmoothing()) {
         morphologicalSmoothInPlace(bwContent);
@@ -1415,7 +1449,7 @@ std::unique_ptr<OutputImage> OutputGenerator::Processor::processWithoutDewarping
       } else {
         reserveBlackAndWhite(maybeNormalized, bwMask.inverted());
       }
-      m_status.throwIfCancelled();
+      m_status->throwIfCancelled();
 
       if (m_renderParams.originalBackground()) {
         bwContentOutput = BinaryImage(m_targetSize, BWColor::WHITE);
@@ -1454,19 +1488,19 @@ std::unique_ptr<OutputImage> OutputGenerator::Processor::processWithoutDewarping
   }
 
   if (m_renderParams.mixedOutput() && m_renderParams.needBinarization()) {
-    applyFillZonesToMixedInPlace(dst, fillZones, m_xform.transform(), bwContentMaskOutput,
+    applyFillZonesToMixedInPlace(dst, fillZones, m_xform->transform(), bwContentMaskOutput,
                                  !m_renderParams.needColorSegmentation());
   } else {
-    applyFillZonesInPlace(dst, fillZones, m_xform.transform());
+    applyFillZonesInPlace(dst, fillZones, m_xform->transform());
   }
   if (m_renderParams.originalBackground()) {
-    applyFillZonesToMask(bwContentOutput, fillZones, m_xform.transform());
+    applyFillZonesToMask(bwContentOutput, fillZones, m_xform->transform());
     rasterOp<RopAnd<RopSrc, RopDst>>(bwContentOutput, bwContentMaskOutput);
   }
   if (m_dbg) {
     m_dbg->add(dst, "fillZones");
   }
-  m_status.throwIfCancelled();
+  m_status->throwIfCancelled();
 
   if (m_renderParams.posterize() && !m_renderParams.needBinarization()) {
     dst = posterizeImage(dst);
@@ -1497,10 +1531,10 @@ std::unique_ptr<OutputImage> OutputGenerator::Processor::processWithDewarping(Zo
   // This image corresponds to the area of workingBoundingRect.
   GrayImage warpedGrayOutput;
   if (!m_renderParams.normalizeIllumination()) {
-    warpedGrayOutput = transformToGray(static_cast<const QImage&>(m_inputGrayImage), m_xform.transform(), m_workingBoundingRect,
+    warpedGrayOutput = transformToGray(static_cast<const QImage&>(m_inputGrayImage), m_xform->transform(), m_workingBoundingRect,
                                        OutsidePixels::assumeWeakColor(m_outsideBackgroundColor));
   } else {
-    warpedGrayOutput = normalizeIlluminationGray(static_cast<const QImage&>(m_inputGrayImage), m_preCropAreaInOriginalCs, m_xform.transform(),
+    warpedGrayOutput = normalizeIlluminationGray(static_cast<const QImage&>(m_inputGrayImage), m_preCropAreaInOriginalCs, m_xform->transform(),
                                                  m_workingBoundingRect);
   }
 
@@ -1510,12 +1544,12 @@ std::unique_ptr<OutputImage> OutputGenerator::Processor::processWithDewarping(Zo
   // 3. With margins filled with white, if required.
   QImage normalizedOriginal;
   const QTransform workingToOrig
-      = QTransform().translate(m_workingBoundingRect.left(), m_workingBoundingRect.top()) * m_xform.transformBack();
+      = QTransform().translate(m_workingBoundingRect.left(), m_workingBoundingRect.top()) * m_xform->transformBack();
   if (!m_renderParams.normalizeIllumination()) {
     normalizedOriginal = (m_colorOriginal) ? m_inputOrigImage : static_cast<const QImage&>(m_inputGrayImage);
   } else {
-    GrayImage normalizedGray = transformToGray(static_cast<const QImage&>(warpedGrayOutput), workingToOrig, m_inputOrigImage.rect(),
-                                               OutsidePixels::assumeWeakColor(m_outsideBackgroundColor));
+    const GrayImage normalizedGray = transformToGray(static_cast<const QImage&>(warpedGrayOutput), workingToOrig, m_inputOrigImage.rect(),
+                                                     OutsidePixels::assumeWeakColor(m_outsideBackgroundColor));
     if (!m_colorOriginal) {
       normalizedOriginal = static_cast<const QImage&>(normalizedGray);
     } else {
@@ -1530,7 +1564,7 @@ std::unique_ptr<OutputImage> OutputGenerator::Processor::processWithDewarping(Zo
         = BackgroundColorCalculator::calcDominantBackgroundColor(normalizedOriginal, m_outCropAreaInOriginalCs);
   }
 
-  m_status.throwIfCancelled();
+  m_status->throwIfCancelled();
 
   // Picture mask (white indicate a picture) in the same coordinates as
   // warpedGrayOutput.  Only built for Mixed mode.
@@ -1541,7 +1575,7 @@ std::unique_ptr<OutputImage> OutputGenerator::Processor::processWithDewarping(Zo
     if (m_dbg) {
       m_dbg->add(warpedBwMask, "warpedBwMask");
     }
-    m_status.throwIfCancelled();
+    m_status->throwIfCancelled();
 
     if (autoPictureMask) {
       if (autoPictureMask->size() != m_targetSize) {
@@ -1550,13 +1584,13 @@ std::unique_ptr<OutputImage> OutputGenerator::Processor::processWithDewarping(Zo
       autoPictureMask->fill(BWColor::BLACK);
       rasterOp<RopSrc>(*autoPictureMask, m_croppedContentRect, warpedBwMask, m_contentRectInWorkingCs.topLeft());
     }
-    m_status.throwIfCancelled();
+    m_status->throwIfCancelled();
 
     modifyBinarizationMask(warpedBwMask, m_workingBoundingRect, pictureZones);
     if (m_dbg) {
       m_dbg->add(warpedBwMask, "warpedBwMask with zones");
     }
-    m_status.throwIfCancelled();
+    m_status->throwIfCancelled();
   }
 
   if (m_dewarpingOptions.dewarpingMode() == DewarpingMode::AUTO) {
@@ -1569,7 +1603,7 @@ std::unique_ptr<OutputImage> OutputGenerator::Processor::processWithDewarping(Zo
   QTransform rotateXform;
   QImage dewarped;
   try {
-    dewarped = dewarp(QTransform(), normalizedOriginal, m_xform.transform(), distortionModel, depthPerception,
+    dewarped = dewarp(QTransform(), normalizedOriginal, m_xform->transform(), distortionModel, depthPerception,
                       m_outsideBackgroundColor);
 
     const double deskewAngle = -findSkew(dewarped);
@@ -1580,7 +1614,7 @@ std::unique_ptr<OutputImage> OutputGenerator::Processor::processWithDewarping(Zo
     setupTrivialDistortionModel(distortionModel);
     m_dewarpingOptions.setPostDeskewAngle(.0);
 
-    dewarped = dewarp(QTransform(), normalizedOriginal, m_xform.transform(), distortionModel, depthPerception,
+    dewarped = dewarp(QTransform(), normalizedOriginal, m_xform->transform(), distortionModel, depthPerception,
                       m_outsideBackgroundColor);
   }
   normalizedOriginal = QImage();  // Save memory.
@@ -1590,10 +1624,10 @@ std::unique_ptr<OutputImage> OutputGenerator::Processor::processWithDewarping(Zo
   if (m_dbg) {
     m_dbg->add(dewarped, "dewarped");
   }
-  m_status.throwIfCancelled();
+  m_status->throwIfCancelled();
 
-  auto mapper = std::make_shared<DewarpingPointMapper>(distortionModel, depthPerception.value(), m_xform.transform(),
-                                                       m_croppedContentRect, rotateXform);
+  const auto mapper = std::make_shared<DewarpingPointMapper>(distortionModel, depthPerception.value(), m_xform->transform(),
+                                                             m_croppedContentRect, rotateXform);
   const std::function<QPointF(const QPointF&)> origToOutput(
       [mapper](const QPointF& point) {return mapper->mapToDewarpedSpace(point);});
 
@@ -1601,7 +1635,7 @@ std::unique_ptr<OutputImage> OutputGenerator::Processor::processWithDewarping(Zo
   {
     fillMarginsInPlace(dewarpingContentAreaMask, m_contentAreaInOriginalCs, BWColor::WHITE);
     dewarpingContentAreaMask = BinaryImage(dewarp(QTransform(), dewarpingContentAreaMask.toQImage(),
-                                                  m_xform.transform(), distortionModel, depthPerception, Qt::white));
+                                                  m_xform->transform(), distortionModel, depthPerception, Qt::white));
   }
   applyAffineTransform(dewarpingContentAreaMask, rotateXform, BWColor::WHITE);
 
@@ -1615,7 +1649,7 @@ std::unique_ptr<OutputImage> OutputGenerator::Processor::processWithDewarping(Zo
       if (m_dbg) {
         m_dbg->add(dewarpedAndMaybeSmoothed, "smoothed");
       }
-      m_status.throwIfCancelled();
+      m_status->throwIfCancelled();
     }
 
     // don't destroy as it's needed for color segmentation
@@ -1628,11 +1662,11 @@ std::unique_ptr<OutputImage> OutputGenerator::Processor::processWithDewarping(Zo
     if (m_dbg) {
       m_dbg->add(dewarpedBwContent, "dewarpedBwContent");
     }
-    m_status.throwIfCancelled();
+    m_status->throwIfCancelled();
 
     if (m_renderParams.needMorphologicalSmoothing()) {
       morphologicalSmoothInPlace(dewarpedBwContent);
-      m_status.throwIfCancelled();
+      m_status->throwIfCancelled();
     }
 
     // It's important to keep despeckling the very last operation
@@ -1666,7 +1700,7 @@ std::unique_ptr<OutputImage> OutputGenerator::Processor::processWithDewarping(Zo
       if (m_dbg) {
         m_dbg->add(segmentedImage, "segmented_with_fill_zones");
       }
-      m_status.throwIfCancelled();
+      m_status->throwIfCancelled();
 
       imageBuilder.setImage(segmentedImage);
     }
@@ -1677,8 +1711,8 @@ std::unique_ptr<OutputImage> OutputGenerator::Processor::processWithDewarping(Zo
   BinaryImage dewarpedBwContent;
   if (m_renderParams.mixedOutput()) {
     const QTransform origToWorkingCs
-        = m_xform.transform() * QTransform().translate(-m_workingBoundingRect.left(), -m_workingBoundingRect.top());
-    QTransform workingToOutputCs = QTransform().translate(m_workingBoundingRect.left(), m_workingBoundingRect.top());
+        = m_xform->transform() * QTransform().translate(-m_workingBoundingRect.left(), -m_workingBoundingRect.top());
+    const QTransform workingToOutputCs = QTransform().translate(m_workingBoundingRect.left(), m_workingBoundingRect.top());
     dewarpedBwMask = BinaryImage(dewarp(origToWorkingCs, warpedBwMask.toQImage(), workingToOutputCs, distortionModel,
                                         depthPerception, Qt::black));
     warpedBwMask.release();
@@ -1687,7 +1721,7 @@ std::unique_ptr<OutputImage> OutputGenerator::Processor::processWithDewarping(Zo
     if (m_dbg) {
       m_dbg->add(dewarpedBwMask, "dewarpedBwMask");
     }
-    m_status.throwIfCancelled();
+    m_status->throwIfCancelled();
 
     if (m_renderParams.needBinarization()) {
       QImage dewarpedAndMaybeSmoothed;
@@ -1698,7 +1732,7 @@ std::unique_ptr<OutputImage> OutputGenerator::Processor::processWithDewarping(Zo
         if (m_dbg) {
           m_dbg->add(dewarpedAndMaybeSmoothed, "smoothed");
         }
-        m_status.throwIfCancelled();
+        m_status->throwIfCancelled();
       }
 
       BinaryImage dewarpedBwMaskFilled(dewarpedBwMask);
@@ -1709,7 +1743,7 @@ std::unique_ptr<OutputImage> OutputGenerator::Processor::processWithDewarping(Zo
       if (m_dbg) {
         m_dbg->add(dewarpedBwContent, "dewarpedBwContent");
       }
-      m_status.throwIfCancelled();
+      m_status->throwIfCancelled();
 
       if (m_renderParams.needMorphologicalSmoothing()) {
         morphologicalSmoothInPlace(dewarpedBwContent);
@@ -1732,11 +1766,11 @@ std::unique_ptr<OutputImage> OutputGenerator::Processor::processWithDewarping(Zo
           } else {
             origWithoutIllumination = static_cast<const QImage&>(m_inputGrayImage);
           }
-          dewarped = dewarp(QTransform(), origWithoutIllumination, m_xform.transform(), distortionModel,
+          dewarped = dewarp(QTransform(), origWithoutIllumination, m_xform->transform(), distortionModel,
                             depthPerception, m_outsideBackgroundColor);
         }
         applyAffineTransform(dewarped, rotateXform, m_outsideBackgroundColor);
-        m_status.throwIfCancelled();
+        m_status->throwIfCancelled();
       }
 
       if (!m_renderParams.needColorSegmentation()) {
@@ -1767,7 +1801,7 @@ std::unique_ptr<OutputImage> OutputGenerator::Processor::processWithDewarping(Zo
       } else {
         reserveBlackAndWhite(dewarped, dewarpedBwMask.inverted());
       }
-      m_status.throwIfCancelled();
+      m_status->throwIfCancelled();
     }
   }
 
@@ -1795,7 +1829,7 @@ std::unique_ptr<OutputImage> OutputGenerator::Processor::processWithDewarping(Zo
   if (m_dbg) {
     m_dbg->add(dewarped, "fillZones");
   }
-  m_status.throwIfCancelled();
+  m_status->throwIfCancelled();
 
   if (m_renderParams.posterize() && !m_renderParams.needBinarization()) {
     dewarped = posterizeImage(dewarped);
@@ -1818,18 +1852,18 @@ GrayImage OutputGenerator::Processor::normalizeIlluminationGray(const QImage& in
                                                                 const QTransform& xform,
                                                                 const QRect& targetRect,
                                                                 GrayImage* background) const {
-  GrayImage toBeNormalized = transformToGray(input, xform, targetRect, OutsidePixels::assumeWeakNearest());
+  const GrayImage toBeNormalized = transformToGray(input, xform, targetRect, OutsidePixels::assumeWeakNearest());
   if (m_dbg) {
     m_dbg->add(static_cast<const QImage&>(toBeNormalized), "toBeNormalized");
   }
 
-  m_status.throwIfCancelled();
+  m_status->throwIfCancelled();
 
   QPolygonF transformedConsiderationArea = xform.map(areaToConsider);
   transformedConsiderationArea.translate(-targetRect.topLeft());
 
-  const PolynomialSurface bgPs = estimateBackground(toBeNormalized, transformedConsiderationArea, m_status, m_dbg);
-  m_status.throwIfCancelled();
+  const PolynomialSurface bgPs = estimateBackground(toBeNormalized, transformedConsiderationArea, *m_status, m_dbg);
+  m_status->throwIfCancelled();
 
   GrayImage bgImg(bgPs.render(toBeNormalized.size()));
   if (m_dbg) {
@@ -1838,13 +1872,13 @@ GrayImage OutputGenerator::Processor::normalizeIlluminationGray(const QImage& in
   if (background) {
     *background = bgImg;
   }
-  m_status.throwIfCancelled();
+  m_status->throwIfCancelled();
 
   grayRasterOp<RaiseAboveBackground>(bgImg, toBeNormalized);
   if (m_dbg) {
     m_dbg->add(static_cast<const QImage&>(bgImg), "normalized_illumination");
   }
-  m_status.throwIfCancelled();
+  m_status->throwIfCancelled();
   return bgImg;
 }
 
@@ -1875,19 +1909,19 @@ BinaryImage OutputGenerator::Processor::estimateBinarizationMask(const GrayImage
                                     stride, QImage::Format_Indexed8));
   }
 
-  m_status.throwIfCancelled();
+  m_status->throwIfCancelled();
 
   const QSize downscaledSize(to300dpi(trimmedImage.size(), m_dpi));
 
   // A 300dpi version of trimmedImage.
   GrayImage downscaledInput(scaleToGray(trimmedImage, downscaledSize));
   trimmedImage = GrayImage();  // Save memory.
-  m_status.throwIfCancelled();
+  m_status->throwIfCancelled();
 
   // Light areas indicate pictures.
   GrayImage pictureAreas(detectPictures(downscaledInput));
   downscaledInput = GrayImage();  // Save memory.
-  m_status.throwIfCancelled();
+  m_status->throwIfCancelled();
 
   const BinaryThreshold threshold(48);
   // Scale back to original size.
@@ -1898,14 +1932,14 @@ BinaryImage OutputGenerator::Processor::estimateBinarizationMask(const GrayImage
 void OutputGenerator::Processor::modifyBinarizationMask(BinaryImage& bwMask,
                                                         const QRect& maskRect,
                                                         const ZoneSet& zones) const {
-  QTransform xform = m_xform.transform();
+  QTransform xform = m_xform->transform();
   xform *= QTransform().translate(-maskRect.x(), -maskRect.y());
 
   using PLP = PictureLayerProperty;
 
   // Pass 1: ERASER1
   for (const Zone& zone : zones) {
-    if (zone.properties().locateOrDefault<PLP>()->layer() == PLP::ERASER1) {
+    if (zone.properties().locateOrDefault<PLP>()->layer() == PLP::Layer::ERASER1) {
       const QPolygonF poly(zone.spline().toPolygon());
       PolygonRasterizer::fill(bwMask, BWColor::BLACK, xform.map(poly), Qt::WindingFill);
     }
@@ -1913,7 +1947,7 @@ void OutputGenerator::Processor::modifyBinarizationMask(BinaryImage& bwMask,
 
   // Pass 2: PAINTER2
   for (const Zone& zone : zones) {
-    if (zone.properties().locateOrDefault<PLP>()->layer() == PLP::PAINTER2) {
+    if (zone.properties().locateOrDefault<PLP>()->layer() == PLP::Layer::PAINTER2) {
       const QPolygonF poly(zone.spline().toPolygon());
       PolygonRasterizer::fill(bwMask, BWColor::WHITE, xform.map(poly), Qt::WindingFill);
     }
@@ -1921,7 +1955,7 @@ void OutputGenerator::Processor::modifyBinarizationMask(BinaryImage& bwMask,
 
   // Pass 1: ERASER3
   for (const Zone& zone : zones) {
-    if (zone.properties().locateOrDefault<PLP>()->layer() == PLP::ERASER3) {
+    if (zone.properties().locateOrDefault<PLP>()->layer() == PLP::Layer::ERASER3) {
       const QPolygonF poly(zone.spline().toPolygon());
       PolygonRasterizer::fill(bwMask, BWColor::BLACK, xform.map(poly), Qt::WindingFill);
     }
@@ -1934,16 +1968,17 @@ void OutputGenerator::Processor::modifyBinarizationMask(BinaryImage& bwMask,
  * which will result in no distortion correction.
  */
 void OutputGenerator::Processor::setupTrivialDistortionModel(DistortionModel& distortionModel) const {
+  constexpr double kHalfPixel{ 0.5 };
   QPolygonF poly;
   if (!m_contentRect.isEmpty()) {
     poly = QRectF(m_contentRect);
   } else {
-    poly << m_contentRect.topLeft() + QPointF(-0.5, -0.5);
-    poly << m_contentRect.topLeft() + QPointF(0.5, -0.5);
-    poly << m_contentRect.topLeft() + QPointF(0.5, 0.5);
-    poly << m_contentRect.topLeft() + QPointF(-0.5, 0.5);
+    poly << m_contentRect.topLeft() + QPointF(-kHalfPixel, -kHalfPixel);
+    poly << m_contentRect.topLeft() + QPointF(kHalfPixel, -kHalfPixel);
+    poly << m_contentRect.topLeft() + QPointF(kHalfPixel, kHalfPixel);
+    poly << m_contentRect.topLeft() + QPointF(-kHalfPixel, kHalfPixel);
   }
-  poly = m_xform.transformBack().map(poly);
+  poly = m_xform->transformBack().map(poly);
 
   std::vector<QPointF> topPolyline, bottomPolyline;
   topPolyline.push_back(poly[0]);     // top-left
@@ -1958,8 +1993,7 @@ CylindricalSurfaceDewarper OutputGenerator::Processor::createDewarper(const Dist
                                                                       const QTransform& distortionModelToTarget,
                                                                       double depthPerception) {
   if (distortionModelToTarget.isIdentity()) {
-    return CylindricalSurfaceDewarper(distortionModel.topCurve().polyline(), distortionModel.bottomCurve().polyline(),
-                                      depthPerception);
+    return {distortionModel.topCurve().polyline(), distortionModel.bottomCurve().polyline(), depthPerception};
   }
 
   std::vector<QPointF> topPolyline(distortionModel.topCurve().polyline());
@@ -1970,7 +2004,7 @@ CylindricalSurfaceDewarper OutputGenerator::Processor::createDewarper(const Dist
   for (QPointF& pt : bottomPolyline) {
     pt = distortionModelToTarget.map(pt);
   }
-  return CylindricalSurfaceDewarper(topPolyline, bottomPolyline, depthPerception);
+  return {topPolyline, bottomPolyline, depthPerception};
 }
 
 /**
@@ -1996,57 +2030,63 @@ QImage OutputGenerator::Processor::dewarp(const QTransform& origToSrc,
   // will be mapped to our curved quadrilateral.
   const QRect modelDomain(distortionModel.modelDomain(dewarper, origToSrc * srcToOutput, m_outRect).toRect());
   if (modelDomain.isEmpty()) {
+    constexpr std::uint8_t kWhiteGray{ 0xffU };
     GrayImage out(src.size());
-    out.fill(0xff);  // white
+    out.fill(kWhiteGray);  // white
     return static_cast<const QImage&>(out);
   }
   return RasterDewarper::dewarp(src, m_outRect.size(), dewarper, modelDomain, bgColor);
 }
 
 GrayImage OutputGenerator::Processor::detectPictures(const GrayImage& input300dpi) const {
+  constexpr double kDefaultStretchClip{ 0.01 };
+  constexpr double kHighSensitivityBlackClip{ 5.0 };
+  constexpr std::uint8_t kWhiteGray{ 0xffU };
+  constexpr int kMarkerKernelSize{ 35 };
+
   // We stretch the range of gray levels to cover the whole
   // range of [0, 255].  We do it because we want text
   // and background to be equally far from the center
   // of the whole range.  Otherwise text printed with a big
   // font will be considered a picture.
-  GrayImage stretched(stretchGrayRange(input300dpi, 0.01, 0.01));
+  GrayImage stretched(stretchGrayRange(input300dpi, kDefaultStretchClip, kDefaultStretchClip));
   if (m_dbg) {
     m_dbg->add(static_cast<const QImage&>(stretched), "stretched");
   }
 
-  m_status.throwIfCancelled();
+  m_status->throwIfCancelled();
 
   GrayImage eroded(erodeGray(stretched, Brick(QSize(3, 3)), 0x00));
   if (m_dbg) {
     m_dbg->add(static_cast<const QImage&>(eroded), "eroded");
   }
 
-  m_status.throwIfCancelled();
+  m_status->throwIfCancelled();
 
-  GrayImage dilated(dilateGray(stretched, Brick(QSize(3, 3)), 0xff));
+  GrayImage dilated(dilateGray(stretched, Brick(QSize(3, 3)), kWhiteGray));
   if (m_dbg) {
     m_dbg->add(static_cast<const QImage&>(dilated), "dilated");
   }
 
   stretched = GrayImage();  // Save memory.
-  m_status.throwIfCancelled();
+  m_status->throwIfCancelled();
 
   grayRasterOp<CombineInverted>(dilated, eroded);
-  GrayImage grayGradient(dilated);
+  const GrayImage grayGradient(dilated);
   dilated = GrayImage();
   eroded = GrayImage();
   if (m_dbg) {
     m_dbg->add(static_cast<const QImage&>(grayGradient), "grayGradient");
   }
 
-  m_status.throwIfCancelled();
+  m_status->throwIfCancelled();
 
-  GrayImage marker(erodeGray(grayGradient, Brick(QSize(35, 35)), 0x00));
+  GrayImage marker(erodeGray(grayGradient, Brick(QSize(kMarkerKernelSize, kMarkerKernelSize)), 0x00));
   if (m_dbg) {
     m_dbg->add(static_cast<const QImage&>(marker), "marker");
   }
 
-  m_status.throwIfCancelled();
+  m_status->throwIfCancelled();
 
   seedFillGrayInPlace(marker, grayGradient, Connectivity::CONN8);
   GrayImage reconstructed(marker);
@@ -2055,14 +2095,14 @@ GrayImage OutputGenerator::Processor::detectPictures(const GrayImage& input300dp
     m_dbg->add(static_cast<const QImage&>(reconstructed), "reconstructed");
   }
 
-  m_status.throwIfCancelled();
+  m_status->throwIfCancelled();
 
   grayRasterOp<GRopInvert<GRopSrc>>(reconstructed, reconstructed);
   if (m_dbg) {
     m_dbg->add(static_cast<const QImage&>(reconstructed), "reconstructed_inverted");
   }
 
-  m_status.throwIfCancelled();
+  m_status->throwIfCancelled();
 
   GrayImage holesFilled(createFramedImage(reconstructed.size()));
   seedFillGrayInPlace(holesFilled, reconstructed, Connectivity::CONN8);
@@ -2072,7 +2112,7 @@ GrayImage OutputGenerator::Processor::detectPictures(const GrayImage& input300dp
   }
 
   if (m_pictureShapeOptions.isHigherSearchSensitivity()) {
-    GrayImage stretched2(stretchGrayRange(holesFilled, 5.0, 0.01));
+    GrayImage stretched2(stretchGrayRange(holesFilled, kHighSensitivityBlackClip, kDefaultStretchClip));
     if (m_dbg) {
       m_dbg->add(static_cast<const QImage&>(stretched2), "stretched2");
     }
@@ -2082,16 +2122,18 @@ GrayImage OutputGenerator::Processor::detectPictures(const GrayImage& input300dp
 }
 
 BinaryThreshold OutputGenerator::Processor::adjustThreshold(BinaryThreshold threshold) const {
+  constexpr int kMinThreshold{ 30 };
+  constexpr int kMaxThreshold{ 225 };
   const int adjusted = static_cast<int>(threshold) + m_colorParams.blackWhiteOptions().thresholdAdjustment();
 
   // Hard-bounding threshold values is necessary for example
   // if all the content went into the picture mask.
-  return BinaryThreshold(qBound(30, adjusted, 225));
+  return BinaryThreshold(std::clamp(adjusted, kMinThreshold, kMaxThreshold));
 }
 
 BinaryThreshold OutputGenerator::Processor::calcBinarizationThreshold(const QImage& image,
                                                                       const BinaryImage& mask) const {
-  GrayscaleHistogram hist(image, mask);
+  const GrayscaleHistogram hist(image, mask);
   return adjustThreshold(BinaryThreshold::otsuThreshold(hist));
 }
 
@@ -2116,81 +2158,84 @@ BinaryThreshold OutputGenerator::Processor::calcBinarizationThreshold(const QIma
 }
 
 void OutputGenerator::Processor::morphologicalSmoothInPlace(BinaryImage& binImg) const {
+  constexpr int kPatternHeightMedium{ 6 };
+  constexpr int kPatternHeightTall{ 9 };
+
   // When removing black noise, remove small ones first.
 
   {
-    const char pattern[]
-        = "XXX"
-          " - "
-          "   ";
+    constexpr const char* pattern{
+        "XXX"
+        " - "
+        "   "};
     hitMissReplaceAllDirections(binImg, pattern, 3, 3);
   }
 
-  m_status.throwIfCancelled();
+  m_status->throwIfCancelled();
 
   {
-    const char pattern[]
-        = "X ?"
-          "X  "
-          "X- "
-          "X- "
-          "X  "
-          "X ?";
-    hitMissReplaceAllDirections(binImg, pattern, 3, 6);
+    constexpr const char* pattern{
+        "X ?"
+        "X  "
+        "X- "
+        "X- "
+        "X  "
+        "X ?"};
+    hitMissReplaceAllDirections(binImg, pattern, 3, kPatternHeightMedium);
   }
 
-  m_status.throwIfCancelled();
+  m_status->throwIfCancelled();
 
   {
-    const char pattern[]
-        = "X ?"
-          "X ?"
-          "X  "
-          "X- "
-          "X- "
-          "X- "
-          "X  "
-          "X ?"
-          "X ?";
-    hitMissReplaceAllDirections(binImg, pattern, 3, 9);
+    constexpr const char* pattern{
+        "X ?"
+        "X ?"
+        "X  "
+        "X- "
+        "X- "
+        "X- "
+        "X  "
+        "X ?"
+        "X ?"};
+    hitMissReplaceAllDirections(binImg, pattern, 3, kPatternHeightTall);
   }
 
-  m_status.throwIfCancelled();
+  m_status->throwIfCancelled();
 
   {
-    const char pattern[]
-        = "XX?"
-          "XX?"
-          "XX "
-          "X+ "
-          "X+ "
-          "X+ "
-          "XX "
-          "XX?"
-          "XX?";
-    hitMissReplaceAllDirections(binImg, pattern, 3, 9);
+    constexpr const char* pattern{
+        "XX?"
+        "XX?"
+        "XX "
+        "X+ "
+        "X+ "
+        "X+ "
+        "XX "
+        "XX?"
+        "XX?"};
+    hitMissReplaceAllDirections(binImg, pattern, 3, kPatternHeightTall);
   }
 
-  m_status.throwIfCancelled();
+  m_status->throwIfCancelled();
 
   {
-    const char pattern[]
-        = "XX?"
-          "XX "
-          "X+ "
-          "X+ "
-          "XX "
-          "XX?";
-    hitMissReplaceAllDirections(binImg, pattern, 3, 6);
+    constexpr const char* pattern{
+        "XX?"
+        "XX "
+        "X+ "
+        "X+ "
+        "XX "
+        "XX?"};
+    hitMissReplaceAllDirections(binImg, pattern, 3, kPatternHeightMedium);
   }
 
-  m_status.throwIfCancelled();
+  m_status->throwIfCancelled();
 
   {
-    const char pattern[]
-        = "   "
-          "X+X"
-          "XXX";
+    constexpr const char* pattern{
+        "   "
+        "X+X"
+        "XXX"};
     hitMissReplaceAllDirections(binImg, pattern, 3, 3);
   }
 
@@ -2210,24 +2255,24 @@ BinaryImage OutputGenerator::Processor::binarize(const QImage& image) const {
   BinaryImage binarized;
   switch (binarizationMethod) {
     case BinarizationMethod::OTSU: {
-      GrayscaleHistogram hist(image);
+      const GrayscaleHistogram hist(image);
       const BinaryThreshold bwThresh(BinaryThreshold::otsuThreshold(hist));
 
       binarized = BinaryImage(image, adjustThreshold(bwThresh));
       break;
     }
     case BinarizationMethod::SAUVOLA: {
-      QSize windowsSize = QSize(blackWhiteOptions.getWindowSize(), blackWhiteOptions.getWindowSize());
-      double sauvolaCoef = blackWhiteOptions.getSauvolaCoef();
+      const QSize windowsSize = QSize(blackWhiteOptions.getWindowSize(), blackWhiteOptions.getWindowSize());
+      const double sauvolaCoef = blackWhiteOptions.getSauvolaCoef();
 
       binarized = binarizeSauvola(image, windowsSize, sauvolaCoef);
       break;
     }
     case BinarizationMethod::WOLF: {
-      QSize windowsSize = QSize(blackWhiteOptions.getWindowSize(), blackWhiteOptions.getWindowSize());
-      auto lowerBound = (unsigned char) blackWhiteOptions.getWolfLowerBound();
-      auto upperBound = (unsigned char) blackWhiteOptions.getWolfUpperBound();
-      double wolfCoef = blackWhiteOptions.getWolfCoef();
+      const QSize windowsSize = QSize(blackWhiteOptions.getWindowSize(), blackWhiteOptions.getWindowSize());
+      const auto lowerBound = static_cast<unsigned char>(blackWhiteOptions.getWolfLowerBound());
+      const auto upperBound = static_cast<unsigned char>(blackWhiteOptions.getWolfUpperBound());
+      const double wolfCoef = blackWhiteOptions.getWolfCoef();
 
       binarized = binarizeWolf(image, windowsSize, lowerBound, upperBound, wolfCoef);
       break;
@@ -2305,7 +2350,7 @@ void OutputGenerator::Processor::maybeDespeckleInPlace(BinaryImage& image,
   }
 
   if (level != 0) {
-    Despeckle::despeckleInPlace(image, dpi, level, m_status, m_dbg);
+    Despeckle::despeckleInPlace(image, dpi, level, *m_status, m_dbg);
 
     if (m_dbg) {
       m_dbg->add(image, "despeckled");
@@ -2318,7 +2363,7 @@ void OutputGenerator::Processor::maybeDespeckleInPlace(BinaryImage& image,
     }
   }
 
-  m_status.throwIfCancelled();
+  m_status->throwIfCancelled();
 }
 
 double OutputGenerator::Processor::findSkew(const QImage& image) const {
@@ -2336,9 +2381,9 @@ double OutputGenerator::Processor::findSkew(const QImage& image) const {
 QImage OutputGenerator::Processor::segmentImage(const BinaryImage& image, const QImage& colorImage) const {
   const BlackWhiteOptions::ColorSegmenterOptions& segmenterOptions
       = m_colorParams.blackWhiteOptions().getColorSegmenterOptions();
-  ColorSegmenter segmenter(m_dpi, segmenterOptions.getNoiseReduction(), segmenterOptions.getRedThresholdAdjustment(),
-                           segmenterOptions.getGreenThresholdAdjustment(),
-                           segmenterOptions.getBlueThresholdAdjustment());
+  const ColorSegmenter segmenter(m_dpi, segmenterOptions.getNoiseReduction(), segmenterOptions.getRedThresholdAdjustment(),
+                                 segmenterOptions.getGreenThresholdAdjustment(),
+                                 segmenterOptions.getBlueThresholdAdjustment());
 
   QImage segmented;
   {
@@ -2352,22 +2397,24 @@ QImage OutputGenerator::Processor::segmentImage(const BinaryImage& image, const 
   if (m_dbg) {
     m_dbg->add(segmented, "segmented");
   }
-  m_status.throwIfCancelled();
+  m_status->throwIfCancelled();
   return segmented;
 }
 
 QImage OutputGenerator::Processor::posterizeImage(const QImage& image, const QColor& backgroundColor) const {
+  constexpr double kMaxLightnessValue{ 255.0 };
   const ColorCommonOptions::PosterizationOptions& posterizationOptions
       = m_colorParams.colorCommonOptions().getPosterizationOptions();
-  Posterizer posterizer(posterizationOptions.getLevel(), posterizationOptions.isNormalizationEnabled(),
-                        posterizationOptions.isForceBlackAndWhite(), 0, qRound(backgroundColor.lightnessF() * 255));
+  const Posterizer posterizer(posterizationOptions.getLevel(), posterizationOptions.isNormalizationEnabled(),
+                              posterizationOptions.isForceBlackAndWhite(), 0,
+                              qRound(backgroundColor.lightnessF() * kMaxLightnessValue));
 
   QImage posterized = posterizer.posterize(image);
 
   if (m_dbg) {
     m_dbg->add(posterized, "posterized");
   }
-  m_status.throwIfCancelled();
+  m_status->throwIfCancelled();
   return posterized;
 }
 
@@ -2383,10 +2430,10 @@ void OutputGenerator::Processor::processPictureZones(BinaryImage& mask, ZoneSet&
     m_settings->setOutputProcessingParams(m_pageId, m_outputProcessingParams);
   }
   if ((m_pictureShapeOptions.getPictureShape() == PictureShape::RECTANGULAR_SHAPE) && !m_outputProcessingParams.isAutoZonesFound()) {
-    std::vector<QRect> areas = findRectAreas(mask, BWColor::WHITE, m_pictureShapeOptions.getSensitivity());
+    const std::vector<QRect> areas = findRectAreas(mask, BWColor::WHITE, m_pictureShapeOptions.getSensitivity());
 
     const QTransform fromWorkingCs = [this]() {
-      QTransform toWorkingCs = m_xform.transform();
+      QTransform toWorkingCs = m_xform->transform();
       toWorkingCs *= QTransform().translate(-m_workingBoundingRect.x(), -m_workingBoundingRect.y());
       return toWorkingCs.inverted();
     }();
@@ -2417,121 +2464,127 @@ ForegroundType OutputGenerator::Processor::getForegroundType() const {
 QImage OutputGenerator::Processor::transformToWorkingCs(bool normalize) const {
   QImage dst;
   if (normalize) {
-    dst = static_cast<const QImage&>(normalizeIlluminationGray(static_cast<const QImage&>(m_inputGrayImage), m_preCropAreaInOriginalCs, m_xform.transform(),
+    dst = static_cast<const QImage&>(normalizeIlluminationGray(static_cast<const QImage&>(m_inputGrayImage), m_preCropAreaInOriginalCs, m_xform->transform(),
                                     m_workingBoundingRect));
     if (m_colorOriginal) {
       assert(dst.format() == QImage::Format_Indexed8);
-      QImage colorImg = transform(m_inputOrigImage, m_xform.transform(), m_workingBoundingRect,
+      QImage colorImg = transform(m_inputOrigImage, m_xform->transform(), m_workingBoundingRect,
                                   OutsidePixels::assumeColor(m_outsideBackgroundColor));
       adjustBrightnessGrayscale(colorImg, dst);
-      dst = colorImg;
+      dst = std::move(colorImg);
     }
   } else {
     if (!m_colorOriginal) {
-      dst = static_cast<const QImage&>(transformToGray(static_cast<const QImage&>(m_inputGrayImage), m_xform.transform(), m_workingBoundingRect,
+      dst = static_cast<const QImage&>(transformToGray(static_cast<const QImage&>(m_inputGrayImage), m_xform->transform(), m_workingBoundingRect,
                             OutsidePixels::assumeColor(m_outsideBackgroundColor)));
     } else {
-      dst = transform(m_inputOrigImage, m_xform.transform(), m_workingBoundingRect,
+      dst = transform(m_inputOrigImage, m_xform->transform(), m_workingBoundingRect,
                       OutsidePixels::assumeColor(m_outsideBackgroundColor));
     }
   }
-  m_status.throwIfCancelled();
+  m_status->throwIfCancelled();
   return dst;
 }
 
 DistortionModel OutputGenerator::Processor::buildAutoDistortionModel(const GrayImage& warpedGrayOutput,
                                                                      const QTransform& toOriginal) const {
+  constexpr int kDewarpBinaryThreshold{ 64 };
+  constexpr float kMaxVertSkewAngle{ 2.75f };
+
   DistortionModelBuilder modelBuilder(Vec2d(0, 1));
 
-  TextLineTracer::trace(warpedGrayOutput, m_dpi, m_contentRectInWorkingCs, modelBuilder, m_status, m_dbg);
+  TextLineTracer::trace(warpedGrayOutput, m_dpi, m_contentRectInWorkingCs, modelBuilder, *m_status, m_dbg);
   modelBuilder.transform(toOriginal);
 
-  TopBottomEdgeTracer::trace(m_inputGrayImage, modelBuilder.verticalBounds(), modelBuilder, m_status, m_dbg);
+  TopBottomEdgeTracer::trace(m_inputGrayImage, modelBuilder.verticalBounds(), modelBuilder, *m_status, m_dbg);
 
   DistortionModel distortionModel = modelBuilder.tryBuildModel(m_dbg, &m_inputGrayImage.toQImage());
   if (!distortionModel.isValid()) {
     setupTrivialDistortionModel(distortionModel);
   }
 
-  BinaryImage bwImage(static_cast<const QImage&>(m_inputGrayImage), BinaryThreshold(64));
+  BinaryImage bwImage(static_cast<const QImage&>(m_inputGrayImage), BinaryThreshold(kDewarpBinaryThreshold));
 
-  QTransform transform = m_xform.preRotation().transform(bwImage.size());
-  QTransform invTransform = transform.inverted();
+  const QTransform transform = m_xform->preRotation().transform(bwImage.size());
+  const QTransform invTransform = transform.inverted();
 
-  int degrees = m_xform.preRotation().toDegrees();
+  const int degrees = m_xform->preRotation().toDegrees();
   bwImage = orthogonalRotation(bwImage, degrees);
 
   const std::vector<QPointF>& topPolyline0 = distortionModel.topCurve().polyline();
   const std::vector<QPointF>& bottomPolyline0 = distortionModel.bottomCurve().polyline();
 
   std::vector<QPointF> topPolyline;
+  topPolyline.reserve(topPolyline0.size());
   std::vector<QPointF> bottomPolyline;
+  bottomPolyline.reserve(bottomPolyline0.size());
 
-  for (auto i : topPolyline0) {
-    topPolyline.push_back(transform.map(i));
+  for (const auto& point : topPolyline0) {
+    topPolyline.push_back(transform.map(point));
   }
 
-  for (auto i : bottomPolyline0) {
-    bottomPolyline.push_back(transform.map(i));
+  for (const auto& point : bottomPolyline0) {
+    bottomPolyline.push_back(transform.map(point));
   }
 
   QString stAngle;
 
-  float maxAngle = 2.75;
-
   if ((m_pageId.subPage() == PageId::SubPage::SINGLE_PAGE) || (m_pageId.subPage() == PageId::SubPage::LEFT_PAGE)) {
-    float vertSkewAngleLeft = vertBorderSkewAngle(topPolyline.front(), bottomPolyline.front());
+    const float vertSkewAngleLeft = vertBorderSkewAngle(topPolyline.front(), bottomPolyline.front());
 
     stAngle.setNum(vertSkewAngleLeft);
 
 
-    if (vertSkewAngleLeft > maxAngle) {
-      auto topX = static_cast<float>(topPolyline.front().x());
-      auto bottomX = static_cast<float>(bottomPolyline.front().x());
+    if (vertSkewAngleLeft > kMaxVertSkewAngle) {
+      const auto topX = static_cast<float>(topPolyline.front().x());
+      const auto bottomX = static_cast<float>(bottomPolyline.front().x());
 
       if (topX < bottomX) {
         std::vector<QPointF> newBottomPolyline;
+        newBottomPolyline.reserve(bottomPolyline.size() + 1);
 
-        QPointF pt(topX, bottomPolyline.front().y());
+        const QPointF pt(topX, bottomPolyline.front().y());
 
         newBottomPolyline.push_back(pt);
 
-        for (auto i : bottomPolyline) {
-          newBottomPolyline.push_back(invTransform.map(i));
+        for (const auto& point : bottomPolyline) {
+          newBottomPolyline.push_back(invTransform.map(point));
         }
 
         distortionModel.setBottomCurve(Curve(newBottomPolyline));
       } else {
         std::vector<QPointF> newTopPolyline;
+        newTopPolyline.reserve(topPolyline.size() + 1);
 
-        QPointF pt(bottomX, topPolyline.front().y());
+        const QPointF pt(bottomX, topPolyline.front().y());
 
         newTopPolyline.push_back(pt);
 
-        for (auto i : topPolyline) {
-          newTopPolyline.push_back(invTransform.map(i));
+        for (const auto& point : topPolyline) {
+          newTopPolyline.push_back(invTransform.map(point));
         }
 
         distortionModel.setBottomCurve(Curve(newTopPolyline));
       }
     }
   } else {
-    float vertSkewAngleRight = vertBorderSkewAngle(topPolyline.back(), bottomPolyline.back());
+    const float vertSkewAngleRight = vertBorderSkewAngle(topPolyline.back(), bottomPolyline.back());
 
     stAngle.setNum(vertSkewAngleRight);
 
 
-    if (vertSkewAngleRight > maxAngle) {
-      auto topX = static_cast<float>(topPolyline.back().x());
-      auto bottomX = static_cast<float>(bottomPolyline.back().x());
+    if (vertSkewAngleRight > kMaxVertSkewAngle) {
+      const auto topX = static_cast<float>(topPolyline.back().x());
+      const auto bottomX = static_cast<float>(bottomPolyline.back().x());
 
       if (topX > bottomX) {
         std::vector<QPointF> newBottomPolyline;
+        newBottomPolyline.reserve(bottomPolyline.size() + 1);
 
-        QPointF pt(topX, bottomPolyline.back().y());
+        const QPointF pt(topX, bottomPolyline.back().y());
 
-        for (auto i : bottomPolyline) {
-          newBottomPolyline.push_back(invTransform.map(i));
+        for (const auto& point : bottomPolyline) {
+          newBottomPolyline.push_back(invTransform.map(point));
         }
 
         newBottomPolyline.push_back(pt);
@@ -2539,11 +2592,12 @@ DistortionModel OutputGenerator::Processor::buildAutoDistortionModel(const GrayI
         distortionModel.setBottomCurve(Curve(newBottomPolyline));
       } else {
         std::vector<QPointF> newTopPolyline;
+        newTopPolyline.reserve(topPolyline.size() + 1);
 
-        QPointF pt(bottomX, topPolyline.back().y());
+        const QPointF pt(bottomX, topPolyline.back().y());
 
-        for (auto i : topPolyline) {
-          newTopPolyline.push_back(invTransform.map(i));
+        for (const auto& point : topPolyline) {
+          newTopPolyline.push_back(invTransform.map(point));
         }
 
         newTopPolyline.push_back(pt);
@@ -2556,18 +2610,21 @@ DistortionModel OutputGenerator::Processor::buildAutoDistortionModel(const GrayI
 }
 
 DistortionModel OutputGenerator::Processor::buildMarginalDistortionModel() const {
-  BinaryImage bwImage(static_cast<const QImage&>(m_inputGrayImage), BinaryThreshold(64));
+  constexpr int kDewarpBinaryThreshold{ 64 };
+  constexpr int kMaxRedPoints{ 5 };
+  constexpr int kSplineGridDivisions{ 29 };
 
-  QTransform transform = m_xform.preRotation().transform(bwImage.size());
-  QTransform invTransform = transform.inverted();
+  BinaryImage bwImage(static_cast<const QImage&>(m_inputGrayImage), BinaryThreshold(kDewarpBinaryThreshold));
 
-  int degrees = m_xform.preRotation().toDegrees();
+  const QTransform transform = m_xform->preRotation().transform(bwImage.size());
+  const QTransform invTransform = transform.inverted();
+
+  const int degrees = m_xform->preRotation().toDegrees();
   bwImage = orthogonalRotation(bwImage, degrees);
 
   DistortionModel distortionModel;
   setupTrivialDistortionModel(distortionModel);
 
-  int maxRedPoints = 5;
   XSpline topSpline;
 
   const std::vector<QPointF>& topPolyline = distortionModel.topCurve().polyline();
@@ -2577,12 +2634,14 @@ DistortionModel OutputGenerator::Processor::buildMarginalDistortionModel() const
   topSpline.appendControlPoint(topLine.p1(), 0);
 
   if ((m_pageId.subPage() == PageId::SubPage::SINGLE_PAGE) || (m_pageId.subPage() == PageId::SubPage::LEFT_PAGE)) {
-    for (int i = 29 - maxRedPoints; i < 29; i++) {
-      topSpline.appendControlPoint(topLine.pointAt((float) i / 29.0), 1);
+    for (int i = kSplineGridDivisions - kMaxRedPoints; i < kSplineGridDivisions; i++) {
+      topSpline.appendControlPoint(topLine.pointAt(static_cast<double>(i) / static_cast<double>(kSplineGridDivisions)),
+                                   1);
     }
   } else {
-    for (int i = 1; i <= maxRedPoints; i++) {
-      topSpline.appendControlPoint(topLine.pointAt((float) i / 29.0), 1);
+    for (int i = 1; i <= kMaxRedPoints; i++) {
+      topSpline.appendControlPoint(topLine.pointAt(static_cast<double>(i) / static_cast<double>(kSplineGridDivisions)),
+                                   1);
     }
   }
 
@@ -2608,12 +2667,14 @@ DistortionModel OutputGenerator::Processor::buildMarginalDistortionModel() const
   bottomSpline.appendControlPoint(bottomLine.p1(), 0);
 
   if ((m_pageId.subPage() == PageId::SubPage::SINGLE_PAGE) || (m_pageId.subPage() == PageId::SubPage::LEFT_PAGE)) {
-    for (int i = 29 - maxRedPoints; i < 29; i++) {
-      bottomSpline.appendControlPoint(topLine.pointAt((float) i / 29.0), 1);
+    for (int i = kSplineGridDivisions - kMaxRedPoints; i < kSplineGridDivisions; i++) {
+      bottomSpline.appendControlPoint(
+          topLine.pointAt(static_cast<double>(i) / static_cast<double>(kSplineGridDivisions)), 1);
     }
   } else {
-    for (int i = 1; i <= maxRedPoints; i++) {
-      bottomSpline.appendControlPoint(topLine.pointAt((float) i / 29.0), 1);
+    for (int i = 1; i <= kMaxRedPoints; i++) {
+      bottomSpline.appendControlPoint(
+          topLine.pointAt(static_cast<double>(i) / static_cast<double>(kSplineGridDivisions)), 1);
     }
   }
 

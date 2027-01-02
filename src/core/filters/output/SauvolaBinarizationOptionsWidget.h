@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_OUTPUT_SAUVOLABINARIZATIONOPTIONSWIDGET_H_
-#define SCANTAILOR_OUTPUT_SAUVOLABINARIZATIONOPTIONSWIDGET_H_
+#pragma once
 
 #include <core/ConnectionManager.h>
 
@@ -16,6 +15,7 @@
 #include "ui_SauvolaBinarizationOptionsWidget.h"
 
 namespace output {
+// NOLINTNEXTLINE(misc-multiple-inheritance)
 class SauvolaBinarizationOptionsWidget : public BinarizationOptionsWidget,
                                          private Ui::SauvolaBinarizationOptionsWidget {
   Q_OBJECT
@@ -48,6 +48,3 @@ class SauvolaBinarizationOptionsWidget : public BinarizationOptionsWidget,
   ConnectionManager m_connectionManager;
 };
 }  // namespace output
-
-
-#endif  // SCANTAILOR_OUTPUT_SAUVOLABINARIZATIONOPTIONSWIDGET_H_

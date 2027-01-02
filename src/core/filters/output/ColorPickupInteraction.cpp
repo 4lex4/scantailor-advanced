@@ -3,24 +3,40 @@
 
 #include "ColorPickupInteraction.h"
 
-#include <QKeyEvent>
-#include <QPainter>
-#include <QtGui/QShortcut>
+#include <ImageBits.h>
 
+#include <QCursor>
+#include <QImage>
+#include <QKeyEvent>
+#include <QObject>
+#include <QPainter>
+#include <QPixmap>
+#include <QPoint>
+#include <Qt>
+#include <QtGui/QShortcut>
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+#include "FillColorProperty.h"
 #include "ImageViewBase.h"
+#include "PropertySet.h"
 #include "ScopedIncDec.h"
 #include "ZoneInteractionContext.h"
 
 namespace output {
 ColorPickupInteraction::ColorPickupInteraction(EditableZoneSet& zones, ZoneInteractionContext& context)
-    : m_zones(zones), m_context(context), m_dontDrawCircle(0) {
+    : m_zones(zones), m_context(context) {
   m_interaction.setInteractionStatusTip(tr("Click on an area to pick up its color, or ESC to cancel."));
 
   m_cancelShortcut = std::make_unique<QShortcut>(Qt::Key_Escape, &m_context.imageView());
   m_cancelShortcut->setAutoRepeat(false);
   m_cancelShortcut->setEnabled(false);
   QObject::connect(m_cancelShortcut.get(), &QShortcut::activated, &m_context.imageView(),
-                   std::bind(&ColorPickupInteraction::switchToDefaultInteraction, this));
+                   [this]() { switchToDefaultInteraction(); });
 }
 
 ColorPickupInteraction::~ColorPickupInteraction() = default;
@@ -44,8 +60,9 @@ void ColorPickupInteraction::onPaint(QPainter& painter, [[maybe_unused]] const I
   painter.setWorldTransform(QTransform());
   painter.setRenderHint(QPainter::Antialiasing, true);
 
+  constexpr double kCirclePenWidth{ 1.5 };
   QPen pen(Qt::red);
-  pen.setWidthF(1.5);
+  pen.setWidthF(kCirclePenWidth);
   painter.setPen(pen);
   painter.setBrush(Qt::NoBrush);
   painter.drawEllipse(targetBoundingRect());
@@ -78,12 +95,12 @@ void ColorPickupInteraction::takeColor() {
   const int xCenter = width / 2;
   const int yCenter = height / 2;
   const int sqdistThreshold = xCenter * yCenter;
-  const uint32_t* line = (uint32_t*) image.bits();
+  const auto* line = imageproc::pixelData<std::uint32_t>(image);
   const int stride = image.bytesPerLine() / 4;
 
   // We are going to take a median color using the bit-mixing technique.
-  std::vector<uint32_t> bitmixedColors;
-  bitmixedColors.reserve(width * height);
+  std::vector<std::uint32_t> bitmixedColors;
+  bitmixedColors.reserve(static_cast<std::size_t>(width) * static_cast<std::size_t>(height));
   // Take colors from the circle.
   for (int y = 0; y < height; ++y, line += stride) {
     const int dy = y - yCenter;
@@ -103,7 +120,7 @@ void ColorPickupInteraction::takeColor() {
     return;
   }
 
-  auto halfPos(bitmixedColors.begin() + bitmixedColors.size() / 2);
+  const auto halfPos(bitmixedColors.begin() + bitmixedColors.size() / 2);
   std::nth_element(bitmixedColors.begin(), halfPos, bitmixedColors.end());
   const QColor color(bitUnmixColor(*halfPos));
 
@@ -117,8 +134,9 @@ void ColorPickupInteraction::takeColor() {
 }  // ColorPickupInteraction::takeColor
 
 QRect ColorPickupInteraction::targetBoundingRect() const {
+  constexpr int kTargetRectSize{ 15 };  // Odd width and height are needed for symmetry.
   const QPoint mousePos(m_context.imageView().mapFromGlobal(QCursor::pos()));
-  QRect rect(0, 0, 15, 15);  // Odd width and height are needed for symmetry.
+  QRect rect(0, 0, kTargetRectSize, kTargetRectSize);
   rect.moveCenter(mousePos);
   return rect;
 }
@@ -132,14 +150,22 @@ void ColorPickupInteraction::switchToDefaultInteraction() {
   m_context.imageView().update();
 }
 
-uint32_t ColorPickupInteraction::bitMixColor(const uint32_t color) {
-  return m_sBitMixingLUT[0][(color >> 16) & 0xff] | m_sBitMixingLUT[1][(color >> 8) & 0xff]
-         | m_sBitMixingLUT[2][color & 0xff];
+std::uint32_t ColorPickupInteraction::bitMixColor(const std::uint32_t color) {
+  constexpr std::uint32_t kRedShift{ 16U };
+  constexpr std::uint32_t kGreenShift{ 8U };
+  constexpr std::uint32_t kChannelMask{ 0xffU };
+  return m_sBitMixingLUT[0][(color >> kRedShift) & kChannelMask]
+         | m_sBitMixingLUT[1][(color >> kGreenShift) & kChannelMask]
+         | m_sBitMixingLUT[2][color & kChannelMask];
 }
 
-uint32_t ColorPickupInteraction::bitUnmixColor(const uint32_t mixed) {
-  return m_sBitUnmixingLUT[0][(mixed >> 16) & 0xff] | m_sBitUnmixingLUT[1][(mixed >> 8) & 0xff]
-         | m_sBitUnmixingLUT[2][mixed & 0xff];
+std::uint32_t ColorPickupInteraction::bitUnmixColor(const std::uint32_t mixed) {
+  constexpr std::uint32_t kRedShift{ 16U };
+  constexpr std::uint32_t kGreenShift{ 8U };
+  constexpr std::uint32_t kChannelMask{ 0xffU };
+  return m_sBitUnmixingLUT[0][(mixed >> kRedShift) & kChannelMask]
+         | m_sBitUnmixingLUT[1][(mixed >> kGreenShift) & kChannelMask]
+         | m_sBitUnmixingLUT[2][mixed & kChannelMask];
 }
 
 /**
@@ -160,8 +186,8 @@ uint32_t ColorPickupInteraction::bitUnmixColor(const uint32_t mixed) {
  *  }
  * \endcode
  */
-const uint32_t ColorPickupInteraction::m_sBitMixingLUT[3][256]
-    = {{0x00000000, 0x00000004, 0x00000020, 0x00000024, 0x00000100, 0x00000104, 0x00000120, 0x00000124, 0x00000800,
+const std::array<std::array<std::uint32_t, 256>, 3> ColorPickupInteraction::m_sBitMixingLUT
+    = {{{{0x00000000, 0x00000004, 0x00000020, 0x00000024, 0x00000100, 0x00000104, 0x00000120, 0x00000124, 0x00000800,
         0x00000804, 0x00000820, 0x00000824, 0x00000900, 0x00000904, 0x00000920, 0x00000924, 0x00004000, 0x00004004,
         0x00004020, 0x00004024, 0x00004100, 0x00004104, 0x00004120, 0x00004124, 0x00004800, 0x00004804, 0x00004820,
         0x00004824, 0x00004900, 0x00004904, 0x00004920, 0x00004924, 0x00020000, 0x00020004, 0x00020020, 0x00020024,
@@ -189,8 +215,8 @@ const uint32_t ColorPickupInteraction::m_sBitMixingLUT[3][256]
         0x00920004, 0x00920020, 0x00920024, 0x00920100, 0x00920104, 0x00920120, 0x00920124, 0x00920800, 0x00920804,
         0x00920820, 0x00920824, 0x00920900, 0x00920904, 0x00920920, 0x00920924, 0x00924000, 0x00924004, 0x00924020,
         0x00924024, 0x00924100, 0x00924104, 0x00924120, 0x00924124, 0x00924800, 0x00924804, 0x00924820, 0x00924824,
-        0x00924900, 0x00924904, 0x00924920, 0x00924924},
-       {0x00000000, 0x00000002, 0x00000010, 0x00000012, 0x00000080, 0x00000082, 0x00000090, 0x00000092, 0x00000400,
+        0x00924900, 0x00924904, 0x00924920, 0x00924924}},
+       {{0x00000000, 0x00000002, 0x00000010, 0x00000012, 0x00000080, 0x00000082, 0x00000090, 0x00000092, 0x00000400,
         0x00000402, 0x00000410, 0x00000412, 0x00000480, 0x00000482, 0x00000490, 0x00000492, 0x00002000, 0x00002002,
         0x00002010, 0x00002012, 0x00002080, 0x00002082, 0x00002090, 0x00002092, 0x00002400, 0x00002402, 0x00002410,
         0x00002412, 0x00002480, 0x00002482, 0x00002490, 0x00002492, 0x00010000, 0x00010002, 0x00010010, 0x00010012,
@@ -218,8 +244,8 @@ const uint32_t ColorPickupInteraction::m_sBitMixingLUT[3][256]
         0x00490002, 0x00490010, 0x00490012, 0x00490080, 0x00490082, 0x00490090, 0x00490092, 0x00490400, 0x00490402,
         0x00490410, 0x00490412, 0x00490480, 0x00490482, 0x00490490, 0x00490492, 0x00492000, 0x00492002, 0x00492010,
         0x00492012, 0x00492080, 0x00492082, 0x00492090, 0x00492092, 0x00492400, 0x00492402, 0x00492410, 0x00492412,
-        0x00492480, 0x00492482, 0x00492490, 0x00492492},
-       {0x00000000, 0x00000001, 0x00000008, 0x00000009, 0x00000040, 0x00000041, 0x00000048, 0x00000049, 0x00000200,
+        0x00492480, 0x00492482, 0x00492490, 0x00492492}},
+       {{0x00000000, 0x00000001, 0x00000008, 0x00000009, 0x00000040, 0x00000041, 0x00000048, 0x00000049, 0x00000200,
         0x00000201, 0x00000208, 0x00000209, 0x00000240, 0x00000241, 0x00000248, 0x00000249, 0x00001000, 0x00001001,
         0x00001008, 0x00001009, 0x00001040, 0x00001041, 0x00001048, 0x00001049, 0x00001200, 0x00001201, 0x00001208,
         0x00001209, 0x00001240, 0x00001241, 0x00001248, 0x00001249, 0x00008000, 0x00008001, 0x00008008, 0x00008009,
@@ -247,7 +273,7 @@ const uint32_t ColorPickupInteraction::m_sBitMixingLUT[3][256]
         0x00248001, 0x00248008, 0x00248009, 0x00248040, 0x00248041, 0x00248048, 0x00248049, 0x00248200, 0x00248201,
         0x00248208, 0x00248209, 0x00248240, 0x00248241, 0x00248248, 0x00248249, 0x00249000, 0x00249001, 0x00249008,
         0x00249009, 0x00249040, 0x00249041, 0x00249048, 0x00249049, 0x00249200, 0x00249201, 0x00249208, 0x00249209,
-        0x00249240, 0x00249241, 0x00249248, 0x00249249}};
+        0x00249240, 0x00249241, 0x00249248, 0x00249249}}}};
 
 /**
  * Generated like this:
@@ -270,8 +296,8 @@ const uint32_t ColorPickupInteraction::m_sBitMixingLUT[3][256]
  *  }
  * \endcode
  */
-const uint32_t ColorPickupInteraction::m_sBitUnmixingLUT[3][256]
-    = {{0x00000000, 0x00002000, 0x00200000, 0x00202000, 0x00000040, 0x00002040, 0x00200040, 0x00202040, 0x00004000,
+const std::array<std::array<std::uint32_t, 256>, 3> ColorPickupInteraction::m_sBitUnmixingLUT
+    = {{{{0x00000000, 0x00002000, 0x00200000, 0x00202000, 0x00000040, 0x00002040, 0x00200040, 0x00202040, 0x00004000,
         0x00006000, 0x00204000, 0x00206000, 0x00004040, 0x00006040, 0x00204040, 0x00206040, 0x00400000, 0x00402000,
         0x00600000, 0x00602000, 0x00400040, 0x00402040, 0x00600040, 0x00602040, 0x00404000, 0x00406000, 0x00604000,
         0x00606000, 0x00404040, 0x00406040, 0x00604040, 0x00606040, 0x00000080, 0x00002080, 0x00200080, 0x00202080,
@@ -299,8 +325,8 @@ const uint32_t ColorPickupInteraction::m_sBitUnmixingLUT[3][256]
         0x0080a080, 0x00a08080, 0x00a0a080, 0x008080c0, 0x0080a0c0, 0x00a080c0, 0x00a0a0c0, 0x0080c080, 0x0080e080,
         0x00a0c080, 0x00a0e080, 0x0080c0c0, 0x0080e0c0, 0x00a0c0c0, 0x00a0e0c0, 0x00c08080, 0x00c0a080, 0x00e08080,
         0x00e0a080, 0x00c080c0, 0x00c0a0c0, 0x00e080c0, 0x00e0a0c0, 0x00c0c080, 0x00c0e080, 0x00e0c080, 0x00e0e080,
-        0x00c0c0c0, 0x00c0e0c0, 0x00e0c0c0, 0x00e0e0c0},
-       {0x00000000, 0x00040000, 0x00000008, 0x00040008, 0x00000800, 0x00040800, 0x00000808, 0x00040808, 0x00080000,
+        0x00c0c0c0, 0x00c0e0c0, 0x00e0c0c0, 0x00e0e0c0}},
+       {{0x00000000, 0x00040000, 0x00000008, 0x00040008, 0x00000800, 0x00040800, 0x00000808, 0x00040808, 0x00080000,
         0x000c0000, 0x00080008, 0x000c0008, 0x00080800, 0x000c0800, 0x00080808, 0x000c0808, 0x00000010, 0x00040010,
         0x00000018, 0x00040018, 0x00000810, 0x00040810, 0x00000818, 0x00040818, 0x00080010, 0x000c0010, 0x00080018,
         0x000c0018, 0x00080810, 0x000c0810, 0x00080818, 0x000c0818, 0x00001000, 0x00041000, 0x00001008, 0x00041008,
@@ -328,8 +354,8 @@ const uint32_t ColorPickupInteraction::m_sBitUnmixingLUT[3][256]
         0x00141020, 0x00101028, 0x00141028, 0x00101820, 0x00141820, 0x00101828, 0x00141828, 0x00181020, 0x001c1020,
         0x00181028, 0x001c1028, 0x00181820, 0x001c1820, 0x00181828, 0x001c1828, 0x00101030, 0x00141030, 0x00101038,
         0x00141038, 0x00101830, 0x00141830, 0x00101838, 0x00141838, 0x00181030, 0x001c1030, 0x00181038, 0x001c1038,
-        0x00181830, 0x001c1830, 0x00181838, 0x001c1838},
-       {0x00000000, 0x00000001, 0x00000100, 0x00000101, 0x00010000, 0x00010001, 0x00010100, 0x00010101, 0x00000002,
+        0x00181830, 0x001c1830, 0x00181838, 0x001c1838}},
+       {{0x00000000, 0x00000001, 0x00000100, 0x00000101, 0x00010000, 0x00010001, 0x00010100, 0x00010101, 0x00000002,
         0x00000003, 0x00000102, 0x00000103, 0x00010002, 0x00010003, 0x00010102, 0x00010103, 0x00000200, 0x00000201,
         0x00000300, 0x00000301, 0x00010200, 0x00010201, 0x00010300, 0x00010301, 0x00000202, 0x00000203, 0x00000302,
         0x00000303, 0x00010202, 0x00010203, 0x00010302, 0x00010303, 0x00020000, 0x00020001, 0x00020100, 0x00020101,
@@ -357,5 +383,5 @@ const uint32_t ColorPickupInteraction::m_sBitUnmixingLUT[3][256]
         0x00020405, 0x00020504, 0x00020505, 0x00030404, 0x00030405, 0x00030504, 0x00030505, 0x00020406, 0x00020407,
         0x00020506, 0x00020507, 0x00030406, 0x00030407, 0x00030506, 0x00030507, 0x00020604, 0x00020605, 0x00020704,
         0x00020705, 0x00030604, 0x00030605, 0x00030704, 0x00030705, 0x00020606, 0x00020607, 0x00020706, 0x00020707,
-        0x00030606, 0x00030607, 0x00030706, 0x00030707}};
+        0x00030606, 0x00030607, 0x00030706, 0x00030707}}}};
 }  // namespace output

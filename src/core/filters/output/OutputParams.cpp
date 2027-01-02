@@ -4,12 +4,16 @@
 #include "OutputParams.h"
 
 #include <QDomDocument>
+#include <utility>
 
 #include "FillZonePropFactory.h"
+#include "OutputFileParams.h"
+#include "OutputImageParams.h"
 #include "PictureZonePropFactory.h"
+#include "ZoneSet.h"
 
 namespace output {
-OutputParams::OutputParams(const OutputImageParams& outputImageParams,
+OutputParams::OutputParams(OutputImageParams outputImageParams,
                            const OutputFileParams& sourceFileParams,
                            const OutputFileParams& outputFileParams,
                            const OutputFileParams& foregroundFileParams,
@@ -19,7 +23,7 @@ OutputParams::OutputParams(const OutputImageParams& outputImageParams,
                            const OutputFileParams& specklesFileParams,
                            const ZoneSet& pictureZones,
                            const ZoneSet& fillZones)
-    : m_outputImageParams(outputImageParams),
+    : m_outputImageParams(std::move(outputImageParams)),
       m_sourceFileParams(sourceFileParams),
       m_outputFileParams(outputFileParams),
       m_foregroundFileParams(foregroundFileParams),

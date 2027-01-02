@@ -5,22 +5,30 @@
 
 #include <OrderByCompletenessProvider.h>
 
+#include <QCoreApplication>
+#include <cassert>
+#include <memory>
 #include <utility>
+#include <vector>
 
 #include "CacheDrivenTask.h"
 #include "FilterUiInterface.h"
+#include "ImageViewTab.h"
 #include "OptionsWidget.h"
+#include "OutputParams.h"
+#include "OutputUtils.h"
+#include "PageId.h"
+#include "PageOrderOption.h"
+#include "PageView.h"
 #include "ProjectReader.h"
 #include "ProjectWriter.h"
 #include "Settings.h"
 #include "Task.h"
 #include "ThumbnailPixmapCache.h"
-#include "OutputUtils.h"
 
 namespace output {
-Filter::Filter(const PageSelectionAccessor& pageSelectionAccessor)
-    : m_settings(std::make_shared<Settings>()), m_selectedPageOrder(0) {
-  m_optionsWidget.reset(new OptionsWidget(m_settings, pageSelectionAccessor));
+Filter::Filter(const PageSelectionAccessor& pageSelectionAccessor) : m_settings(std::make_shared<Settings>()) {
+  m_optionsWidget.reset(std::make_unique<OptionsWidget>(m_settings, pageSelectionAccessor).release());
 
   const PageOrderOption::ProviderPtr defaultOrder;
   const auto orderByCompleteness = std::make_shared<OrderByCompletenessProvider>();
@@ -44,7 +52,7 @@ void Filter::performRelinking(const AbstractRelinker& relinker) {
 
 void Filter::preUpdateUI(FilterUiInterface* ui, const PageInfo& pageInfo) {
   m_optionsWidget->preUpdateUI(pageInfo.id());
-  ui->setOptionsWidget(m_optionsWidget.get(), ui->Ownership::KEEP);
+  ui->setOptionsWidget(m_optionsWidget.get(), FilterUiInterface::Ownership::KEEP);
 }
 
 QDomElement Filter::saveSettings(const ProjectWriter& writer, QDomDocument& doc) const {

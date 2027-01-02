@@ -2,8 +2,7 @@
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
 
-#ifndef SCANTAILOR_OUTPUT_DESPECKLEVISUALIZATION_H_
-#define SCANTAILOR_OUTPUT_DESPECKLEVISUALIZATION_H_
+#pragma once
 
 #include <QImage>
 
@@ -30,11 +29,11 @@ class DespeckleVisualization {
    */
   DespeckleVisualization(const QImage& output, const imageproc::BinaryImage& speckles, const Dpi& dpi);
 
-  bool isNull() const;
+  [[nodiscard]] bool isNull() const;
 
-  const QImage& image() const;
+  [[nodiscard]] const QImage& image() const;
 
-  const QImage& downscaledImage() const;
+  [[nodiscard]] const QImage& downscaledImage() const;
 
  private:
   static void colorizeSpeckles(QImage& image, const imageproc::BinaryImage& speckles, const Dpi& dpi);
@@ -52,4 +51,3 @@ inline const QImage& DespeckleVisualization::downscaledImage() const {
   return m_downscaledImage;
 }
 }  // namespace output
-#endif  // ifndef SCANTAILOR_OUTPUT_DESPECKLEVISUALIZATION_H_

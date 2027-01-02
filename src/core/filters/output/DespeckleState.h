@@ -2,8 +2,7 @@
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
 
-#ifndef SCANTAILOR_OUTPUT_DESPECKLESTATE_H_
-#define SCANTAILOR_OUTPUT_DESPECKLESTATE_H_
+#pragma once
 
 #include <BinaryImage.h>
 
@@ -27,9 +26,9 @@ class DespeckleState {
  public:
   DespeckleState(const QImage& output, const imageproc::BinaryImage& speckles, double level, const Dpi& dpi);
 
-  double level() const;
+  [[nodiscard]] double level() const;
 
-  DespeckleVisualization visualize() const;
+  [[nodiscard]] DespeckleVisualization visualize() const;
 
   DespeckleState redespeckle(double level, const TaskStatus& status, DebugImages* dbg = nullptr) const;
 
@@ -74,4 +73,3 @@ inline double DespeckleState::level() const {
   return m_despeckleLevel;
 }
 }  // namespace output
-#endif  // ifndef SCANTAILOR_OUTPUT_DESPECKLESTATE_H_

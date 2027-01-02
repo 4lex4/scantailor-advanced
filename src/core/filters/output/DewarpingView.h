@@ -24,6 +24,7 @@
 class QShortcut;
 
 namespace output {
+// NOLINTNEXTLINE(misc-multiple-inheritance)
 class DewarpingView : public ImageViewBase, protected InteractionHandler {
   Q_OBJECT
  public:
@@ -32,9 +33,9 @@ class DewarpingView : public ImageViewBase, protected InteractionHandler {
                 const QTransform& sourceToVirt,
                 const QPolygonF& virtDisplayArea,
                 const QRectF& virtContentRect,
-                const PageId& pageId,
+                PageId pageId,
                 DewarpingOptions dewarpingOptions,
-                const dewarping::DistortionModel& distortionModel,
+                dewarping::DistortionModel distortionModel,
                 const DepthPerception& depthPerception);
 
   ~DewarpingView() override;

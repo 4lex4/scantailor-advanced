@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_OUTPUT_OUTPUTIMAGEPARAMS_H_
-#define SCANTAILOR_OUTPUT_OUTPUTIMAGEPARAMS_H_
+#pragma once
 
 #include <DistortionModel.h>
 #include <ImageTransformation.h>
@@ -36,7 +35,7 @@ class OutputImageParams {
                     const ColorParams& colorParams,
                     const SplittingOptions& splittingOptions,
                     const DewarpingOptions& dewarpingOptions,
-                    const dewarping::DistortionModel& distortionModel,
+                    dewarping::DistortionModel distortionModel,
                     const DepthPerception& depthPerception,
                     double despeckleLevel,
                     const PictureShapeOptions& pictureShapeOptions,
@@ -45,21 +44,21 @@ class OutputImageParams {
 
   explicit OutputImageParams(const QDomElement& el);
 
-  const DewarpingOptions& dewarpingMode() const;
+  [[nodiscard]] const DewarpingOptions& dewarpingMode() const;
 
-  const dewarping::DistortionModel& distortionModel() const;
+  [[nodiscard]] const dewarping::DistortionModel& distortionModel() const;
 
   void setDistortionModel(const dewarping::DistortionModel& model);
 
-  const DepthPerception& depthPerception() const;
+  [[nodiscard]] const DepthPerception& depthPerception() const;
 
-  double despeckleLevel() const;
+  [[nodiscard]] double despeckleLevel() const;
 
   void setOutputProcessingParams(const OutputProcessingParams& outputProcessingParams);
 
-  const PictureShapeOptions& getPictureShapeOptions() const;
+  [[nodiscard]] const PictureShapeOptions& getPictureShapeOptions() const;
 
-  const QPolygonF& getCropArea() const;
+  [[nodiscard]] const QPolygonF& getCropArea() const;
 
   void setBlackOnWhite(bool blackOnWhite);
 
@@ -69,20 +68,20 @@ class OutputImageParams {
    * \brief Returns true if two sets of parameters are close enough
    *        to avoid re-generating the output image.
    */
-  bool matches(const OutputImageParams& other) const;
+  [[nodiscard]] bool matches(const OutputImageParams& other) const;
 
  private:
   class PartialXform {
    public:
     PartialXform();
 
-    PartialXform(const QTransform& xform);
+    explicit PartialXform(const QTransform& xform);
 
     explicit PartialXform(const QDomElement& el);
 
     QDomElement toXml(QDomDocument& doc, const QString& name) const;
 
-    bool matches(const PartialXform& other) const;
+    [[nodiscard]] bool matches(const PartialXform& other) const;
 
    private:
     static bool closeEnough(double v1, double v2);
@@ -184,4 +183,3 @@ inline void OutputImageParams::setBlackOnWhite(bool blackOnWhite) {
   m_blackOnWhite = blackOnWhite;
 }
 }  // namespace output
-#endif  // ifndef SCANTAILOR_OUTPUT_OUTPUTIMAGEPARAMS_H_

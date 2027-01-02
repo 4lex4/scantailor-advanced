@@ -2,8 +2,7 @@
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
 
-#ifndef SCANTAILOR_OUTPUT_FILLZONEEDITOR_H_
-#define SCANTAILOR_OUTPUT_FILLZONEEDITOR_H_
+#pragma once
 
 #include <QColor>
 #include <QPoint>
@@ -39,6 +38,11 @@ class FillZoneEditor : public ZoneEditorBase {
                  std::shared_ptr<Settings> settings);
 
   ~FillZoneEditor() override;
+
+  FillZoneEditor(const FillZoneEditor&) = delete;
+  FillZoneEditor& operator=(const FillZoneEditor&) = delete;
+  FillZoneEditor(FillZoneEditor&&) = delete;
+  FillZoneEditor& operator=(FillZoneEditor&&) = delete;
 
  signals:
 
@@ -82,4 +86,3 @@ class FillZoneEditor : public ZoneEditorBase {
   std::shared_ptr<Settings> m_settings;
 };
 }  // namespace output
-#endif  // ifndef SCANTAILOR_OUTPUT_FILLZONEEDITOR_H_

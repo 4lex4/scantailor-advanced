@@ -15,6 +15,7 @@
 #include "ui_WolfBinarizationOptionsWidget.h"
 
 namespace output {
+// NOLINTNEXTLINE(misc-multiple-inheritance)
 class WolfBinarizationOptionsWidget : public BinarizationOptionsWidget, private Ui::WolfBinarizationOptionsWidget {
   Q_OBJECT
  public:

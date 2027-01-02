@@ -36,8 +36,8 @@ class Task : private NonCopyable {
   Task(std::shared_ptr<Filter> filter,
        std::shared_ptr<Settings> settings,
        std::shared_ptr<ThumbnailPixmapCache> thumbnailCache,
-       const PageId& pageId,
-       const OutputFileNameGenerator& outFileNameGen,
+       PageId pageId,
+       OutputFileNameGenerator outFileNameGen,
        ImageViewTab lastTab,
        bool batch,
        bool debug);

@@ -8,6 +8,7 @@
 
 #include <QImage>
 #include <QStackedWidget>
+#include <cstdint>
 #include <memory>
 
 #include "DespeckleLevel.h"
@@ -35,6 +36,11 @@ class DespeckleView : public QStackedWidget {
 
   ~DespeckleView() override;
 
+  DespeckleView(const DespeckleView&) = delete;
+  DespeckleView& operator=(const DespeckleView&) = delete;
+  DespeckleView(DespeckleView&&) = delete;
+  DespeckleView& operator=(DespeckleView&&) = delete;
+
  public slots:
 
   void despeckleLevelChanged(double level, bool* handled);
@@ -54,7 +60,7 @@ class DespeckleView : public QStackedWidget {
   class DespeckleTask;
   class DespeckleResult;
 
-  enum AnimationAction { RESET_ANIMATION, RESUME_ANIMATION };
+  enum class AnimationAction : std::uint8_t { RESET_ANIMATION, RESUME_ANIMATION };
 
   void initiateDespeckling(AnimationAction animAction);
 

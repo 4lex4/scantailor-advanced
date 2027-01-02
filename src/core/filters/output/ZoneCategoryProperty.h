@@ -1,9 +1,9 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_OUTPUT_ZONECATEGORYPROPERTY_H_
-#define SCANTAILOR_OUTPUT_ZONECATEGORYPROPERTY_H_
+#pragma once
 
+#include <cstdint>
 #include <memory>
 
 #include "Property.h"
@@ -16,19 +16,19 @@ class QString;
 namespace output {
 class ZoneCategoryProperty : public Property {
  public:
-  enum ZoneCategory { MANUAL, AUTO };
+  enum class ZoneCategory : std::uint8_t { MANUAL, AUTO };
 
-  explicit ZoneCategoryProperty(ZoneCategory zoneCategory = MANUAL);
+  explicit ZoneCategoryProperty(ZoneCategory zoneCategory = ZoneCategory::MANUAL);
 
   explicit ZoneCategoryProperty(const QDomElement& el);
 
   static void registerIn(PropertyFactory& factory);
 
-  std::shared_ptr<Property> clone() const override;
+  [[nodiscard]] std::shared_ptr<Property> clone() const override;
 
   QDomElement toXml(QDomDocument& doc, const QString& name) const override;
 
-  ZoneCategory zoneCategory() const;
+  [[nodiscard]] ZoneCategory zoneCategory() const;
 
   void setZoneCategory(ZoneCategory zoneCategory);
 
@@ -40,7 +40,7 @@ class ZoneCategoryProperty : public Property {
   static QString zoneCategoryToString(ZoneCategory zoneCategory);
 
 
-  static const char m_propertyName[];
+  static constexpr const char* m_propertyName{"ZoneCategoryProperty"};
   ZoneCategory m_zoneCategory;
 };
 
@@ -53,5 +53,3 @@ inline void ZoneCategoryProperty::setZoneCategory(ZoneCategoryProperty::ZoneCate
   m_zoneCategory = zoneCategory;
 }
 }  // namespace output
-
-#endif  // ifndef SCANTAILOR_OUTPUT_ZONECATEGORYPROPERTY_H_

@@ -4,12 +4,12 @@
 #include "ZoneCategoryProperty.h"
 
 #include <QDomDocument>
+#include <memory>
 
+#include "Property.h"
 #include "PropertyFactory.h"
 
 namespace output {
-const char ZoneCategoryProperty::m_propertyName[] = "ZoneCategoryProperty";
-
 ZoneCategoryProperty::ZoneCategoryProperty(ZoneCategoryProperty::ZoneCategory zoneCategory)
     : m_zoneCategory(zoneCategory) {}
 
@@ -37,9 +37,9 @@ std::shared_ptr<Property> ZoneCategoryProperty::construct(const QDomElement& el)
 
 ZoneCategoryProperty::ZoneCategory ZoneCategoryProperty::zoneCategoryFromString(const QString& str) {
   if (str == "auto") {
-    return AUTO;
+    return ZoneCategory::AUTO;
   } else {
-    return MANUAL;
+    return ZoneCategory::MANUAL;
   }
 }
 
@@ -47,10 +47,10 @@ QString ZoneCategoryProperty::zoneCategoryToString(ZoneCategory zoneCategory) {
   QString str;
 
   switch (zoneCategory) {
-    case MANUAL:
+    case ZoneCategory::MANUAL:
       str = "manual";
       break;
-    case AUTO:
+    case ZoneCategory::AUTO:
       str = "auto";
       break;
     default:

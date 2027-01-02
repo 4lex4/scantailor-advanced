@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_OUTPUT_PARAMS_H_
-#define SCANTAILOR_OUTPUT_PARAMS_H_
+#pragma once
 
 #include <dewarping/DistortionModel.h>
 
@@ -25,48 +24,48 @@ class Params {
          const ColorParams& colorParams,
          const SplittingOptions& splittingOptions,
          const PictureShapeOptions& pictureShapeOptions,
-         const dewarping::DistortionModel& distortionModel,
+         dewarping::DistortionModel distortionModel,
          const DepthPerception& depthPerception,
          const DewarpingOptions& dewarpingOptions,
          double despeckleLevel);
 
   explicit Params(const QDomElement& el);
 
-  const Dpi& outputDpi() const;
+  [[nodiscard]] const Dpi& outputDpi() const;
 
   void setOutputDpi(const Dpi& dpi);
 
-  const ColorParams& colorParams() const;
+  [[nodiscard]] const ColorParams& colorParams() const;
 
-  const PictureShapeOptions& pictureShapeOptions() const;
+  [[nodiscard]] const PictureShapeOptions& pictureShapeOptions() const;
 
   void setPictureShapeOptions(const PictureShapeOptions& opt);
 
   void setColorParams(const ColorParams& params);
 
-  const SplittingOptions& splittingOptions() const;
+  [[nodiscard]] const SplittingOptions& splittingOptions() const;
 
   void setSplittingOptions(const SplittingOptions& opt);
 
-  const DewarpingOptions& dewarpingOptions() const;
+  [[nodiscard]] const DewarpingOptions& dewarpingOptions() const;
 
   void setDewarpingOptions(const DewarpingOptions& opt);
 
-  const dewarping::DistortionModel& distortionModel() const;
+  [[nodiscard]] const dewarping::DistortionModel& distortionModel() const;
 
   void setDistortionModel(const dewarping::DistortionModel& model);
 
-  const DepthPerception& depthPerception() const;
+  [[nodiscard]] const DepthPerception& depthPerception() const;
 
   void setDepthPerception(DepthPerception depthPerception);
 
-  double despeckleLevel() const;
+  [[nodiscard]] double despeckleLevel() const;
 
   void setDespeckleLevel(double level);
 
   QDomElement toXml(QDomDocument& doc, const QString& name) const;
 
-  bool isBlackOnWhite() const;
+  [[nodiscard]] bool isBlackOnWhite() const;
 
   void setBlackOnWhite(bool isBlackOnWhite);
 
@@ -155,4 +154,3 @@ inline void Params::setBlackOnWhite(bool isBlackOnWhite) {
   Params::m_blackOnWhite = isBlackOnWhite;
 }
 }  // namespace output
-#endif  // ifndef SCANTAILOR_OUTPUT_PARAMS_H_

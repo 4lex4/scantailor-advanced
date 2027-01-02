@@ -6,11 +6,32 @@
 #include <CylindricalSurfaceDewarper.h>
 
 #include <QDebug>
+#include <QImage>
+#include <QList>
+#include <QObject>
 #include <QPainter>
+#include <QPolygonF>
+#include <QRectF>
+#include <Qt>
 #include <QtGui/QShortcut>
+#include <array>
+#include <memory>
+#include <qtmetamacros.h>
+#include <stdexcept>
+#include <utility>
+#include <vector>
 
+#include "DepthPerception.h"
+#include "DewarpingOptions.h"
+#include "DistortionModel.h"
+#include "ImagePixmapUnion.h"
 #include "ImagePresentation.h"
+#include "ImageViewBase.h"
+#include "InteractionState.h"
+#include "NumericTraits.h"
+#include "PageId.h"
 #include "ToLineProjector.h"
+#include "XSpline.h"
 #include "spfit/ConstraintSet.h"
 #include "spfit/LinearForceBalancer.h"
 #include "spfit/PolylineModelShape.h"
@@ -22,15 +43,15 @@ DewarpingView::DewarpingView(const QImage& image,
                              const QTransform& imageToVirt,
                              const QPolygonF& virtDisplayArea,
                              const QRectF& virtContentRect,
-                             const PageId& pageId,
+                             PageId pageId,
                              DewarpingOptions dewarpingOptions,
-                             const dewarping::DistortionModel& distortionModel,
+                             dewarping::DistortionModel distortionModel,
                              const DepthPerception& depthPerception)
     : ImageViewBase(image, downscaledImage, ImagePresentation(imageToVirt, virtDisplayArea)),
-      m_pageId(pageId),
+      m_pageId(std::move(pageId)),
       m_virtDisplayArea(virtDisplayArea),
       m_dewarpingOptions(dewarpingOptions),
-      m_distortionModel(distortionModel),
+      m_distortionModel(std::move(distortionModel)),
       m_depthPerception(depthPerception),
       m_topSpline(*this),
       m_bottomSpline(*this),
@@ -72,7 +93,7 @@ DewarpingView::DewarpingView(const QImage& image,
   m_topSpline.setSpline(topSpline);
   m_bottomSpline.setSpline(bottomSpline);
 
-  InteractiveXSpline* splines[2] = {&m_topSpline, &m_bottomSpline};
+  const std::array<InteractiveXSpline*, 2> splines{&m_topSpline, &m_bottomSpline};
   int curveIdx = -1;
   for (InteractiveXSpline* spline : splines) {
     ++curveIdx;
@@ -102,7 +123,7 @@ DewarpingView::DewarpingView(const QImage& image,
   rootInteractionHandler().makeLastFollower(m_dragHandler);
   rootInteractionHandler().makeLastFollower(m_zoomHandler);
 
-  m_removeControlPointShortcut = new QShortcut(Qt::Key_D, this);
+  m_removeControlPointShortcut = std::make_unique<QShortcut>(Qt::Key_D, this).release();
   QObject::connect(m_removeControlPointShortcut, &QShortcut::activated, [this]() {
     m_topSpline.removeControlPointUnderMouse();
     m_bottomSpline.removeControlPointUnderMouse();
@@ -115,18 +136,25 @@ void DewarpingView::initNewSpline(XSpline& spline,
                                   const QPointF& p1,
                                   const QPointF& p2,
                                   const DewarpingOptions* dewarpingOptions) {
+  constexpr int kAutoSplineSegments{ 4 };
   const QLineF line(p1, p2);
   spline.appendControlPoint(line.p1(), 0);
-  if ((*dewarpingOptions).dewarpingMode() == DewarpingMode::AUTO) {
-    spline.appendControlPoint(line.pointAt(1.0 / 4.0), 1);
-    spline.appendControlPoint(line.pointAt(2.0 / 4.0), 1);
-    spline.appendControlPoint(line.pointAt(3.0 / 4.0), 1);
+  if (dewarpingOptions->dewarpingMode() == DewarpingMode::AUTO) {
+    for (int i = 1; i < kAutoSplineSegments; ++i) {
+      spline.appendControlPoint(line.pointAt(static_cast<double>(i) / kAutoSplineSegments), 1);
+    }
   }
   spline.appendControlPoint(line.p2(), 0);
 }
 
 void DewarpingView::fitSpline(XSpline& spline, const std::vector<QPointF>& polyline) {
   using namespace spfit;
+
+  constexpr double kMaxDistBetweenSamples{ 10.0 };
+  constexpr int kMaxIterations{ 20 };
+  constexpr double kInitialInternalForceRatio{ 0.8 };
+  constexpr double kTargetInternalForceRatio{ 0.1 };
+  constexpr double kMinImprovementPercent{ 0.5 };
 
   SplineFitter fitter(&spline);
   const PolylineModelShape modelShape(polyline);
@@ -137,26 +165,26 @@ void DewarpingView::fitSpline(XSpline& spline, const std::vector<QPointF>& polyl
   fitter.setConstraints(constraints);
 
   FittableSpline::SamplingParams samplingParams;
-  samplingParams.maxDistBetweenSamples = 10;
+  samplingParams.maxDistBetweenSamples = kMaxDistBetweenSamples;
   fitter.setSamplingParams(samplingParams);
 
-  int iterationsRemaining = 20;
-  LinearForceBalancer balancer(0.8);
-  balancer.setTargetRatio(0.1);
+  int iterationsRemaining = kMaxIterations;
+  LinearForceBalancer balancer(kInitialInternalForceRatio);
+  balancer.setTargetRatio(kTargetInternalForceRatio);
   balancer.setIterationsToTarget(iterationsRemaining - 1);
 
   for (; iterationsRemaining > 0; --iterationsRemaining, balancer.nextIteration()) {
     fitter.addAttractionForces(modelShape);
     fitter.addInternalForce(spline.controlPointsAttractionForce());
 
-    double internalForceWeight = balancer.calcInternalForceWeight(fitter.internalForce(), fitter.externalForce());
+    const double internalForceWeight = balancer.calcInternalForceWeight(fitter.internalForce(), fitter.externalForce());
     const OptimizationResult res(fitter.optimize(internalForceWeight));
     if (dewarping::Curve::splineHasLoops(spline)) {
       fitter.undoLastStep();
       break;
     }
 
-    if (res.improvementPercentage() < 0.5) {
+    if (res.improvementPercentage() < kMinImprovementPercent) {
       break;
     }
   }
@@ -168,19 +196,24 @@ void DewarpingView::depthPerceptionChanged(double val) {
 }
 
 void DewarpingView::onPaint(QPainter& painter, const InteractionState& interaction) {
+  constexpr int kMarginOverlayChannel{ 0xff };
+  constexpr int kMarginOverlayAlpha{ 150 };
+  constexpr double kGridPenWidth{ 1.2 };
+
   painter.setRenderHint(QPainter::Antialiasing);
 
   painter.setPen(Qt::NoPen);
-  painter.setBrush(QColor(0xff, 0xff, 0xff, 150));  // Translucent white.
-  painter.drawPolygon(virtMarginArea(0));           // Left margin.
-  painter.drawPolygon(virtMarginArea(1));           // Right margin.
+  painter.setBrush(QColor(kMarginOverlayChannel, kMarginOverlayChannel, kMarginOverlayChannel,
+                          kMarginOverlayAlpha));  // Translucent white.
+  painter.drawPolygon(virtMarginArea(0));         // Left margin.
+  painter.drawPolygon(virtMarginArea(1));         // Right margin.
   painter.setWorldTransform(imageToVirtual() * painter.worldTransform());
   painter.setBrush(Qt::NoBrush);
 
   QPen gridPen;
   gridPen.setColor(Qt::blue);
   gridPen.setCosmetic(true);
-  gridPen.setWidthF(1.2);
+  gridPen.setWidthF(kGridPenWidth);
 
   painter.setPen(gridPen);
   painter.setBrush(Qt::NoBrush);
@@ -192,11 +225,11 @@ void DewarpingView::onPaint(QPainter& painter, const InteractionState& interacti
 
   if (validModel) {
     try {
-      std::vector<QVector<QPointF>> curves(numHorGridLines);
+      std::vector<QList<QPointF>> curves(numHorGridLines);
 
-      dewarping::CylindricalSurfaceDewarper dewarper(m_distortionModel.topCurve().polyline(),
-                                                     m_distortionModel.bottomCurve().polyline(),
-                                                     m_depthPerception.value());
+      const dewarping::CylindricalSurfaceDewarper dewarper(m_distortionModel.topCurve().polyline(),
+                                                           m_distortionModel.bottomCurve().polyline(),
+                                                           m_depthPerception.value());
       dewarping::CylindricalSurfaceDewarper::State state;
 
       for (int j = 0; j < numVertGridLines; ++j) {
@@ -211,7 +244,7 @@ void DewarpingView::onPaint(QPainter& painter, const InteractionState& interacti
         }
       }
 
-      for (const QVector<QPointF>& curve : curves) {
+      for (const QList<QPointF>& curve : curves) {
         painter.drawPolyline(curve);
       }
     } catch (const std::runtime_error&) {
@@ -227,8 +260,8 @@ void DewarpingView::onPaint(QPainter& painter, const InteractionState& interacti
     painter.drawLine(topCurve.polyline().back(), bottomCurve.polyline().back());
     const auto topCurvePts = topCurve.polyline();
     const auto bottomCurvePts = bottomCurve.polyline();
-    const QVector<QPointF> v1(topCurvePts.cbegin(), topCurvePts.cend());
-    const QVector<QPointF> v2(bottomCurvePts.cbegin(), bottomCurvePts.cend());
+    const QList<QPointF> v1(topCurvePts.cbegin(), topCurvePts.cend());
+    const QList<QPointF> v2(bottomCurvePts.cbegin(), bottomCurvePts.cend());
     painter.drawPolyline(v1);
     painter.drawPolyline(v2);
   }
@@ -260,8 +293,11 @@ void DewarpingView::paintXSpline(QPainter& painter,
   // so let's draw them in widget coordinates.
   painter.setWorldMatrixEnabled(false);
 
+  constexpr double kControlPointPenWidth{ 4.0 };
+  constexpr unsigned int kNewControlPointColor{ 0x00ffffU };
+
   QPen existingPointPen(Qt::red);
-  existingPointPen.setWidthF(4.0);
+  existingPointPen.setWidthF(kControlPointPenWidth);
   existingPointPen.setCosmetic(true);
   painter.setPen(existingPointPen);
 
@@ -273,7 +309,7 @@ void DewarpingView::paintXSpline(QPainter& painter,
   QPointF pt;
   if (ispline.curveIsProximityLeader(interaction, &pt)) {
     QPen newPointPen(existingPointPen);
-    newPointPen.setColor(QColor(0x00ffff));
+    newPointPen.setColor(QColor(kNewControlPointColor));
     painter.setPen(newPointPen);
     painter.drawPoint(pt);
   }

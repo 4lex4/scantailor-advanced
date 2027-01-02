@@ -6,8 +6,12 @@
 #include <QDomDocument>
 
 namespace output {
+namespace {
+constexpr int kDefaultSensitivity{100};
+}  // namespace
+
 PictureShapeOptions::PictureShapeOptions()
-    : m_pictureShape(PictureShape::FREE_SHAPE), m_sensitivity(100), m_higherSearchSensitivity(false) {}
+    : m_pictureShape(PictureShape::FREE_SHAPE), m_sensitivity(kDefaultSensitivity), m_higherSearchSensitivity(false) {}
 
 PictureShapeOptions::PictureShapeOptions(const QDomElement& el)
     : m_pictureShape(parsePictureShape(el.attribute("pictureShape"))),

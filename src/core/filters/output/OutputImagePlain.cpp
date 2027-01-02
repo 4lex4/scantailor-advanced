@@ -5,8 +5,10 @@
 
 #include <imageproc/Dpm.h>
 
+#include <utility>
+
 namespace output {
-OutputImagePlain::OutputImagePlain(const QImage& image) : m_image(image) {}
+OutputImagePlain::OutputImagePlain(QImage image) : m_image(std::move(image)) {}
 
 QImage OutputImagePlain::toImage() const {
   return m_image;

@@ -3,14 +3,25 @@
 
 #include "SauvolaBinarizationOptionsWidget.h"
 
+#include <QDoubleSpinBox>
+#include <QSpinBox>
+#include <QTimer>
+#include <memory>
+#include <qtmetamacros.h>
 #include <utility>
 
+#include "BlackWhiteOptions.h"
+#include "PageId.h"
+#include "Params.h"
+#include "Settings.h"
 
 namespace output {
+namespace {
+constexpr int kDelayedStateChangeMs{ 750 };
+}  // namespace
 
 SauvolaBinarizationOptionsWidget::SauvolaBinarizationOptionsWidget(std::shared_ptr<Settings> settings)
-    : m_settings(std::move(settings)),
-      m_connectionManager(std::bind(&SauvolaBinarizationOptionsWidget::setupUiConnections, this)) {
+    : m_settings(std::move(settings)), m_connectionManager([this]() { setupUiConnections(); }) {
   setupUi(this);
 
   m_delayedStateChanger.setSingleShot(true);
@@ -19,7 +30,7 @@ SauvolaBinarizationOptionsWidget::SauvolaBinarizationOptionsWidget(std::shared_p
 }
 
 void SauvolaBinarizationOptionsWidget::updateUi(const PageId& pageId) {
-  auto block = m_connectionManager.getScopedBlock();
+  const auto block = m_connectionManager.getScopedBlock();
 
   const Params params(m_settings->getParams(pageId));
   m_pageId = pageId;
@@ -35,7 +46,7 @@ void SauvolaBinarizationOptionsWidget::windowSizeChanged(int value) {
   m_colorParams.setBlackWhiteOptions(opt);
   m_settings->setColorParams(m_pageId, m_colorParams);
 
-  m_delayedStateChanger.start(750);
+  m_delayedStateChanger.start(kDelayedStateChangeMs);
 }
 
 void SauvolaBinarizationOptionsWidget::sauvolaCoefChanged(double value) {
@@ -44,11 +55,11 @@ void SauvolaBinarizationOptionsWidget::sauvolaCoefChanged(double value) {
   m_colorParams.setBlackWhiteOptions(opt);
   m_settings->setColorParams(m_pageId, m_colorParams);
 
-  m_delayedStateChanger.start(750);
+  m_delayedStateChanger.start(kDelayedStateChangeMs);
 }
 
 void SauvolaBinarizationOptionsWidget::updateView() {
-  BlackWhiteOptions blackWhiteOptions = m_colorParams.blackWhiteOptions();
+  const BlackWhiteOptions blackWhiteOptions = m_colorParams.blackWhiteOptions();
   windowSize->setValue(blackWhiteOptions.getWindowSize());
   sauvolaCoef->setValue(blackWhiteOptions.getSauvolaCoef());
 }
@@ -57,13 +68,12 @@ void SauvolaBinarizationOptionsWidget::sendStateChanged() {
   emit stateChanged();
 }
 
-#define CONNECT(...) m_connectionManager.addConnection(connect(__VA_ARGS__))
-
 void SauvolaBinarizationOptionsWidget::setupUiConnections() {
-  CONNECT(windowSize, SIGNAL(valueChanged(int)), this, SLOT(windowSizeChanged(int)));
-  CONNECT(sauvolaCoef, SIGNAL(valueChanged(double)), this, SLOT(sauvolaCoefChanged(double)));
-  CONNECT(&m_delayedStateChanger, SIGNAL(timeout()), this, SLOT(sendStateChanged()));
+  m_connectionManager.addConnection(
+      connect(windowSize, &QSpinBox::valueChanged, this, &SauvolaBinarizationOptionsWidget::windowSizeChanged));
+  m_connectionManager.addConnection(
+      connect(sauvolaCoef, &QDoubleSpinBox::valueChanged, this, &SauvolaBinarizationOptionsWidget::sauvolaCoefChanged));
+  m_connectionManager.addConnection(
+      connect(&m_delayedStateChanger, &QTimer::timeout, this, &SauvolaBinarizationOptionsWidget::sendStateChanged));
 }
-
-#undef CONNECT
 }  // namespace output

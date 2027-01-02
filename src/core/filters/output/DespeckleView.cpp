@@ -3,28 +3,41 @@
 
 #include "DespeckleView.h"
 
+#include <QAtomicInt>
 #include <QDebug>
+#include <QHideEvent>
 #include <QPointer>
+#include <QShowEvent>
+#include <QStackedWidget>
+#include <QWidget>
+#include <cassert>
+#include <exception>
+#include <memory>
+#include <qtmetamacros.h>
 #include <utility>
 
 #include "AbstractCommand.h"
+#include "AutoRemovingFile.h"
 #include "BackgroundExecutor.h"
-#include "BackgroundTask.h"
 #include "BasicImageView.h"
+#include "DebugImageView.h"
 #include "DebugImagesImpl.h"
 #include "Despeckle.h"
+#include "DespeckleState.h"
 #include "DespeckleVisualization.h"
+#include "ImagePixmapUnion.h"
 #include "ImageViewBase.h"
 #include "OutputMargins.h"
 #include "ProcessingIndicationWidget.h"
 #include "TabbedDebugImages.h"
+#include "TaskStatus.h"
 
 using namespace imageproc;
 
 namespace output {
 class DespeckleView::TaskCancelException : public std::exception {
  public:
-  const char* what() const noexcept override { return "Task cancelled"; }
+  [[nodiscard]] const char* what() const noexcept override { return "Task cancelled"; }
 };
 
 
@@ -44,7 +57,7 @@ class DespeckleView::TaskCancelHandle : public TaskStatus {
 class DespeckleView::DespeckleTask : public AbstractCommand<BackgroundExecutor::TaskResultPtr> {
  public:
   DespeckleTask(DespeckleView* owner,
-                const DespeckleState& despeckleState,
+                DespeckleState despeckleState,
                 std::shared_ptr<TaskCancelHandle> cancelHandle,
                 double level,
                 bool debug);
@@ -64,8 +77,8 @@ class DespeckleView::DespeckleResult : public AbstractCommand<void> {
  public:
   DespeckleResult(QPointer<DespeckleView> owner,
                   std::shared_ptr<TaskCancelHandle> cancelHandle,
-                  const DespeckleState& despeckleState,
-                  const DespeckleVisualization& visualization,
+                  DespeckleState despeckleState,
+                  DespeckleVisualization visualization,
                   std::unique_ptr<DebugImages> debugImages);
 
   // This method is called from the main thread.
@@ -86,16 +99,18 @@ DespeckleView::DespeckleView(const DespeckleState& despeckleState,
                              const DespeckleVisualization& visualization,
                              bool debug)
     : m_despeckleState(despeckleState),
-      m_processingIndicator(new ProcessingIndicationWidget(this)),
+      m_processingIndicator(std::make_unique<ProcessingIndicationWidget>(this).release()),
       m_despeckleLevel(despeckleState.level()),
       m_debug(debug) {
   addWidget(m_processingIndicator);
 
   if (!visualization.isNull()) {
     // Create the image view.
-    auto widget = std::make_unique<BasicImageView>(visualization.image(), ImagePixmapUnion(visualization.downscaledImage()));
-    setCurrentIndex(addWidget(widget.release()));
-    emit imageViewCreated(dynamic_cast<ImageViewBase*>(widget.get()));
+    auto widget
+        = std::make_unique<BasicImageView>(visualization.image(), ImagePixmapUnion(visualization.downscaledImage()));
+    auto* const rawWidget = widget.release();
+    setCurrentIndex(addWidget(rawWidget));
+    emit imageViewCreated(dynamic_cast<ImageViewBase*>(rawWidget));
   }
 }
 
@@ -113,9 +128,9 @@ void DespeckleView::despeckleLevelChanged(const double newLevel, bool* handled) 
   if (isVisible()) {
     *handled = true;
     if (currentWidget() == m_processingIndicator) {
-      initiateDespeckling(RESUME_ANIMATION);
+      initiateDespeckling(AnimationAction::RESUME_ANIMATION);
     } else {
-      initiateDespeckling(RESET_ANIMATION);
+      initiateDespeckling(AnimationAction::RESET_ANIMATION);
     }
   }
 }
@@ -131,20 +146,20 @@ void DespeckleView::showEvent(QShowEvent* evt) {
   QStackedWidget::showEvent(evt);
 
   if (currentWidget() == m_processingIndicator) {
-    initiateDespeckling(RESET_ANIMATION);
+    initiateDespeckling(AnimationAction::RESET_ANIMATION);
   }
 }
 
 void DespeckleView::initiateDespeckling(const AnimationAction animAction) {
   removeImageViewWidget();
-  if (animAction == RESET_ANIMATION) {
+  if (animAction == AnimationAction::RESET_ANIMATION) {
     m_processingIndicator->resetAnimation();
   } else {
     m_processingIndicator->processingRestartedEffect();
   }
 
   cancelBackgroundTask();
-  m_cancelHandle.reset(new TaskCancelHandle);
+  m_cancelHandle = std::make_shared<TaskCancelHandle>();
 
   // Note that we are getting rid of m_initialSpeckles,
   // as we wouldn't need it any more.
@@ -171,13 +186,14 @@ void DespeckleView::despeckleDone(const DespeckleState& despeckleState,
     AutoRemovingFile file;
     QString label;
     while (!(file = dbg->retrieveNext(&label)).get().isNull()) {
-      tabWidget->addTab(new DebugImageView(std::move(file)), label);
+      tabWidget->addTab(std::make_unique<DebugImageView>(std::move(file)).release(), label);
     }
     widget = std::move(tabWidget);
   }
 
-  setCurrentIndex(addWidget(widget.release()));
-  emit imageViewCreated(dynamic_cast<ImageViewBase*>(widget.get()));
+  auto* const rawWidget = widget.release();
+  setCurrentIndex(addWidget(rawWidget));
+  emit imageViewCreated(dynamic_cast<ImageViewBase*>(rawWidget));
 }
 
 void DespeckleView::cancelBackgroundTask() {
@@ -191,21 +207,20 @@ void DespeckleView::removeImageViewWidget() {
   // Widget 0 is always m_processingIndicator, so we start with 1.
   // Also, normally there can't be more than 2 widgets, but just in case ...
   while (count() > 1) {
-    QWidget* wgt = widget(1);
-    removeWidget(wgt);
-    delete wgt;
+    const std::unique_ptr<QWidget> ownedWidget(widget(1));
+    removeWidget(ownedWidget.get());
   }
 }
 
 /*============================= DespeckleTask ==========================*/
 
 DespeckleView::DespeckleTask::DespeckleTask(DespeckleView* owner,
-                                            const DespeckleState& despeckleState,
+                                            DespeckleState despeckleState,
                                             std::shared_ptr<TaskCancelHandle> cancelHandle,
                                             const double level,
                                             const bool debug)
     : m_owner(owner),
-      m_despeckleState(despeckleState),
+      m_despeckleState(std::move(despeckleState)),
       m_cancelHandle(std::move(cancelHandle)),
       m_despeckleLevel(level) {
   if (debug) {
@@ -221,7 +236,7 @@ BackgroundExecutor::TaskResultPtr DespeckleView::DespeckleTask::operator()() {
 
     m_cancelHandle->throwIfCancelled();
 
-    DespeckleVisualization visualization(m_despeckleState.visualize());
+    const DespeckleVisualization visualization(m_despeckleState.visualize());
 
     m_cancelHandle->throwIfCancelled();
     return std::make_shared<DespeckleResult>(m_owner, m_cancelHandle, m_despeckleState, visualization,
@@ -235,14 +250,14 @@ BackgroundExecutor::TaskResultPtr DespeckleView::DespeckleTask::operator()() {
 
 DespeckleView::DespeckleResult::DespeckleResult(QPointer<DespeckleView> owner,
                                                 std::shared_ptr<TaskCancelHandle> cancelHandle,
-                                                const DespeckleState& despeckleState,
-                                                const DespeckleVisualization& visualization,
+                                                DespeckleState despeckleState,
+                                                DespeckleVisualization visualization,
                                                 std::unique_ptr<DebugImages> debugImages)
     : m_owner(std::move(owner)),
       m_cancelHandle(std::move(cancelHandle)),
       m_dbg(std::move(debugImages)),
-      m_despeckleState(despeckleState),
-      m_visualization(visualization) {}
+      m_despeckleState(std::move(despeckleState)),
+      m_visualization(std::move(visualization)) {}
 
 void DespeckleView::DespeckleResult::operator()() {
   if (m_cancelHandle->isCancelled()) {

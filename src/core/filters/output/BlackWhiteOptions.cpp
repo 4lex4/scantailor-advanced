@@ -6,21 +6,28 @@
 #include <foundation/Utils.h>
 
 #include <QDomDocument>
-#include <cmath>
 
 using namespace foundation;
 
 namespace output {
+namespace {
+constexpr int kDefaultWindowSize{200};
+constexpr double kDefaultSauvolaCoef{0.34};
+constexpr int kDefaultWolfUpperBound{254};
+constexpr double kDefaultWolfCoef{0.3};
+constexpr int kDefaultNoiseReduction{7};
+}  // namespace
+
 BlackWhiteOptions::BlackWhiteOptions()
     : m_thresholdAdjustment(0),
       m_savitzkyGolaySmoothingEnabled(true),
       m_morphologicalSmoothingEnabled(true),
       m_normalizeIllumination(true),
-      m_windowSize(200),
-      m_sauvolaCoef(0.34),
+      m_windowSize(kDefaultWindowSize),
+      m_sauvolaCoef(kDefaultSauvolaCoef),
       m_wolfLowerBound(1),
-      m_wolfUpperBound(254),
-      m_wolfCoef(0.3),
+      m_wolfUpperBound(kDefaultWolfUpperBound),
+      m_wolfCoef(kDefaultWolfCoef),
       m_binarizationMethod(BinarizationMethod::OTSU) {}
 
 BlackWhiteOptions::BlackWhiteOptions(const QDomElement& el)
@@ -97,7 +104,7 @@ QString BlackWhiteOptions::formatBinarizationMethod(BinarizationMethod type) {
 
 BlackWhiteOptions::ColorSegmenterOptions::ColorSegmenterOptions()
     : m_isEnabled(false),
-      m_noiseReduction(7),
+      m_noiseReduction(kDefaultNoiseReduction),
       m_redThresholdAdjustment(0),
       m_greenThresholdAdjustment(0),
       m_blueThresholdAdjustment(0) {}

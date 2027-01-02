@@ -5,12 +5,14 @@
 
 #include <foundation/Utils.h>
 
+#include <algorithm>
+
 using namespace foundation;
 
 namespace output {
 DepthPerception::DepthPerception() : m_value(defaultValue()) {}
 
-DepthPerception::DepthPerception(double value) : m_value(qBound(minValue(), value, maxValue())) {}
+DepthPerception::DepthPerception(double value) : m_value(std::clamp(value, minValue(), maxValue())) {}
 
 DepthPerception::DepthPerception(const QString& fromString) {
   bool ok = false;
@@ -18,7 +20,7 @@ DepthPerception::DepthPerception(const QString& fromString) {
   if (!ok) {
     m_value = defaultValue();
   } else {
-    m_value = qBound(minValue(), m_value, maxValue());
+    m_value = std::clamp(m_value, minValue(), maxValue());
   }
 }
 
@@ -27,6 +29,6 @@ QString DepthPerception::toString() const {
 }
 
 void DepthPerception::setValue(double value) {
-  m_value = qBound(minValue(), value, maxValue());
+  m_value = std::clamp(value, minValue(), maxValue());
 }
 }  // namespace output

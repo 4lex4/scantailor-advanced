@@ -1,12 +1,12 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_OUTPUT_TABBEDIMAGEVIEW_H_
-#define SCANTAILOR_OUTPUT_TABBEDIMAGEVIEW_H_
+#pragma once
 
 #include <QScrollBar>
 #include <QTabWidget>
 #include <QWidget>
+#include <array>
 #include <memory>
 #include <unordered_map>
 
@@ -47,11 +47,12 @@ class TabbedImageView : public QTabWidget {
 
   void setFocus(QScrollBar& horBar, QScrollBar& verBar, const QRectF& rect, const QPointF& focal) const;
 
+  static constexpr int kTabShortcutCount{ 5 };
+
   std::unordered_map<QWidget*, ImageViewTab> m_registry;
   std::unique_ptr<TabImageRectMap> m_tabImageRectMap;
-  int m_prevImageViewTabIndex;
+  int m_prevImageViewTabIndex{ 0 };
 
-  QShortcut* m_tabShortcuts[5];
+  std::array<QShortcut*, kTabShortcutCount> m_tabShortcuts{};
 };
 }  // namespace output
-#endif  // ifndef SCANTAILOR_OUTPUT_TABBEDIMAGEVIEW_H_

@@ -3,16 +3,27 @@
 
 #include "OutputImageWithForegroundMask.h"
 
+#include <imageproc/BinaryThreshold.h>
 #include <imageproc/ImageCombination.h>
 #include <imageproc/Posterizer.h>
+
+#include <memory>
+#include <utility>
+
+#include "ForegroundType.h"
+#include "OutputImagePlain.h"
 
 using namespace imageproc;
 
 namespace output {
+namespace {
+constexpr int kMaxWhiteThreshold{255};
+}  // namespace
+
 OutputImageWithForegroundMask::OutputImageWithForegroundMask(const QImage& image,
-                                                             const imageproc::BinaryImage& mask,
+                                                             imageproc::BinaryImage mask,
                                                              ForegroundType type)
-    : OutputImagePlain(image), m_foregroundMask(mask), m_foregroundType(type) {}
+    : OutputImagePlain(image), m_foregroundMask(std::move(mask)), m_foregroundType(type) {}
 
 bool OutputImageWithForegroundMask::isNull() const {
   return OutputImagePlain::isNull() || m_foregroundMask.isNull();
@@ -48,7 +59,7 @@ std::unique_ptr<OutputImageWithForegroundMask> OutputImageWithForegroundMask::fr
     return std::make_unique<OutputImageWithForegroundMask>();
   }
 
-  BinaryImage foregroundMask = BinaryImage(backgroundImage, BinaryThreshold(255)).inverted();
+  const BinaryImage foregroundMask = BinaryImage(backgroundImage, BinaryThreshold(kMaxWhiteThreshold)).inverted();
 
   QImage image(backgroundImage);
   combineImages(image, foregroundImage);

@@ -3,20 +3,33 @@
 
 #include "Params.h"
 
+#include <DistortionModel.h>
 #include <XmlMarshaller.h>
 #include <XmlUnmarshaller.h>
 #include <foundation/Utils.h>
 
+#include <utility>
+
+#include "ColorParams.h"
+#include "DepthPerception.h"
+#include "DewarpingOptions.h"
+#include "PictureShapeOptions.h"
+#include "SplittingOptions.h"
+
 using namespace foundation;
 
 namespace output {
-Params::Params() : m_dpi(600, 600), m_despeckleLevel(1.0), m_blackOnWhite(true) {}
+namespace {
+constexpr int kDefaultOutputDpi{600};
+}  // namespace
+
+Params::Params() : m_dpi(kDefaultOutputDpi, kDefaultOutputDpi), m_despeckleLevel(1.0), m_blackOnWhite(true) {}
 
 Params::Params(const Dpi& dpi,
                const ColorParams& colorParams,
                const SplittingOptions& splittingOptions,
                const PictureShapeOptions& pictureShapeOptions,
-               const dewarping::DistortionModel& distortionModel,
+               dewarping::DistortionModel distortionModel,
                const DepthPerception& depthPerception,
                const DewarpingOptions& dewarpingOptions,
                const double despeckleLevel)
@@ -24,7 +37,7 @@ Params::Params(const Dpi& dpi,
       m_colorParams(colorParams),
       m_splittingOptions(splittingOptions),
       m_pictureShapeOptions(pictureShapeOptions),
-      m_distortionModel(distortionModel),
+      m_distortionModel(std::move(distortionModel)),
       m_depthPerception(depthPerception),
       m_dewarpingOptions(dewarpingOptions),
       m_despeckleLevel(despeckleLevel),
@@ -42,7 +55,7 @@ Params::Params(const QDomElement& el)
       m_blackOnWhite(el.attribute("blackOnWhite") == "1") {}
 
 QDomElement Params::toXml(QDomDocument& doc, const QString& name) const {
-  XmlMarshaller marshaller(doc);
+  const XmlMarshaller marshaller(doc);
 
   QDomElement el(doc.createElement(name));
   el.appendChild(m_distortionModel.toXml(doc, "distortion-model"));

@@ -7,6 +7,7 @@
 #include <core/DefaultParamsProvider.h>
 
 #include <QDir>
+#include <QPointF>
 #include <QString>
 #include <QTransform>
 
@@ -28,7 +29,8 @@ QString Utils::specklesDir(const QString& outDir) {
 
 QTransform Utils::scaleFromToDpi(const Dpi& from, const Dpi& to) {
   QTransform xform;
-  xform.scale((double) to.horizontal() / from.horizontal(), (double) to.vertical() / from.vertical());
+  xform.scale(static_cast<double>(to.horizontal()) / from.horizontal(),
+              static_cast<double>(to.vertical()) / from.vertical());
   return xform;
 }
 
@@ -46,7 +48,7 @@ QString Utils::originalBackgroundDir(const QString& outDir) {
 
 QTransform Utils::rotate(double degrees, const QRect& imageRect) {
   if (degrees == 0.0) {
-    return QTransform();
+    return {};
   }
 
   QTransform rotateXform;
@@ -61,8 +63,8 @@ Params Utils::buildDefaultParams() {
   const DefaultParams& defaultParams = DefaultParamsProvider::getInstance().getParams();
   const DefaultParams::OutputParams& outputParams = defaultParams.getOutputParams();
 
-  return Params(outputParams.getDpi(), outputParams.getColorParams(), outputParams.getSplittingOptions(),
-                outputParams.getPictureShapeOptions(), dewarping::DistortionModel(), outputParams.getDepthPerception(),
-                outputParams.getDewarpingOptions(), outputParams.getDespeckleLevel());
+  return {outputParams.getDpi(), outputParams.getColorParams(), outputParams.getSplittingOptions(),
+          outputParams.getPictureShapeOptions(), dewarping::DistortionModel(), outputParams.getDepthPerception(),
+          outputParams.getDewarpingOptions(), outputParams.getDespeckleLevel()};
 }
 }  // namespace output

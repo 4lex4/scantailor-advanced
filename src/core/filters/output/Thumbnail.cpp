@@ -3,7 +3,10 @@
 
 #include "Thumbnail.h"
 
+#include <memory>
 #include <utility>
+
+#include "ThumbnailBase.h"
 
 namespace output {
 Thumbnail::Thumbnail(std::shared_ptr<ThumbnailPixmapCache> thumbnailCache,

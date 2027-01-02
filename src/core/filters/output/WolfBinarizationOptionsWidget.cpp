@@ -3,13 +3,25 @@
 
 #include "WolfBinarizationOptionsWidget.h"
 
+#include <QDoubleSpinBox>
+#include <QSpinBox>
+#include <QTimer>
+#include <memory>
+#include <qtmetamacros.h>
 #include <utility>
 
+#include "BlackWhiteOptions.h"
+#include "PageId.h"
+#include "Params.h"
+#include "Settings.h"
+
 namespace output {
+namespace {
+constexpr int kDelayedStateChangeMs{ 750 };
+}  // namespace
 
 WolfBinarizationOptionsWidget::WolfBinarizationOptionsWidget(std::shared_ptr<Settings> settings)
-    : m_settings(std::move(settings)),
-      m_connectionManager(std::bind(&WolfBinarizationOptionsWidget::setupUiConnections, this)) {
+    : m_settings(std::move(settings)), m_connectionManager([this]() { setupUiConnections(); }) {
   setupUi(this);
 
   m_delayedStateChanger.setSingleShot(true);
@@ -18,7 +30,7 @@ WolfBinarizationOptionsWidget::WolfBinarizationOptionsWidget(std::shared_ptr<Set
 }
 
 void WolfBinarizationOptionsWidget::updateUi(const PageId& pageId) {
-  auto block = m_connectionManager.getScopedBlock();
+  const auto block = m_connectionManager.getScopedBlock();
 
   const Params params(m_settings->getParams(pageId));
   m_pageId = pageId;
@@ -34,7 +46,7 @@ void WolfBinarizationOptionsWidget::windowSizeChanged(int value) {
   m_colorParams.setBlackWhiteOptions(opt);
   m_settings->setColorParams(m_pageId, m_colorParams);
 
-  m_delayedStateChanger.start(750);
+  m_delayedStateChanger.start(kDelayedStateChangeMs);
 }
 
 void WolfBinarizationOptionsWidget::lowerBoundChanged(int value) {
@@ -43,7 +55,7 @@ void WolfBinarizationOptionsWidget::lowerBoundChanged(int value) {
   m_colorParams.setBlackWhiteOptions(opt);
   m_settings->setColorParams(m_pageId, m_colorParams);
 
-  m_delayedStateChanger.start(750);
+  m_delayedStateChanger.start(kDelayedStateChangeMs);
 }
 
 void WolfBinarizationOptionsWidget::upperBoundChanged(int value) {
@@ -52,7 +64,7 @@ void WolfBinarizationOptionsWidget::upperBoundChanged(int value) {
   m_colorParams.setBlackWhiteOptions(opt);
   m_settings->setColorParams(m_pageId, m_colorParams);
 
-  m_delayedStateChanger.start(750);
+  m_delayedStateChanger.start(kDelayedStateChangeMs);
 }
 
 void WolfBinarizationOptionsWidget::wolfCoefChanged(double value) {
@@ -61,11 +73,11 @@ void WolfBinarizationOptionsWidget::wolfCoefChanged(double value) {
   m_colorParams.setBlackWhiteOptions(opt);
   m_settings->setColorParams(m_pageId, m_colorParams);
 
-  m_delayedStateChanger.start(750);
+  m_delayedStateChanger.start(kDelayedStateChangeMs);
 }
 
 void WolfBinarizationOptionsWidget::updateView() {
-  BlackWhiteOptions blackWhiteOptions = m_colorParams.blackWhiteOptions();
+  const BlackWhiteOptions blackWhiteOptions = m_colorParams.blackWhiteOptions();
   windowSize->setValue(blackWhiteOptions.getWindowSize());
   lowerBound->setValue(blackWhiteOptions.getWolfLowerBound());
   upperBound->setValue(blackWhiteOptions.getWolfUpperBound());
@@ -76,15 +88,16 @@ void WolfBinarizationOptionsWidget::sendStateChanged() {
   emit stateChanged();
 }
 
-#define CONNECT(...) m_connectionManager.addConnection(connect(__VA_ARGS__))
-
 void WolfBinarizationOptionsWidget::setupUiConnections() {
-  CONNECT(windowSize, SIGNAL(valueChanged(int)), this, SLOT(windowSizeChanged(int)));
-  CONNECT(lowerBound, SIGNAL(valueChanged(int)), this, SLOT(lowerBoundChanged(int)));
-  CONNECT(upperBound, SIGNAL(valueChanged(int)), this, SLOT(upperBoundChanged(int)));
-  CONNECT(wolfCoef, SIGNAL(valueChanged(double)), this, SLOT(wolfCoefChanged(double)));
-  CONNECT(&m_delayedStateChanger, SIGNAL(timeout()), this, SLOT(sendStateChanged()));
+  m_connectionManager.addConnection(
+      connect(windowSize, &QSpinBox::valueChanged, this, &WolfBinarizationOptionsWidget::windowSizeChanged));
+  m_connectionManager.addConnection(
+      connect(lowerBound, &QSpinBox::valueChanged, this, &WolfBinarizationOptionsWidget::lowerBoundChanged));
+  m_connectionManager.addConnection(
+      connect(upperBound, &QSpinBox::valueChanged, this, &WolfBinarizationOptionsWidget::upperBoundChanged));
+  m_connectionManager.addConnection(
+      connect(wolfCoef, &QDoubleSpinBox::valueChanged, this, &WolfBinarizationOptionsWidget::wolfCoefChanged));
+  m_connectionManager.addConnection(
+      connect(&m_delayedStateChanger, &QTimer::timeout, this, &WolfBinarizationOptionsWidget::sendStateChanged));
 }
-
-#undef CONNECT
 }  // namespace output

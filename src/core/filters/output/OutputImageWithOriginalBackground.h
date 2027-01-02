@@ -8,6 +8,6 @@
 namespace output {
 class OutputImageWithOriginalBackground : public virtual OutputImageWithForeground {
  public:
-  virtual QImage getOriginalBackgroundImage() const = 0;
+  [[nodiscard]] virtual QImage getOriginalBackgroundImage() const = 0;
 };
 }  // namespace output

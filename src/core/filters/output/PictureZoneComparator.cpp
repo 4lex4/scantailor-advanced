@@ -8,10 +8,10 @@
 
 namespace output {
 bool PictureZoneComparator::equal(const ZoneSet& lhs, const ZoneSet& rhs) {
-  ZoneSet::const_iterator lhsIt(lhs.begin());
-  ZoneSet::const_iterator rhsIt(rhs.begin());
-  const ZoneSet::const_iterator lhsEnd(lhs.end());
-  const ZoneSet::const_iterator rhsEnd(rhs.end());
+  auto lhsIt(lhs.begin());
+  auto rhsIt(rhs.begin());
+  const auto lhsEnd(lhs.end());
+  const auto rhsEnd(rhs.end());
   for (; lhsIt != lhsEnd && rhsIt != rhsEnd; ++lhsIt, ++rhsIt) {
     if (!equal(*lhsIt, *rhsIt)) {
       return false;

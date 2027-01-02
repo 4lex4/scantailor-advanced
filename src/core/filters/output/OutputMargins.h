@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_OUTPUT_OUTPUTMARGINS_H_
-#define SCANTAILOR_OUTPUT_OUTPUTMARGINS_H_
+#pragma once
 
 #include "Margins.h"
 
@@ -15,7 +14,9 @@ namespace output {
  */
 class OutputMargins : public Margins {
  public:
-  OutputMargins() : Margins(10.0, 10.0, 10.0, 10.0) {}
+  OutputMargins() : Margins(kDefaultMargin, kDefaultMargin, kDefaultMargin, kDefaultMargin) {}
+
+ private:
+  static constexpr double kDefaultMargin{ 10.0 };
 };
 }  // namespace output
-#endif

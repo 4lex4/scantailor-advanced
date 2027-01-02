@@ -5,25 +5,28 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <memory>
 #include <utility>
 
 #include "FillZoneComparator.h"
 #include "IncompleteThumbnail.h"
+#include "OutputFileNameGenerator.h"
 #include "OutputGenerator.h"
+#include "OutputImageParams.h"
 #include "OutputParams.h"
+#include "OutputUtils.h"
 #include "PageInfo.h"
 #include "Params.h"
 #include "PictureZoneComparator.h"
 #include "RenderParams.h"
 #include "Settings.h"
 #include "Thumbnail.h"
-#include "OutputUtils.h"
 #include "core/AbstractFilterDataCollector.h"
 #include "core/ThumbnailCollector.h"
 
 namespace output {
-CacheDrivenTask::CacheDrivenTask(std::shared_ptr<Settings> settings, const OutputFileNameGenerator& outFileNameGen)
-    : m_settings(std::move(settings)), m_outFileNameGen(outFileNameGen) {}
+CacheDrivenTask::CacheDrivenTask(std::shared_ptr<Settings> settings, OutputFileNameGenerator outFileNameGen)
+    : m_settings(std::move(settings)), m_outFileNameGen(std::move(outFileNameGen)) {}
 
 CacheDrivenTask::~CacheDrivenTask() = default;
 
@@ -46,19 +49,16 @@ void CacheDrivenTask::process(const PageInfo& pageInfo,
     const QFileInfo originalBackgroundFileInfo(originalBackgroundFilePath);
 
     const Params params(m_settings->getParams(pageInfo.id()));
-    RenderParams renderParams(params.colorParams(), params.splittingOptions());
+    const RenderParams renderParams(params.colorParams(), params.splittingOptions());
 
     ImageTransformation newXform(xform);
     newXform.postScaleToDpi(params.outputDpi());
 
-    bool needReprocess = false;
-
-    do {  // Just to be able to break from it.
-      std::unique_ptr<OutputParams> storedOutputParams(m_settings->getOutputParams(pageInfo.id()));
+    const bool needReprocess = [&]() {
+      const std::unique_ptr<OutputParams> storedOutputParams(m_settings->getOutputParams(pageInfo.id()));
 
       if (!storedOutputParams) {
-        needReprocess = true;
-        break;
+        return true;
       }
 
       const OutputGenerator generator(newXform, contentRectPhys);
@@ -69,58 +69,49 @@ void CacheDrivenTask::process(const PageInfo& pageInfo,
           m_settings->getOutputProcessingParams(pageInfo.id()), params.isBlackOnWhite());
 
       if (!storedOutputParams->outputImageParams().matches(newOutputImageParams)) {
-        needReprocess = true;
-        break;
+        return true;
       }
 
       const ZoneSet newPictureZones(m_settings->pictureZonesForPage(pageInfo.id()));
       if (!PictureZoneComparator::equal(storedOutputParams->pictureZones(), newPictureZones)) {
-        needReprocess = true;
-        break;
+        return true;
       }
 
       const ZoneSet newFillZones(m_settings->fillZonesForPage(pageInfo.id()));
       if (!FillZoneComparator::equal(storedOutputParams->fillZones(), newFillZones)) {
-        needReprocess = true;
-        break;
+        return true;
       }
 
       if (!storedOutputParams->sourceFileParams().matches(OutputFileParams(sourceFileInfo))) {
-        needReprocess = true;
-        break;
+        return true;
       }
       if (!renderParams.splitOutput()) {
         if (!outFileInfo.exists()) {
-          needReprocess = true;
-          break;
+          return true;
         }
         if (!storedOutputParams->outputFileParams().matches(OutputFileParams(outFileInfo))) {
-          needReprocess = true;
-          break;
+          return true;
         }
       } else {
         if (!foregroundFileInfo.exists() || !backgroundFileInfo.exists()) {
-          needReprocess = true;
-          break;
+          return true;
         }
         if (!(storedOutputParams->foregroundFileParams().matches(OutputFileParams(foregroundFileInfo)))
             || !(storedOutputParams->backgroundFileParams().matches(OutputFileParams(backgroundFileInfo)))) {
-          needReprocess = true;
-          break;
+          return true;
         }
         if (renderParams.originalBackground()) {
           if (!originalBackgroundFileInfo.exists()) {
-            needReprocess = true;
-            break;
+            return true;
           }
           if (!(storedOutputParams->originalBackgroundFileParams().matches(
                   OutputFileParams(originalBackgroundFileInfo)))) {
-            needReprocess = true;
-            break;
+            return true;
           }
         }
       }
-    } while (false);
+      return false;
+    }();
 
     if (needReprocess) {
       thumbCol->processThumbnail(std::unique_ptr<QGraphicsItem>(new IncompleteThumbnail(

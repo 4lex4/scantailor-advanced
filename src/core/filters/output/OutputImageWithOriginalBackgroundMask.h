@@ -21,13 +21,13 @@ class OutputImageWithOriginalBackgroundMask : public OutputImageWithForegroundMa
   OutputImageWithOriginalBackgroundMask(const QImage& image,
                                         const imageproc::BinaryImage& foregroundMask,
                                         ForegroundType foregroundType,
-                                        const imageproc::BinaryImage& backgroundMask);
+                                        imageproc::BinaryImage backgroundMask);
 
-  bool isNull() const override;
+  [[nodiscard]] bool isNull() const override;
 
-  QImage getBackgroundImage() const override;
+  [[nodiscard]] QImage getBackgroundImage() const override;
 
-  QImage getOriginalBackgroundImage() const override;
+  [[nodiscard]] QImage getOriginalBackgroundImage() const override;
 
  private:
   imageproc::BinaryImage m_backgroundMask;

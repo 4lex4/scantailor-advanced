@@ -1,11 +1,11 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_OUTPUT_COLORPICKUPINTERACTION_H_
-#define SCANTAILOR_OUTPUT_COLORPICKUPINTERACTION_H_
+#pragma once
 
 #include <QCoreApplication>
 #include <QRect>
+#include <array>
 #include <cstdint>
 #include <memory>
 
@@ -27,7 +27,7 @@ class ColorPickupInteraction : public InteractionHandler {
 
   void startInteraction(const EditableZoneSet::Zone& zone, InteractionState& interaction);
 
-  bool isActive(const InteractionState& interaction) const;
+  [[nodiscard]] bool isActive(const InteractionState& interaction) const;
 
  protected:
   void onPaint(QPainter& painter, const InteractionState& interaction) override;
@@ -39,7 +39,7 @@ class ColorPickupInteraction : public InteractionHandler {
  private:
   void takeColor();
 
-  QRect targetBoundingRect() const;
+  [[nodiscard]] QRect targetBoundingRect() const;
 
   void switchToDefaultInteraction();
 
@@ -51,11 +51,10 @@ class ColorPickupInteraction : public InteractionHandler {
   ZoneInteractionContext& m_context;
   InteractionState::Captor m_interaction;
   std::shared_ptr<FillColorProperty> m_fillColorProp;
-  int m_dontDrawCircle;
+  int m_dontDrawCircle{ 0 };
   std::unique_ptr<QShortcut> m_cancelShortcut;
 
-  static const uint32_t m_sBitMixingLUT[3][256];
-  static const uint32_t m_sBitUnmixingLUT[3][256];
+  static const std::array<std::array<std::uint32_t, 256>, 3> m_sBitMixingLUT;
+  static const std::array<std::array<std::uint32_t, 256>, 3> m_sBitUnmixingLUT;
 };
 }  // namespace output
-#endif  // ifndef SCANTAILOR_OUTPUT_COLORPICKUPINTERACTION_H_

@@ -3,28 +3,44 @@
 
 #include "OtsuBinarizationOptionsWidget.h"
 
-#include <foundation/ScopedIncDec.h>
-
+#include <QCursor>
+#include <QLabel>
+#include <QPoint>
+#include <QPushButton>
+#include <QSlider>
+#include <QString>
+#include <QTimer>
 #include <QtWidgets/QToolTip>
+#include <algorithm>
+#include <memory>
+#include <qtmetamacros.h>
 #include <utility>
 
 #include "../../Utils.h"
+#include "BlackWhiteOptions.h"
+#include "PageId.h"
+#include "Params.h"
+#include "Settings.h"
 
 using namespace core;
 
 namespace output {
+namespace {
+constexpr int kMinThresholdAdjustment{ -100 };
+constexpr int kMaxThresholdAdjustment{ 100 };
+constexpr int kDelayedStateChangeMs{ 750 };
+}  // namespace
 
 OtsuBinarizationOptionsWidget::OtsuBinarizationOptionsWidget(std::shared_ptr<Settings> settings)
-    : m_settings(std::move(settings)),
-      m_connectionManager(std::bind(&OtsuBinarizationOptionsWidget::setupUiConnections, this)) {
+    : m_settings(std::move(settings)), m_connectionManager([this]() { setupUiConnections(); }) {
   setupUi(this);
 
   darkerThresholdLink->setText(Utils::richTextForLink(darkerThresholdLink->text()));
   lighterThresholdLink->setText(Utils::richTextForLink(lighterThresholdLink->text()));
   thresholdSlider->setToolTip(QString::number(thresholdSlider->value()));
 
-  thresholdSlider->setMinimum(-100);
-  thresholdSlider->setMaximum(100);
+  thresholdSlider->setMinimum(kMinThresholdAdjustment);
+  thresholdSlider->setMaximum(kMaxThresholdAdjustment);
   thresholLabel->setText(QString::number(thresholdSlider->value()));
 
   m_delayedStateChanger.setSingleShot(true);
@@ -33,7 +49,7 @@ OtsuBinarizationOptionsWidget::OtsuBinarizationOptionsWidget(std::shared_ptr<Set
 }
 
 void OtsuBinarizationOptionsWidget::updateUi(const PageId& pageId) {
-  auto block = m_connectionManager.getScopedBlock();
+  const auto block = m_connectionManager.getScopedBlock();
 
   const Params params(m_settings->getParams(pageId));
   m_pageId = pageId;
@@ -59,7 +75,7 @@ void OtsuBinarizationOptionsWidget::thresholdSliderValueChanged(int value) {
   const QPoint center(thresholdSlider->rect().center());
   QPoint tooltipPos(thresholdSlider->mapFromGlobal(QCursor::pos()));
   tooltipPos.setY(center.y());
-  tooltipPos.setX(qBound(0, tooltipPos.x(), thresholdSlider->width()));
+  tooltipPos.setX(std::clamp(tooltipPos.x(), 0, thresholdSlider->width()));
   tooltipPos = thresholdSlider->mapToGlobal(tooltipPos);
   QToolTip::showText(tooltipPos, tooltipText, thresholdSlider);
 
@@ -69,7 +85,7 @@ void OtsuBinarizationOptionsWidget::thresholdSliderValueChanged(int value) {
 
   setThresholdAdjustment(value);
 
-  m_delayedStateChanger.start(750);
+  m_delayedStateChanger.start(kDelayedStateChangeMs);
 }
 
 void OtsuBinarizationOptionsWidget::setThresholdAdjustment(int value) {
@@ -86,25 +102,25 @@ void OtsuBinarizationOptionsWidget::setThresholdAdjustment(int value) {
 }
 
 void OtsuBinarizationOptionsWidget::setLighterThreshold() {
-  auto block = m_connectionManager.getScopedBlock();
+  const auto block = m_connectionManager.getScopedBlock();
 
   thresholdSlider->setValue(thresholdSlider->value() - 1);
   setThresholdAdjustment(thresholdSlider->value());
 
-  m_delayedStateChanger.start(750);
+  m_delayedStateChanger.start(kDelayedStateChangeMs);
 }
 
 void OtsuBinarizationOptionsWidget::setDarkerThreshold() {
-  auto block = m_connectionManager.getScopedBlock();
+  const auto block = m_connectionManager.getScopedBlock();
 
   thresholdSlider->setValue(thresholdSlider->value() + 1);
   setThresholdAdjustment(thresholdSlider->value());
 
-  m_delayedStateChanger.start(750);
+  m_delayedStateChanger.start(kDelayedStateChangeMs);
 }
 
 void OtsuBinarizationOptionsWidget::setNeutralThreshold() {
-  auto block = m_connectionManager.getScopedBlock();
+  const auto block = m_connectionManager.getScopedBlock();
 
   thresholdSlider->setValue(0);
   setThresholdAdjustment(thresholdSlider->value());
@@ -113,23 +129,25 @@ void OtsuBinarizationOptionsWidget::setNeutralThreshold() {
 }
 
 void OtsuBinarizationOptionsWidget::updateView() {
-  BlackWhiteOptions blackWhiteOptions = m_colorParams.blackWhiteOptions();
+  const BlackWhiteOptions blackWhiteOptions = m_colorParams.blackWhiteOptions();
   thresholdSlider->setValue(blackWhiteOptions.thresholdAdjustment());
   thresholLabel->setText(QString::number(blackWhiteOptions.thresholdAdjustment()));
 }
 
-#define CONNECT(...) m_connectionManager.addConnection(connect(__VA_ARGS__))
-
 void OtsuBinarizationOptionsWidget::setupUiConnections() {
-  CONNECT(lighterThresholdLink, SIGNAL(linkActivated(const QString&)), this, SLOT(setLighterThreshold()));
-  CONNECT(darkerThresholdLink, SIGNAL(linkActivated(const QString&)), this, SLOT(setDarkerThreshold()));
-  CONNECT(thresholdSlider, SIGNAL(sliderReleased()), this, SLOT(thresholdSliderReleased()));
-  CONNECT(thresholdSlider, SIGNAL(valueChanged(int)), this, SLOT(thresholdSliderValueChanged(int)));
-  CONNECT(neutralThresholdBtn, SIGNAL(clicked()), this, SLOT(setNeutralThreshold()));
-  CONNECT(&m_delayedStateChanger, SIGNAL(timeout()), this, SLOT(sendStateChanged()));
+  m_connectionManager.addConnection(
+      connect(lighterThresholdLink, &QLabel::linkActivated, this, &OtsuBinarizationOptionsWidget::setLighterThreshold));
+  m_connectionManager.addConnection(
+      connect(darkerThresholdLink, &QLabel::linkActivated, this, &OtsuBinarizationOptionsWidget::setDarkerThreshold));
+  m_connectionManager.addConnection(
+      connect(thresholdSlider, &QSlider::sliderReleased, this, &OtsuBinarizationOptionsWidget::thresholdSliderReleased));
+  m_connectionManager.addConnection(connect(thresholdSlider, &QSlider::valueChanged, this,
+                                            &OtsuBinarizationOptionsWidget::thresholdSliderValueChanged));
+  m_connectionManager.addConnection(
+      connect(neutralThresholdBtn, &QPushButton::clicked, this, &OtsuBinarizationOptionsWidget::setNeutralThreshold));
+  m_connectionManager.addConnection(
+      connect(&m_delayedStateChanger, &QTimer::timeout, this, &OtsuBinarizationOptionsWidget::sendStateChanged));
 }
-
-#undef CONNECT
 
 void OtsuBinarizationOptionsWidget::sendStateChanged() {
   emit stateChanged();

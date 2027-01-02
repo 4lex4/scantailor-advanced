@@ -5,7 +5,13 @@
 
 #include <imageproc/BinaryImage.h>
 
+#include <memory>
+#include <stdexcept>
+
 #include "ForegroundType.h"
+#include "OutputImage.h"
+#include "OutputImagePlain.h"
+#include "OutputImageWithForegroundMask.h"
 #include "OutputImageWithOriginalBackgroundMask.h"
 
 using namespace imageproc;

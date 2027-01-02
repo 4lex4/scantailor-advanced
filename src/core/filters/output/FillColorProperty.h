@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_OUTPUT_FILLCOLORPROPERTY_H_
-#define SCANTAILOR_OUTPUT_FILLCOLORPROPERTY_H_
+#pragma once
 
 #include <QColor>
 #include <Qt>
@@ -24,11 +23,11 @@ class FillColorProperty : public Property {
 
   static void registerIn(PropertyFactory& factory);
 
-  std::shared_ptr<Property> clone() const override;
+  [[nodiscard]] std::shared_ptr<Property> clone() const override;
 
   QDomElement toXml(QDomDocument& doc, const QString& name) const override;
 
-  QColor color() const;
+  [[nodiscard]] QColor color() const;
 
   void setColor(const QColor& color);
 
@@ -40,8 +39,7 @@ class FillColorProperty : public Property {
   static QString rgbToString(QRgb rgb);
 
 
-  static const char m_propertyName[];
+  static constexpr const char* m_propertyName{"FillColorProperty"};
   QRgb m_rgb;
 };
 }  // namespace output
-#endif  // ifndef SCANTAILOR_OUTPUT_FILLCOLORPROPERTY_H_

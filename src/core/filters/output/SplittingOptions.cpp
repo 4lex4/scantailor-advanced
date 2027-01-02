@@ -3,6 +3,9 @@
 
 #include "SplittingOptions.h"
 
+#include <QDomDocument>
+#include <QDomElement>
+
 namespace output {
 
 SplittingOptions::SplittingOptions(const QDomElement& el)

@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_OUTPUT_CHANGEDPIDIALOG_H_
-#define SCANTAILOR_OUTPUT_CHANGEDPIDIALOG_H_
+#pragma once
 
 #include <QButtonGroup>
 #include <QDialog>
@@ -18,12 +17,13 @@ class PageSelectionAccessor;
 class Dpi;
 
 namespace output {
+// NOLINTNEXTLINE(misc-multiple-inheritance)
 class ChangeDpiDialog : public QDialog, private Ui::ChangeDpiDialog {
   Q_OBJECT
  public:
   ChangeDpiDialog(QWidget* parent,
                   const Dpi& dpi,
-                  const PageId& curPage,
+                  PageId curPage,
                   const PageSelectionAccessor& pageSelectionAccessor);
 
   ~ChangeDpiDialog() override;
@@ -49,4 +49,3 @@ class ChangeDpiDialog : public QDialog, private Ui::ChangeDpiDialog {
   QString m_customDpiString;
 };
 }  // namespace output
-#endif  // ifndef SCANTAILOR_OUTPUT_CHANGEDPIDIALOG_H_

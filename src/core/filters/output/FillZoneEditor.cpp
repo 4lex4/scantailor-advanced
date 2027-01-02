@@ -3,16 +3,32 @@
 
 #include "FillZoneEditor.h"
 
+#include <QColor>
+#include <QImage>
 #include <QPainter>
+#include <QPointF>
 #include <QPointer>
+#include <QRectF>
+#include <QRgb>
+#include <Qt>
+#include <functional>
+#include <memory>
+#include <qtmetamacros.h>
 #include <utility>
+#include <vector>
 
+#include "EditableSpline.h"
+#include "EditableZoneSet.h"
+#include "FillColorProperty.h"
+#include "ImagePixmapUnion.h"
 #include "ImagePresentation.h"
-#include "ImageTransformation.h"
 #include "OutputMargins.h"
+#include "PageId.h"
 #include "Settings.h"
 #include "Zone.h"
 #include "ZoneContextMenuInteraction.h"
+#include "ZoneContextMenuItem.h"
+#include "ZoneEditorBase.h"
 #include "ZoneSet.h"
 
 namespace output {
@@ -49,7 +65,7 @@ FillZoneEditor::FillZoneEditor(const QImage& image,
   setMouseTracking(true);
 
   context().setContextMenuInteractionCreator([this](auto& context) {return this->createContextMenuInteraction(context);});
-  connect(&zones(), SIGNAL(committed()), SLOT(commitZones()));
+  connect(&zones(), &EditableZoneSet::committed, this, &FillZoneEditor::commitZones);
 
   makeLastFollower(*context().createDefaultInteraction());
 
@@ -62,7 +78,7 @@ FillZoneEditor::FillZoneEditor(const QImage& image,
   rootInteractionHandler().makeLastFollower(m_zoomHandler);
 
   for (const Zone& zone : m_settings->fillZonesForPage(pageId)) {
-    auto spline = std::make_shared<EditableSpline>(zone.spline().transformed(m_origToImage));
+    const auto spline = std::make_shared<EditableSpline>(zone.spline().transformed(m_origToImage));
     zones().addZone(spline, zone.properties());
   }
 }
@@ -119,19 +135,21 @@ void FillZoneEditor::updateRequested() {
 }
 
 QColor FillZoneEditor::toOpaque(const QColor& color) {
+  constexpr int kOpaqueAlpha{ 0xff };
   QColor adapted(color);
-  adapted.setAlpha(0xff);
+  adapted.setAlpha(kOpaqueAlpha);
   return adapted;
 }
 
 QColor FillZoneEditor::toGrayscale(const QColor& color) {
   const int gray = qGray(color.rgb());
-  return QColor(gray, gray, gray);
+  return {gray, gray, gray};
 }
 
 QColor FillZoneEditor::toBlackWhite(const QColor& color) {
+  constexpr int kMidGrayThreshold{ 128 };
   const int gray = qGray(color.rgb());
-  return gray < 128 ? Qt::black : Qt::white;
+  return gray < kMidGrayThreshold ? Qt::black : Qt::white;
 }
 
 FillZoneEditor::ColorAdapter FillZoneEditor::colorAdapterFor(const QImage& image) {

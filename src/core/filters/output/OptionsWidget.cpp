@@ -3,37 +3,78 @@
 
 #include "OptionsWidget.h"
 
+#include <QChar>
+#include <QCheckBox>
+#include <QComboBox>
+#include <QCursor>
+#include <QPoint>
+#include <QPointer>
+#include <QPushButton>
+#include <QRadioButton>
+#include <QSizePolicy>
+#include <QSlider>
+#include <QSpinBox>
+#include <QStackedWidget>
+#include <QString>
+#include <QTimer>
 #include <QToolTip>
+#include <QVariant>
+#include <Qt>
+#include <QtNumeric>
+#include <algorithm>
+#include <cmath>
+#include <memory>
+#include <qtmetamacros.h>
+#include <set>
 #include <utility>
 
-#include "../../Utils.h"
 #include "ApplyColorsDialog.h"
+#include "BinarizationOptionsWidget.h"
+#include "BlackWhiteOptions.h"
 #include "ChangeDewarpingDialog.h"
 #include "ChangeDpiDialog.h"
+#include "ColorCommonOptions.h"
+#include "ColorParams.h"
+#include "DepthPerception.h"
+#include "DewarpingOptions.h"
 #include "FillZoneComparator.h"
+#include "ImageViewTab.h"
 #include "OtsuBinarizationOptionsWidget.h"
+#include "OutputParams.h"
+#include "OutputProcessingParams.h"
+#include "PageId.h"
+#include "Params.h"
+#include "PictureShapeOptions.h"
 #include "PictureZoneComparator.h"
 #include "SauvolaBinarizationOptionsWidget.h"
+#include "Settings.h"
+#include "SplittingOptions.h"
 #include "WolfBinarizationOptionsWidget.h"
 
-using namespace core;
-
 namespace output {
-OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, const PageSelectionAccessor& pageSelectionAccessor)
+namespace {
+constexpr double kSliderScale{ 10.0 };
+constexpr double kSliderStep{ 0.1 };
+constexpr double kMinDespeckleLevel{ 1.0 };
+constexpr double kMaxDespeckleLevel{ 3.0 };
+constexpr int kDelayedReloadMs{ 750 };
+constexpr char16_t kDegreeSymbol{ 0x00B0 };
+constexpr double kDeskewAnglePrecision{ 100.0 };
+}  // namespace
+
+OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, PageSelectionAccessor pageSelectionAccessor)
     : m_settings(std::move(settings)),
-      m_pageSelectionAccessor(pageSelectionAccessor),
-      m_despeckleLevel(1.0),
-      m_lastTab(ImageViewTab::TAB_OUTPUT),
-      m_connectionManager(std::bind(&OptionsWidget::setupUiConnections, this)) {
+      m_pageSelectionAccessor(std::move(pageSelectionAccessor)),
+      m_connectionManager([this]() { setupUiConnections(); }) {
   setupUi(this);
 
   m_delayedReloadRequest.setSingleShot(true);
 
-  depthPerceptionSlider->setMinimum(qRound(DepthPerception::minValue() * 10));
-  depthPerceptionSlider->setMaximum(qRound(DepthPerception::maxValue() * 10));
+  depthPerceptionSlider->setMinimum(qRound(DepthPerception::minValue() * kSliderScale));
+  depthPerceptionSlider->setMaximum(qRound(DepthPerception::maxValue() * kSliderScale));
 
-  despeckleSlider->setMinimum(qRound(1.0 * 10));
-  despeckleSlider->setMaximum(qRound(3.0 * 10));
+  despeckleSlider->setMinimum(qRound(kMinDespeckleLevel * kSliderScale));
+  despeckleSlider->setMaximum(qRound(kMaxDespeckleLevel * kSliderScale));
 
   colorModeSelector->addItem(tr("Black and White"), QVariant::fromValue(ColorMode::BLACK_AND_WHITE));
   colorModeSelector->addItem(tr("Color / Grayscale"), QVariant::fromValue(ColorMode::COLOR_GRAYSCALE));
@@ -46,10 +87,12 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, const PageSelec
   fillingColorBox->addItem(tr("Background"), QVariant::fromValue(FillingColor::BACKGROUND));
   fillingColorBox->addItem(tr("White"), QVariant::fromValue(FillingColor::WHITE));
 
-  QPointer<BinarizationOptionsWidget> otsuBinarizationOptionsWidget = new OtsuBinarizationOptionsWidget(m_settings);
-  QPointer<BinarizationOptionsWidget> sauvolaBinarizationOptionsWidget
-      = new SauvolaBinarizationOptionsWidget(m_settings);
-  QPointer<BinarizationOptionsWidget> wolfBinarizationOptionsWidget = new WolfBinarizationOptionsWidget(m_settings);
+  const QPointer<BinarizationOptionsWidget> otsuBinarizationOptionsWidget
+      = std::make_unique<OtsuBinarizationOptionsWidget>(m_settings).release();
+  const QPointer<BinarizationOptionsWidget> sauvolaBinarizationOptionsWidget
+      = std::make_unique<SauvolaBinarizationOptionsWidget>(m_settings).release();
+  const QPointer<BinarizationOptionsWidget> wolfBinarizationOptionsWidget
+      = std::make_unique<WolfBinarizationOptionsWidget>(m_settings).release();
 
   while (binarizationOptions->count() != 0) {
     binarizationOptions->removeWidget(binarizationOptions->widget(0));
@@ -67,7 +110,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, const PageSelec
   updateColorsDisplay();
   updateDewarpingDisplay();
 
-  connect(binarizationOptions, SIGNAL(currentChanged(int)), this, SLOT(updateBinarizationOptionsDisplay(int)));
+  connect(binarizationOptions, &QStackedWidget::currentChanged, this, &OptionsWidget::updateBinarizationOptionsDisplay);
 
   setupUiConnections();
 }
@@ -75,7 +118,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings, const PageSelec
 OptionsWidget::~OptionsWidget() = default;
 
 void OptionsWidget::preUpdateUI(const PageId& pageId) {
-  auto block = m_connectionManager.getScopedBlock();
+  const auto block = m_connectionManager.getScopedBlock();
 
   const Params params = m_settings->getParams(pageId);
   m_pageId = pageId;
@@ -94,7 +137,7 @@ void OptionsWidget::preUpdateUI(const PageId& pageId) {
 }
 
 void OptionsWidget::postUpdateUI() {
-  auto block = m_connectionManager.getScopedBlock();
+  const auto block = m_connectionManager.getScopedBlock();
 
   updateProcessingDisplay();
   m_dewarpingOptions = m_settings->getParams(m_pageId).dewarpingOptions();
@@ -119,14 +162,14 @@ void OptionsWidget::distortionModelChanged(const dewarping::DistortionModel& mod
 
 void OptionsWidget::colorModeChanged(const int idx) {
   const int mode = colorModeSelector->itemData(idx).toInt();
-  m_colorParams.setColorMode((ColorMode) mode);
+  m_colorParams.setColorMode(static_cast<ColorMode>(mode));
   m_settings->setColorParams(m_pageId, m_colorParams);
   updateColorsDisplay();
   emit reloadRequested();
 }
 
 void OptionsWidget::thresholdMethodChanged(int idx) {
-  const BinarizationMethod method = (BinarizationMethod) thresholdMethodBox->itemData(idx).toInt();
+  const auto method = static_cast<BinarizationMethod>(thresholdMethodBox->itemData(idx).toInt());
   BlackWhiteOptions blackWhiteOptions(m_colorParams.blackWhiteOptions());
   blackWhiteOptions.setBinarizationMethod(method);
   m_colorParams.setBlackWhiteOptions(blackWhiteOptions);
@@ -136,7 +179,7 @@ void OptionsWidget::thresholdMethodChanged(int idx) {
 }
 
 void OptionsWidget::fillingColorChanged(int idx) {
-  const FillingColor color = (FillingColor) fillingColorBox->itemData(idx).toInt();
+  const auto color = static_cast<FillingColor>(fillingColorBox->itemData(idx).toInt());
   ColorCommonOptions colorCommonOptions(m_colorParams.colorCommonOptions());
   colorCommonOptions.setFillingColor(color);
   m_colorParams.setColorCommonOptions(colorCommonOptions);
@@ -160,7 +203,7 @@ void OptionsWidget::pictureShapeSensitivityChanged(int value) {
   m_pictureShapeOptions.setSensitivity(value);
   m_settings->setPictureShapeOptions(m_pageId, m_pictureShapeOptions);
 
-  m_delayedReloadRequest.start(750);
+  m_delayedReloadRequest.start(kDelayedReloadMs);
 }
 
 void OptionsWidget::higherSearchSensivityToggled(const bool checked) {
@@ -220,17 +263,16 @@ void OptionsWidget::binarizationSettingsChanged() {
 }
 
 void OptionsWidget::changeDpiButtonClicked() {
-  auto* dialog = new ChangeDpiDialog(this, m_outputDpi, m_pageId, m_pageSelectionAccessor);
+  auto* dialog = std::make_unique<ChangeDpiDialog>(this, m_outputDpi, m_pageId, m_pageSelectionAccessor).release();
   dialog->setAttribute(Qt::WA_DeleteOnClose);
-  connect(dialog, SIGNAL(accepted(const std::set<PageId>&, const Dpi&)), this,
-          SLOT(dpiChanged(const std::set<PageId>&, const Dpi&)));
+  connect(dialog, &ChangeDpiDialog::accepted, this, &OptionsWidget::dpiChanged);
   dialog->show();
 }
 
 void OptionsWidget::applyColorsButtonClicked() {
-  auto* dialog = new ApplyColorsDialog(this, m_pageId, m_pageSelectionAccessor);
+  auto* dialog = std::make_unique<ApplyColorsDialog>(this, m_pageId, m_pageSelectionAccessor).release();
   dialog->setAttribute(Qt::WA_DeleteOnClose);
-  connect(dialog, SIGNAL(accepted(const std::set<PageId>&)), this, SLOT(applyColorsConfirmed(const std::set<PageId>&)));
+  connect(dialog, &ApplyColorsDialog::accepted, this, &OptionsWidget::applyColorsConfirmed);
   dialog->show();
 }
 
@@ -274,11 +316,10 @@ void OptionsWidget::applyColorsConfirmed(const std::set<PageId>& pages) {
 }
 
 void OptionsWidget::applySplittingButtonClicked() {
-  auto* dialog = new ApplyColorsDialog(this, m_pageId, m_pageSelectionAccessor);
+  auto* dialog = std::make_unique<ApplyColorsDialog>(this, m_pageId, m_pageSelectionAccessor).release();
   dialog->setAttribute(Qt::WA_DeleteOnClose);
   dialog->setWindowTitle(tr("Apply Splitting Settings"));
-  connect(dialog, SIGNAL(accepted(const std::set<PageId>&)), this,
-          SLOT(applySplittingOptionsConfirmed(const std::set<PageId>&)));
+  connect(dialog, &ApplyColorsDialog::accepted, this, &OptionsWidget::applySplittingOptionsConfirmed);
   dialog->show();
 }
 
@@ -302,21 +343,21 @@ void OptionsWidget::applySplittingOptionsConfirmed(const std::set<PageId>& pages
 
 void OptionsWidget::despeckleToggled(bool checked) {
   if (checked) {
-    handleDespeckleLevelChange(0.1 * despeckleSlider->value());
+    handleDespeckleLevelChange(kSliderStep * despeckleSlider->value());
   } else {
     handleDespeckleLevelChange(0);
-  };
+  }
 
   despeckleSlider->setEnabled(checked);
 }
 
 void OptionsWidget::despeckleSliderReleased() {
-  const double value = 0.1 * despeckleSlider->value();
+  const double value = kSliderStep * despeckleSlider->value();
   handleDespeckleLevelChange(value);
 }
 
 void OptionsWidget::despeckleSliderValueChanged(int value) {
-  const double newValue = 0.1 * value;
+  const double newValue = kSliderStep * value;
 
   const QString tooltipText(QString::number(newValue));
   despeckleSlider->setToolTip(tooltipText);
@@ -325,7 +366,7 @@ void OptionsWidget::despeckleSliderValueChanged(int value) {
   const QPoint center(despeckleSlider->rect().center());
   QPoint tooltipPos(despeckleSlider->mapFromGlobal(QCursor::pos()));
   tooltipPos.setY(center.y());
-  tooltipPos.setX(qBound(0, tooltipPos.x(), despeckleSlider->width()));
+  tooltipPos.setX(std::clamp(tooltipPos.x(), 0, despeckleSlider->width()));
   tooltipPos = despeckleSlider->mapToGlobal(tooltipPos);
   QToolTip::showText(tooltipPos, tooltipText, despeckleSlider);
 
@@ -348,7 +389,7 @@ void OptionsWidget::handleDespeckleLevelChange(const double level, const bool de
     emit invalidateThumbnail(m_pageId);
   } else {
     if (delay) {
-      m_delayedReloadRequest.start(750);
+      m_delayedReloadRequest.start(kDelayedReloadMs);
     } else {
       emit reloadRequested();
     }
@@ -356,11 +397,10 @@ void OptionsWidget::handleDespeckleLevelChange(const double level, const bool de
 }
 
 void OptionsWidget::applyDespeckleButtonClicked() {
-  auto* dialog = new ApplyColorsDialog(this, m_pageId, m_pageSelectionAccessor);
+  auto* dialog = std::make_unique<ApplyColorsDialog>(this, m_pageId, m_pageSelectionAccessor).release();
   dialog->setAttribute(Qt::WA_DeleteOnClose);
   dialog->setWindowTitle(tr("Apply Despeckling Level"));
-  connect(dialog, SIGNAL(accepted(const std::set<PageId>&)), this,
-          SLOT(applyDespeckleConfirmed(const std::set<PageId>&)));
+  connect(dialog, &ApplyColorsDialog::accepted, this, &OptionsWidget::applyDespeckleConfirmed);
   dialog->show();
 }
 
@@ -383,10 +423,10 @@ void OptionsWidget::applyDespeckleConfirmed(const std::set<PageId>& pages) {
 }
 
 void OptionsWidget::changeDewarpingButtonClicked() {
-  auto* dialog = new ChangeDewarpingDialog(this, m_pageId, m_dewarpingOptions, m_pageSelectionAccessor);
+  auto* dialog
+      = std::make_unique<ChangeDewarpingDialog>(this, m_pageId, m_dewarpingOptions, m_pageSelectionAccessor).release();
   dialog->setAttribute(Qt::WA_DeleteOnClose);
-  connect(dialog, SIGNAL(accepted(const std::set<PageId>&, const DewarpingOptions&)), this,
-          SLOT(dewarpingChanged(const std::set<PageId>&, const DewarpingOptions&)));
+  connect(dialog, &ChangeDewarpingDialog::accepted, this, &OptionsWidget::dewarpingChanged);
   dialog->show();
 }
 
@@ -432,11 +472,10 @@ void OptionsWidget::dewarpingChanged(const std::set<PageId>& pages, const Dewarp
 }  // OptionsWidget::dewarpingChanged
 
 void OptionsWidget::applyDepthPerceptionButtonClicked() {
-  auto* dialog = new ApplyColorsDialog(this, m_pageId, m_pageSelectionAccessor);
+  auto* dialog = std::make_unique<ApplyColorsDialog>(this, m_pageId, m_pageSelectionAccessor).release();
   dialog->setAttribute(Qt::WA_DeleteOnClose);
   dialog->setWindowTitle(tr("Apply Depth Perception"));
-  connect(dialog, SIGNAL(accepted(const std::set<PageId>&)), this,
-          SLOT(applyDepthPerceptionConfirmed(const std::set<PageId>&)));
+  connect(dialog, &ApplyColorsDialog::accepted, this, &OptionsWidget::applyDepthPerceptionConfirmed);
   dialog->show();
 }
 
@@ -459,7 +498,7 @@ void OptionsWidget::applyDepthPerceptionConfirmed(const std::set<PageId>& pages)
 }
 
 void OptionsWidget::depthPerceptionChangedSlot(int val) {
-  m_depthPerception.setValue(0.1 * val);
+  m_depthPerception.setValue(kSliderStep * val);
   const QString tooltipText(QString::number(m_depthPerception.value()));
   depthPerceptionSlider->setToolTip(tooltipText);
 
@@ -467,7 +506,7 @@ void OptionsWidget::depthPerceptionChangedSlot(int val) {
   const QPoint center(depthPerceptionSlider->rect().center());
   QPoint tooltipPos(depthPerceptionSlider->mapFromGlobal(QCursor::pos()));
   tooltipPos.setY(center.y());
-  tooltipPos.setX(qBound(0, tooltipPos.x(), depthPerceptionSlider->width()));
+  tooltipPos.setX(std::clamp(tooltipPos.x(), 0, depthPerceptionSlider->width()));
   tooltipPos = depthPerceptionSlider->mapToGlobal(tooltipPos);
   QToolTip::showText(tooltipPos, tooltipText, depthPerceptionSlider);
 
@@ -494,10 +533,8 @@ void OptionsWidget::reloadIfNecessary() {
     savedDespeckleLevel = outputParams->outputImageParams().despeckleLevel();
   }
 
-  if (!PictureZoneComparator::equal(savedPictureZones, m_settings->pictureZonesForPage(m_pageId))) {
-    emit reloadRequested();
-    return;
-  } else if (!FillZoneComparator::equal(savedFillZones, m_settings->fillZonesForPage(m_pageId))) {
+  if (!PictureZoneComparator::equal(savedPictureZones, m_settings->pictureZonesForPage(m_pageId))
+      || !FillZoneComparator::equal(savedFillZones, m_settings->fillZonesForPage(m_pageId))) {
     emit reloadRequested();
     return;
   }
@@ -509,17 +546,21 @@ void OptionsWidget::reloadIfNecessary() {
     return;
   }
 
-  if ((savedDewarpingOptions.dewarpingMode() == DewarpingMode::OFF) && (params.dewarpingOptions().dewarpingMode() == DewarpingMode::OFF)) {
-  } else if (savedDepthPerception.value() != params.depthPerception().value()) {
+  const DewarpingMode savedMode = savedDewarpingOptions.dewarpingMode();
+  const DewarpingMode currentMode = params.dewarpingOptions().dewarpingMode();
+  if ((savedMode == DewarpingMode::OFF) && (currentMode == DewarpingMode::OFF)) {
+    return;
+  }
+  if (savedDepthPerception.value() != params.depthPerception().value()) {
     emit reloadRequested();
     return;
-  } else if ((savedDewarpingOptions.dewarpingMode() == DewarpingMode::AUTO) && (params.dewarpingOptions().dewarpingMode() == DewarpingMode::AUTO)) {
-  } else if ((savedDewarpingOptions.dewarpingMode() == DewarpingMode::MARGINAL)
-             && (params.dewarpingOptions().dewarpingMode() == DewarpingMode::MARGINAL)) {
-  } else if (!savedDistortionModel.matches(params.distortionModel())) {
-    emit reloadRequested();
+  }
+  if (((savedMode == DewarpingMode::AUTO) && (currentMode == DewarpingMode::AUTO))
+      || ((savedMode == DewarpingMode::MARGINAL) && (currentMode == DewarpingMode::MARGINAL))) {
     return;
-  } else if ((savedDewarpingOptions.dewarpingMode() == DewarpingMode::OFF) != (params.dewarpingOptions().dewarpingMode() == DewarpingMode::OFF)) {
+  }
+  if (!savedDistortionModel.matches(params.distortionModel())
+      || ((savedMode == DewarpingMode::OFF) != (currentMode == DewarpingMode::OFF))) {
     emit reloadRequested();
     return;
   }
@@ -557,7 +598,7 @@ void OptionsWidget::updateColorsDisplay() {
 
   commonOptions->setVisible(true);
   ColorCommonOptions colorCommonOptions(m_colorParams.colorCommonOptions());
-  BlackWhiteOptions blackWhiteOptions(m_colorParams.blackWhiteOptions());
+  const BlackWhiteOptions blackWhiteOptions(m_colorParams.blackWhiteOptions());
 
   if (!blackWhiteOptions.normalizeIllumination() && colorMode == ColorMode::MIXED) {
     colorCommonOptions.setNormalizeIllumination(false);
@@ -600,11 +641,11 @@ void OptionsWidget::updateColorsDisplay() {
   originalBackgroundCB->setEnabled(m_splittingOptions.isSplitOutput()
                                    && (m_splittingOptions.getSplittingMode() == SplittingMode::BLACK_AND_WHITE_FOREGROUND));
 
-  thresholdMethodBox->setCurrentIndex((int) blackWhiteOptions.getBinarizationMethod());
-  binarizationOptions->setCurrentIndex((int) blackWhiteOptions.getBinarizationMethod());
+  thresholdMethodBox->setCurrentIndex(std::to_underlying(blackWhiteOptions.getBinarizationMethod()));
+  binarizationOptions->setCurrentIndex(std::to_underlying(blackWhiteOptions.getBinarizationMethod()));
 
   fillingOptions->setVisible(colorMode != ColorMode::BLACK_AND_WHITE);
-  fillingColorBox->setCurrentIndex((int) colorCommonOptions.getFillingColor());
+  fillingColorBox->setCurrentIndex(std::to_underlying(colorCommonOptions.getFillingColor()));
 
   colorSegmentationCB->setVisible(thresholdOptionsVisible);
   segmenterOptionsWidget->setVisible(thresholdOptionsVisible);
@@ -639,12 +680,12 @@ void OptionsWidget::updateColorsDisplay() {
   if (thresholdOptionsVisible) {
     if (m_despeckleLevel != 0) {
       despeckleCB->setChecked(true);
-      despeckleSlider->setValue(qRound(10 * m_despeckleLevel));
+      despeckleSlider->setValue(qRound(kSliderScale * m_despeckleLevel));
     } else {
       despeckleCB->setChecked(false);
     }
     despeckleSlider->setEnabled(m_despeckleLevel != 0);
-    despeckleSlider->setToolTip(QString::number(0.1 * despeckleSlider->value()));
+    despeckleSlider->setToolTip(QString::number(kSliderStep * despeckleSlider->value()));
 
     for (int i = 0; i < binarizationOptions->count(); i++) {
       auto* widget = dynamic_cast<BinarizationOptionsWidget*>(binarizationOptions->widget(i));
@@ -676,8 +717,9 @@ void OptionsWidget::updateDewarpingDisplay() {
   if ((m_dewarpingOptions.dewarpingMode() == DewarpingMode::MANUAL) || (m_dewarpingOptions.dewarpingMode() == DewarpingMode::MARGINAL)) {
     QString dewarpingStatus = dewarpingStatusLabel->text();
     if (m_dewarpingOptions.needPostDeskew()) {
-      const double deskewAngle = -std::round(m_dewarpingOptions.getPostDeskewAngle() * 100) / 100;
-      dewarpingStatus += " (" + tr("deskew") + ": " + QString::number(deskewAngle) + QChar(0x00B0) + ")";
+      const double deskewAngle
+          = -std::round(m_dewarpingOptions.getPostDeskewAngle() * kDeskewAnglePrecision) / kDeskewAnglePrecision;
+      dewarpingStatus += " (" + tr("deskew") + ": " + QString::number(deskewAngle) + QChar(kDegreeSymbol) + ")";
     } else {
       dewarpingStatus += " (" + tr("deskew disabled") + ")";
     }
@@ -685,7 +727,7 @@ void OptionsWidget::updateDewarpingDisplay() {
   }
 
   depthPerceptionSlider->blockSignals(true);
-  depthPerceptionSlider->setValue(qRound(m_depthPerception.value() * 10));
+  depthPerceptionSlider->setValue(qRound(m_depthPerception.value() * kSliderScale));
   depthPerceptionSlider->blockSignals(false);
 }
 
@@ -772,7 +814,7 @@ void OptionsWidget::reduceNoiseChanged(int value) {
   m_colorParams.setBlackWhiteOptions(blackWhiteOptions);
   m_settings->setColorParams(m_pageId, m_colorParams);
 
-  m_delayedReloadRequest.start(750);
+  m_delayedReloadRequest.start(kDelayedReloadMs);
 }
 
 void OptionsWidget::redAdjustmentChanged(int value) {
@@ -783,7 +825,7 @@ void OptionsWidget::redAdjustmentChanged(int value) {
   m_colorParams.setBlackWhiteOptions(blackWhiteOptions);
   m_settings->setColorParams(m_pageId, m_colorParams);
 
-  m_delayedReloadRequest.start(750);
+  m_delayedReloadRequest.start(kDelayedReloadMs);
 }
 
 void OptionsWidget::greenAdjustmentChanged(int value) {
@@ -794,7 +836,7 @@ void OptionsWidget::greenAdjustmentChanged(int value) {
   m_colorParams.setBlackWhiteOptions(blackWhiteOptions);
   m_settings->setColorParams(m_pageId, m_colorParams);
 
-  m_delayedReloadRequest.start(750);
+  m_delayedReloadRequest.start(kDelayedReloadMs);
 }
 
 void OptionsWidget::blueAdjustmentChanged(int value) {
@@ -805,7 +847,7 @@ void OptionsWidget::blueAdjustmentChanged(int value) {
   m_colorParams.setBlackWhiteOptions(blackWhiteOptions);
   m_settings->setColorParams(m_pageId, m_colorParams);
 
-  m_delayedReloadRequest.start(750);
+  m_delayedReloadRequest.start(kDelayedReloadMs);
 }
 
 void OptionsWidget::posterizeToggled(bool checked) {
@@ -829,7 +871,7 @@ void OptionsWidget::posterizeLevelChanged(int value) {
   m_colorParams.setColorCommonOptions(colorCommonOptions);
   m_settings->setColorParams(m_pageId, m_colorParams);
 
-  m_delayedReloadRequest.start(750);
+  m_delayedReloadRequest.start(kDelayedReloadMs);
 }
 
 void OptionsWidget::posterizeNormalizationToggled(bool checked) {
@@ -856,19 +898,19 @@ void OptionsWidget::posterizeForceBwToggled(bool checked) {
 
 void OptionsWidget::updateBinarizationOptionsDisplay(int idx) {
   for (int i = 0; i < binarizationOptions->count(); i++) {
-    QWidget* currentWidget = binarizationOptions->widget(i);
+    auto* currentWidget = dynamic_cast<BinarizationOptionsWidget*>(binarizationOptions->widget(i));
     currentWidget->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
     currentWidget->resize(0, 0);
 
-    disconnect(currentWidget, SIGNAL(stateChanged()), this, SLOT(binarizationSettingsChanged()));
+    disconnect(currentWidget, &BinarizationOptionsWidget::stateChanged, this, &OptionsWidget::binarizationSettingsChanged);
   }
 
-  QWidget* widget = binarizationOptions->widget(idx);
+  auto* widget = dynamic_cast<BinarizationOptionsWidget*>(binarizationOptions->widget(idx));
   widget->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
   widget->adjustSize();
   binarizationOptions->adjustSize();
 
-  connect(widget, SIGNAL(stateChanged()), this, SLOT(binarizationSettingsChanged()));
+  connect(widget, &BinarizationOptionsWidget::stateChanged, this, &OptionsWidget::binarizationSettingsChanged);
 }
 
 void OptionsWidget::addBinarizationOptionsWidget(BinarizationOptionsWidget* widget) {
@@ -880,57 +922,63 @@ void OptionsWidget::sendReloadRequested() {
   emit reloadRequested();
 }
 
-#define CONNECT(...) m_connectionManager.addConnection(connect(__VA_ARGS__))
-
 void OptionsWidget::setupUiConnections() {
-  CONNECT(changeDpiButton, SIGNAL(clicked()), this, SLOT(changeDpiButtonClicked()));
-  CONNECT(colorModeSelector, SIGNAL(currentIndexChanged(int)), this, SLOT(colorModeChanged(int)));
-  CONNECT(thresholdMethodBox, SIGNAL(currentIndexChanged(int)), this, SLOT(thresholdMethodChanged(int)));
-  CONNECT(fillingColorBox, SIGNAL(currentIndexChanged(int)), this, SLOT(fillingColorChanged(int)));
-  CONNECT(pictureShapeSelector, SIGNAL(currentIndexChanged(int)), this, SLOT(pictureShapeChanged(int)));
-  CONNECT(pictureShapeSensitivitySB, SIGNAL(valueChanged(int)), this, SLOT(pictureShapeSensitivityChanged(int)));
-  CONNECT(higherSearchSensitivityCB, SIGNAL(clicked(bool)), this, SLOT(higherSearchSensivityToggled(bool)));
+  const auto addConn = [this](const QMetaObject::Connection& conn) { m_connectionManager.addConnection(conn); };
 
-  CONNECT(colorSegmentationCB, SIGNAL(clicked(bool)), this, SLOT(colorSegmentationToggled(bool)));
-  CONNECT(reduceNoiseSB, SIGNAL(valueChanged(int)), this, SLOT(reduceNoiseChanged(int)));
-  CONNECT(redAdjustmentSB, SIGNAL(valueChanged(int)), this, SLOT(redAdjustmentChanged(int)));
-  CONNECT(greenAdjustmentSB, SIGNAL(valueChanged(int)), this, SLOT(greenAdjustmentChanged(int)));
-  CONNECT(blueAdjustmentSB, SIGNAL(valueChanged(int)), this, SLOT(blueAdjustmentChanged(int)));
-  CONNECT(posterizeCB, SIGNAL(clicked(bool)), this, SLOT(posterizeToggled(bool)));
-  CONNECT(posterizeLevelSB, SIGNAL(valueChanged(int)), this, SLOT(posterizeLevelChanged(int)));
-  CONNECT(posterizeNormalizationCB, SIGNAL(clicked(bool)), this, SLOT(posterizeNormalizationToggled(bool)));
-  CONNECT(posterizeForceBwCB, SIGNAL(clicked(bool)), this, SLOT(posterizeForceBwToggled(bool)));
+  addConn(connect(changeDpiButton, &QPushButton::clicked, this, &OptionsWidget::changeDpiButtonClicked));
+  addConn(connect(colorModeSelector, &QComboBox::currentIndexChanged, this, &OptionsWidget::colorModeChanged));
+  addConn(connect(thresholdMethodBox, &QComboBox::currentIndexChanged, this, &OptionsWidget::thresholdMethodChanged));
+  addConn(connect(fillingColorBox, &QComboBox::currentIndexChanged, this, &OptionsWidget::fillingColorChanged));
+  addConn(connect(pictureShapeSelector, &QComboBox::currentIndexChanged, this, &OptionsWidget::pictureShapeChanged));
+  addConn(
+      connect(pictureShapeSensitivitySB, &QSpinBox::valueChanged, this, &OptionsWidget::pictureShapeSensitivityChanged));
+  addConn(
+      connect(higherSearchSensitivityCB, &QCheckBox::clicked, this, &OptionsWidget::higherSearchSensivityToggled));
 
-  CONNECT(fillMarginsCB, SIGNAL(clicked(bool)), this, SLOT(fillMarginsToggled(bool)));
-  CONNECT(fillOffcutCB, SIGNAL(clicked(bool)), this, SLOT(fillOffcutToggled(bool)));
-  CONNECT(equalizeIlluminationCB, SIGNAL(clicked(bool)), this, SLOT(equalizeIlluminationToggled(bool)));
-  CONNECT(equalizeIlluminationColorCB, SIGNAL(clicked(bool)), this, SLOT(equalizeIlluminationColorToggled(bool)));
-  CONNECT(savitzkyGolaySmoothingCB, SIGNAL(clicked(bool)), this, SLOT(savitzkyGolaySmoothingToggled(bool)));
-  CONNECT(morphologicalSmoothingCB, SIGNAL(clicked(bool)), this, SLOT(morphologicalSmoothingToggled(bool)));
-  CONNECT(splittingCB, SIGNAL(clicked(bool)), this, SLOT(splittingToggled(bool)));
-  CONNECT(bwForegroundRB, SIGNAL(clicked(bool)), this, SLOT(bwForegroundToggled(bool)));
-  CONNECT(colorForegroundRB, SIGNAL(clicked(bool)), this, SLOT(colorForegroundToggled(bool)));
-  CONNECT(originalBackgroundCB, SIGNAL(clicked(bool)), this, SLOT(originalBackgroundToggled(bool)));
-  CONNECT(applyColorsButton, SIGNAL(clicked()), this, SLOT(applyColorsButtonClicked()));
+  addConn(connect(colorSegmentationCB, &QCheckBox::clicked, this, &OptionsWidget::colorSegmentationToggled));
+  addConn(connect(reduceNoiseSB, &QSpinBox::valueChanged, this, &OptionsWidget::reduceNoiseChanged));
+  addConn(connect(redAdjustmentSB, &QSpinBox::valueChanged, this, &OptionsWidget::redAdjustmentChanged));
+  addConn(connect(greenAdjustmentSB, &QSpinBox::valueChanged, this, &OptionsWidget::greenAdjustmentChanged));
+  addConn(connect(blueAdjustmentSB, &QSpinBox::valueChanged, this, &OptionsWidget::blueAdjustmentChanged));
+  addConn(connect(posterizeCB, &QCheckBox::clicked, this, &OptionsWidget::posterizeToggled));
+  addConn(connect(posterizeLevelSB, &QSpinBox::valueChanged, this, &OptionsWidget::posterizeLevelChanged));
+  addConn(
+      connect(posterizeNormalizationCB, &QCheckBox::clicked, this, &OptionsWidget::posterizeNormalizationToggled));
+  addConn(connect(posterizeForceBwCB, &QCheckBox::clicked, this, &OptionsWidget::posterizeForceBwToggled));
 
-  CONNECT(applySplittingButton, SIGNAL(clicked()), this, SLOT(applySplittingButtonClicked()));
+  addConn(connect(fillMarginsCB, &QCheckBox::clicked, this, &OptionsWidget::fillMarginsToggled));
+  addConn(connect(fillOffcutCB, &QCheckBox::clicked, this, &OptionsWidget::fillOffcutToggled));
+  addConn(connect(equalizeIlluminationCB, &QCheckBox::clicked, this, &OptionsWidget::equalizeIlluminationToggled));
+  addConn(
+      connect(equalizeIlluminationColorCB, &QCheckBox::clicked, this, &OptionsWidget::equalizeIlluminationColorToggled));
+  addConn(
+      connect(savitzkyGolaySmoothingCB, &QCheckBox::clicked, this, &OptionsWidget::savitzkyGolaySmoothingToggled));
+  addConn(
+      connect(morphologicalSmoothingCB, &QCheckBox::clicked, this, &OptionsWidget::morphologicalSmoothingToggled));
+  addConn(connect(splittingCB, &QCheckBox::clicked, this, &OptionsWidget::splittingToggled));
+  addConn(connect(bwForegroundRB, &QRadioButton::clicked, this, &OptionsWidget::bwForegroundToggled));
+  addConn(connect(colorForegroundRB, &QRadioButton::clicked, this, &OptionsWidget::colorForegroundToggled));
+  addConn(connect(originalBackgroundCB, &QCheckBox::clicked, this, &OptionsWidget::originalBackgroundToggled));
+  addConn(connect(applyColorsButton, &QPushButton::clicked, this, &OptionsWidget::applyColorsButtonClicked));
 
-  CONNECT(changeDewarpingButton, SIGNAL(clicked()), this, SLOT(changeDewarpingButtonClicked()));
+  addConn(connect(applySplittingButton, &QPushButton::clicked, this, &OptionsWidget::applySplittingButtonClicked));
 
-  CONNECT(applyDepthPerceptionButton, SIGNAL(clicked()), this, SLOT(applyDepthPerceptionButtonClicked()));
+  addConn(connect(changeDewarpingButton, &QPushButton::clicked, this, &OptionsWidget::changeDewarpingButtonClicked));
 
-  CONNECT(despeckleCB, SIGNAL(clicked(bool)), this, SLOT(despeckleToggled(bool)));
-  CONNECT(despeckleSlider, SIGNAL(sliderReleased()), this, SLOT(despeckleSliderReleased()));
-  CONNECT(despeckleSlider, SIGNAL(valueChanged(int)), this, SLOT(despeckleSliderValueChanged(int)));
-  CONNECT(applyDespeckleButton, SIGNAL(clicked()), this, SLOT(applyDespeckleButtonClicked()));
-  CONNECT(depthPerceptionSlider, SIGNAL(valueChanged(int)), this, SLOT(depthPerceptionChangedSlot(int)));
-  CONNECT(&m_delayedReloadRequest, SIGNAL(timeout()), this, SLOT(sendReloadRequested()));
+  addConn(
+      connect(applyDepthPerceptionButton, &QPushButton::clicked, this, &OptionsWidget::applyDepthPerceptionButtonClicked));
 
-  CONNECT(blackOnWhiteCB, SIGNAL(clicked(bool)), this, SLOT(blackOnWhiteToggled(bool)));
-  CONNECT(applyProcessingOptionsButton, SIGNAL(clicked()), this, SLOT(applyProcessingParamsClicked()));
+  addConn(connect(despeckleCB, &QCheckBox::clicked, this, &OptionsWidget::despeckleToggled));
+  addConn(connect(despeckleSlider, &QSlider::sliderReleased, this, &OptionsWidget::despeckleSliderReleased));
+  addConn(connect(despeckleSlider, &QSlider::valueChanged, this, &OptionsWidget::despeckleSliderValueChanged));
+  addConn(connect(applyDespeckleButton, &QPushButton::clicked, this, &OptionsWidget::applyDespeckleButtonClicked));
+  addConn(connect(depthPerceptionSlider, &QSlider::valueChanged, this, &OptionsWidget::depthPerceptionChangedSlot));
+  addConn(connect(&m_delayedReloadRequest, &QTimer::timeout, this, &OptionsWidget::sendReloadRequested));
+
+  addConn(connect(blackOnWhiteCB, &QCheckBox::clicked, this, &OptionsWidget::blackOnWhiteToggled));
+  addConn(
+      connect(applyProcessingOptionsButton, &QPushButton::clicked, this, &OptionsWidget::applyProcessingParamsClicked));
 }
-
-#undef CONNECT
 
 ImageViewTab OptionsWidget::lastTab() const {
   return m_lastTab;
@@ -950,11 +998,10 @@ void OptionsWidget::blackOnWhiteToggled(bool value) {
 }
 
 void OptionsWidget::applyProcessingParamsClicked() {
-  auto* dialog = new ApplyColorsDialog(this, m_pageId, m_pageSelectionAccessor);
+  auto* dialog = std::make_unique<ApplyColorsDialog>(this, m_pageId, m_pageSelectionAccessor).release();
   dialog->setAttribute(Qt::WA_DeleteOnClose);
   dialog->setWindowTitle(tr("Apply Processing Settings"));
-  connect(dialog, SIGNAL(accepted(const std::set<PageId>&)), this,
-          SLOT(applyProcessingParamsConfirmed(const std::set<PageId>&)));
+  connect(dialog, &ApplyColorsDialog::accepted, this, &OptionsWidget::applyProcessingParamsConfirmed);
   dialog->show();
 }
 

@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_OUTPUT_OPTIONSWIDGET_H_
-#define SCANTAILOR_OUTPUT_OPTIONSWIDGET_H_
+#pragma once
 
 #include <core/ConnectionManager.h>
 
@@ -35,10 +34,11 @@ class DistortionModel;
 namespace output {
 class Settings;
 
+// NOLINTNEXTLINE(misc-multiple-inheritance)
 class OptionsWidget : public FilterOptionsWidget, private Ui::OptionsWidget {
   Q_OBJECT
  public:
-  OptionsWidget(std::shared_ptr<Settings> settings, const PageSelectionAccessor& pageSelectionAccessor);
+  OptionsWidget(std::shared_ptr<Settings> settings, PageSelectionAccessor pageSelectionAccessor);
 
   ~OptionsWidget() override;
 
@@ -46,9 +46,9 @@ class OptionsWidget : public FilterOptionsWidget, private Ui::OptionsWidget {
 
   void postUpdateUI();
 
-  ImageViewTab lastTab() const;
+  [[nodiscard]] ImageViewTab lastTab() const;
 
-  const DepthPerception& depthPerception() const;
+  [[nodiscard]] const DepthPerception& depthPerception() const;
 
  signals:
 
@@ -184,11 +184,10 @@ class OptionsWidget : public FilterOptionsWidget, private Ui::OptionsWidget {
   PictureShapeOptions m_pictureShapeOptions;
   DepthPerception m_depthPerception;
   DewarpingOptions m_dewarpingOptions;
-  double m_despeckleLevel;
-  ImageViewTab m_lastTab;
+  double m_despeckleLevel{ 1.0 };
+  ImageViewTab m_lastTab{ ImageViewTab::TAB_OUTPUT };
   QTimer m_delayedReloadRequest;
 
   ConnectionManager m_connectionManager;
 };
 }  // namespace output
-#endif  // ifndef SCANTAILOR_OUTPUT_OPTIONSWIDGET_H_

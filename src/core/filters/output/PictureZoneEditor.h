@@ -2,8 +2,7 @@
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
 
-#ifndef SCANTAILOR_OUTPUT_PICTUREZONEEDITOR_H_
-#define SCANTAILOR_OUTPUT_PICTUREZONEEDITOR_H_
+#pragma once
 
 #include <BinaryImage.h>
 
@@ -37,13 +36,18 @@ class PictureZoneEditor : public ZoneEditorBase {
  public:
   PictureZoneEditor(const QImage& image,
                     const ImagePixmapUnion& downscaledImage,
-                    const imageproc::BinaryImage& pictureMask,
+                    imageproc::BinaryImage pictureMask,
                     const QTransform& imageToVirt,
                     const QPolygonF& virtDisplayArea,
                     const PageId& pageId,
                     std::shared_ptr<Settings> settings);
 
   ~PictureZoneEditor() override;
+
+  PictureZoneEditor(const PictureZoneEditor&) = delete;
+  PictureZoneEditor& operator=(const PictureZoneEditor&) = delete;
+  PictureZoneEditor(PictureZoneEditor&&) = delete;
+  PictureZoneEditor& operator=(PictureZoneEditor&&) = delete;
 
  signals:
 
@@ -85,11 +89,12 @@ class PictureZoneEditor : public ZoneEditorBase {
   QTransform m_potentialPictureMaskXform;
   QTimer m_pictureMaskRebuildTimer;
   QTimer m_pictureMaskAnimateTimer;
-  int m_pictureMaskAnimationPhase;  // degrees
+  static constexpr int kInitialAnimationPhase{ 270 };
+
+  int m_pictureMaskAnimationPhase{ kInitialAnimationPhase };  // degrees
   std::shared_ptr<MaskTransformTask> m_maskTransformTask;
 
   PageId m_pageId;
   std::shared_ptr<Settings> m_settings;
 };
 }  // namespace output
-#endif  // ifndef SCANTAILOR_OUTPUT_PICTUREZONEEDITOR_H_

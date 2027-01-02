@@ -4,12 +4,13 @@
 #include "FillColorProperty.h"
 
 #include <QDomDocument>
+#include <QRgb>
+#include <memory>
 
+#include "Property.h"
 #include "PropertyFactory.h"
 
 namespace output {
-const char FillColorProperty::m_propertyName[] = "FillColorProperty";
-
 FillColorProperty::FillColorProperty(const QDomElement& el) : m_rgb(rgbFromString(el.attribute("color"))) {}
 
 void FillColorProperty::registerIn(PropertyFactory& factory) {
@@ -42,7 +43,7 @@ QString FillColorProperty::rgbToString(QRgb rgb) {
 FillColorProperty::FillColorProperty(const QColor& color) : m_rgb(color.rgb()) {}
 
 QColor FillColorProperty::color() const {
-  return QColor(m_rgb);
+  return {m_rgb};
 }
 
 void FillColorProperty::setColor(const QColor& color) {

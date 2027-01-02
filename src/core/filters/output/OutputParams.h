@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_OUTPUT_OUTPUTPARAMS_H_
-#define SCANTAILOR_OUTPUT_OUTPUTPARAMS_H_
+#pragma once
 
 #include "OutputFileParams.h"
 #include "OutputImageParams.h"
@@ -15,7 +14,7 @@ class QString;
 namespace output {
 class OutputParams {
  public:
-  OutputParams(const OutputImageParams& outputImageParams,
+  OutputParams(OutputImageParams outputImageParams,
                const OutputFileParams& sourceFileParams,
                const OutputFileParams& outputFileParams,
                const OutputFileParams& foregroundFileParams,
@@ -30,25 +29,25 @@ class OutputParams {
 
   QDomElement toXml(QDomDocument& doc, const QString& name) const;
 
-  const OutputImageParams& outputImageParams() const;
+  [[nodiscard]] const OutputImageParams& outputImageParams() const;
 
-  const OutputFileParams& sourceFileParams() const;
+  [[nodiscard]] const OutputFileParams& sourceFileParams() const;
 
-  const OutputFileParams& outputFileParams() const;
+  [[nodiscard]] const OutputFileParams& outputFileParams() const;
 
-  const OutputFileParams& foregroundFileParams() const;
+  [[nodiscard]] const OutputFileParams& foregroundFileParams() const;
 
-  const OutputFileParams& backgroundFileParams() const;
+  [[nodiscard]] const OutputFileParams& backgroundFileParams() const;
 
-  const OutputFileParams& originalBackgroundFileParams() const;
+  [[nodiscard]] const OutputFileParams& originalBackgroundFileParams() const;
 
-  const OutputFileParams& automaskFileParams() const;
+  [[nodiscard]] const OutputFileParams& automaskFileParams() const;
 
-  const OutputFileParams& specklesFileParams() const;
+  [[nodiscard]] const OutputFileParams& specklesFileParams() const;
 
-  const ZoneSet& pictureZones() const;
+  [[nodiscard]] const ZoneSet& pictureZones() const;
 
-  const ZoneSet& fillZones() const;
+  [[nodiscard]] const ZoneSet& fillZones() const;
 
  private:
   OutputImageParams m_outputImageParams;
@@ -104,4 +103,3 @@ inline const OutputFileParams& OutputParams::sourceFileParams() const {
   return m_sourceFileParams;
 }
 }  // namespace output
-#endif  // ifndef SCANTAILOR_OUTPUT_OUTPUTPARAMS_H_

@@ -6,22 +6,36 @@
 #include <core/IconProvider.h>
 
 #include <QPainter>
+#include <QRectF>
+#include <Qt>
+#include <array>
+#include <memory>
 #include <utility>
 
+#include "PageLayout.h"
+#include "ThumbnailBase.h"
+
 namespace page_split {
+namespace {
+constexpr int kTrashIconSize{64};
+constexpr int kMaxColorChannel{255};
+constexpr int kOverlayAlpha{50};
+constexpr int kRemovedOverlayAlpha{80};
+}  // namespace
+
 Thumbnail::Thumbnail(std::shared_ptr<ThumbnailPixmapCache> thumbnailCache,
                      const QSizeF& maxSize,
                      const ImageId& imageId,
                      const ImageTransformation& xform,
-                     const PageLayout& layout,
+                     PageLayout layout,
                      bool leftHalfRemoved,
                      bool rightHalfRemoved)
     : ThumbnailBase(std::move(thumbnailCache), maxSize, imageId, xform),
-      m_layout(layout),
+      m_layout(std::move(layout)),
       m_leftHalfRemoved(leftHalfRemoved),
       m_rightHalfRemoved(rightHalfRemoved) {
   if (leftHalfRemoved || rightHalfRemoved) {
-    m_trashPixmap = IconProvider::getInstance().getIcon("trashed").pixmap(64, 64);
+    m_trashPixmap = IconProvider::getInstance().getIcon("trashed").pixmap(kTrashIconSize, kTrashIconSize);
   }
 }
 
@@ -36,19 +50,21 @@ void Thumbnail::prePaintOverImage(QPainter& painter,
   painter.setPen(Qt::NoPen);
   switch (m_layout.type()) {
     case PageLayout::Type::SINGLE_PAGE_UNCUT:
-      painter.setBrush(QColor(0, 0, 255, 50));
+      painter.setBrush(QColor(0, 0, kMaxColorChannel, kOverlayAlpha));
       painter.drawRect(canvasRect);
       return;  // No split line will be drawn.
     case PageLayout::Type::SINGLE_PAGE_CUT:
-      painter.setBrush(QColor(0, 0, 255, 50));
+      painter.setBrush(QColor(0, 0, kMaxColorChannel, kOverlayAlpha));
       painter.drawPolygon(m_layout.singlePageOutline());
       break;
     case PageLayout::Type::TWO_PAGES: {
       const QPolygonF leftPoly(m_layout.leftPageOutline());
       const QPolygonF rightPoly(m_layout.rightPageOutline());
-      painter.setBrush(m_leftHalfRemoved ? QColor(0, 0, 0, 80) : QColor(0, 0, 255, 50));
+      painter.setBrush(m_leftHalfRemoved ? QColor(0, 0, 0, kRemovedOverlayAlpha)
+                                         : QColor(0, 0, kMaxColorChannel, kOverlayAlpha));
       painter.drawPolygon(leftPoly);
-      painter.setBrush(m_rightHalfRemoved ? QColor(0, 0, 0, 80) : QColor(255, 0, 0, 50));
+      painter.setBrush(m_rightHalfRemoved ? QColor(0, 0, 0, kRemovedOverlayAlpha)
+                                          : QColor(kMaxColorChannel, 0, 0, kOverlayAlpha));
       painter.drawPolygon(rightPoly);
       // Draw the trash icon.
       if (m_leftHalfRemoved || m_rightHalfRemoved) {
@@ -69,7 +85,7 @@ void Thumbnail::prePaintOverImage(QPainter& painter,
 
   painter.setRenderHint(QPainter::Antialiasing, true);
 
-  QPen pen(QColor(0x00, 0x00, 0xff));
+  QPen pen(QColor(0x00, 0x00, kMaxColorChannel));
   pen.setWidth(1);
   pen.setCosmetic(true);
   painter.setPen(pen);
@@ -90,9 +106,7 @@ QPointF Thumbnail::subPageCenter(const QPolygonF& leftPage,
                                  const QPolygonF& rightPage,
                                  const QTransform& imageToDisplay,
                                  int subpageIdx) {
-  QRectF rects[2];
-  rects[0] = leftPage.boundingRect();
-  rects[1] = rightPage.boundingRect();
+  std::array<QRectF, 2> rects{leftPage.boundingRect(), rightPage.boundingRect()};
 
   const double xMid = 0.5 * (rects[0].right() + rects[1].left());
   rects[0].setRight(xMid);

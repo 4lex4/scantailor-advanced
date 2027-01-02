@@ -4,6 +4,7 @@
 #pragma once
 
 #include <QMutex>
+#include <cstdint>
 #include <memory>
 #include <set>
 #include <unordered_map>
@@ -23,19 +24,20 @@ class Settings : private NonCopyable {
   class BaseRecord {
     // Member-wise copying is OK.
     friend class Settings;
+    friend class Record;
 
    public:
     BaseRecord();
 
-    const LayoutType* layoutType() const;
+    [[nodiscard]] const LayoutType* layoutType() const;
 
-    const Params* params() const;
+    [[nodiscard]] const Params* params() const;
 
     /**
      * \brief A record is considered null of it doesn't carry any
      *        information.
      */
-    bool isNull() const;
+    [[nodiscard]] bool isNull() const;
 
    protected:
     void setParams(const Params& params);
@@ -50,12 +52,13 @@ class Settings : private NonCopyable {
      * \brief Checks if a particular layout type conflicts with PageLayout
      *        that is part of Params.
      */
-    bool hasLayoutTypeConflict(LayoutType layoutType) const;
+    [[nodiscard]] bool hasLayoutTypeConflict(LayoutType layoutType) const;
 
+   private:
     Params m_params;
-    LayoutType m_layoutType;
-    bool m_paramsValid;
-    bool m_layoutTypeValid;
+    LayoutType m_layoutType{LayoutType::AUTO_LAYOUT_TYPE};
+    bool m_paramsValid{false};
+    bool m_layoutTypeValid{false};
   };
 
 
@@ -69,11 +72,13 @@ class Settings : private NonCopyable {
 
     Record(const BaseRecord& baseRecord, LayoutType defaultLayoutType);
 
-    LayoutType combinedLayoutType() const;
+    [[nodiscard]] LayoutType combinedLayoutType() const;
 
     void update(const UpdateAction& action);
 
-    bool hasLayoutTypeConflict() const;
+    [[nodiscard]] bool hasLayoutTypeConflict() const;
+
+    [[nodiscard]] const BaseRecord& asBaseRecord() const { return *this; }
 
    private:
     LayoutType m_defaultLayoutType;
@@ -95,12 +100,12 @@ class Settings : private NonCopyable {
     void clearParams();
 
    private:
-    enum Action { DONT_TOUCH, SET, CLEAR };
+    enum class Action : std::uint8_t { DONT_TOUCH, SET, CLEAR };
 
     Params m_params;
-    LayoutType m_layoutType;
-    Action m_paramsAction;
-    Action m_layoutTypeAction;
+    LayoutType m_layoutType{LayoutType::AUTO_LAYOUT_TYPE};
+    Action m_paramsAction{Action::DONT_TOUCH};
+    Action m_layoutTypeAction{Action::DONT_TOUCH};
   };
 
 

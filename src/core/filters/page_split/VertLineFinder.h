@@ -6,6 +6,7 @@
 #include <QImage>
 #include <QPointF>
 #include <QTransform>
+#include <span>
 #include <vector>
 
 class QLineF;
@@ -32,13 +33,13 @@ class VertLineFinder {
    public:
     QualityLine(const QPointF& top, const QPointF& bottom, unsigned quality);
 
-    const QPointF& left() const;
+    [[nodiscard]] const QPointF& left() const;
 
-    const QPointF& right() const;
+    [[nodiscard]] const QPointF& right() const;
 
-    unsigned quality() const;
+    [[nodiscard]] unsigned quality() const;
 
-    QLineF toQLine() const;
+    [[nodiscard]] QLineF toQLine() const;
 
    private:
     QPointF m_left;
@@ -51,13 +52,13 @@ class VertLineFinder {
    public:
     explicit LineGroup(const QualityLine& line);
 
-    bool belongsHere(const QualityLine& line) const;
+    [[nodiscard]] bool belongsHere(const QualityLine& line) const;
 
     void add(const QualityLine& line);
 
     void merge(const LineGroup& other);
 
-    const QualityLine& leader() const;
+    [[nodiscard]] const QualityLine& leader() const;
 
    private:
     QualityLine m_leader;
@@ -70,6 +71,6 @@ class VertLineFinder {
 
   static void selectVertBorders(imageproc::GrayImage& image);
 
-  static void buildWeightTable(unsigned weight_table[]);
+  static void buildWeightTable(std::span<unsigned> weightTable);
 };
 }  // namespace page_split

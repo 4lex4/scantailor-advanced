@@ -3,13 +3,14 @@
 
 #include "PageLayoutEstimator.h"
 
+#include <BWColor.h>
 #include <Binarize.h>
 #include <BinaryThreshold.h>
 #include <ConnComp.h>
+#include <ConnCompEraser.h>
 #include <ConnCompEraserExt.h>
 #include <Connectivity.h>
 #include <Constants.h>
-#include <GrayRasterOp.h>
 #include <Grayscale.h>
 #include <Morphology.h>
 #include <PolygonRasterizer.h>
@@ -25,13 +26,20 @@
 
 #include <QDebug>
 #include <QPainter>
-
+#include <algorithm>
+#include <cassert>
 #include <cmath>
+#include <deque>
+#include <limits>
+#include <memory>
+#include <utility>
+#include <vector>
 
 #include "ContentSpanFinder.h"
 #include "DebugImages.h"
 #include "ImageMetadata.h"
 #include "ImageTransformation.h"
+#include "LayoutType.h"
 #include "OrthogonalRotation.h"
 #include "PageLayout.h"
 #include "ProjectPages.h"
@@ -41,8 +49,23 @@ namespace page_split {
 using namespace imageproc;
 
 namespace {
+constexpr double kHalf{0.5};
+constexpr double kEdgeDistanceRatio{0.65};
+constexpr double kTwoPageEdgeRatio{0.6};
+constexpr int kMinConnCompSize{5};
+constexpr double kMaxConnCompAspectRatio{6.0};
+constexpr int kMinWhitespaceWidth{8};
+constexpr double kDpiScaleTolerance{0.1};
+constexpr int kShadowThickness{14};
+constexpr int kHorizontalShadowMinLength{200};
+constexpr int kVerticalShadowMinLength{300};
+constexpr int kInsignificantEdgeDivisor{15};
+constexpr int kSingleSpanMargin{20};
+constexpr double kMinTwoPageContentRatio{0.25};
+constexpr int kSingleSpanCenterOffset{15};
+
 double lineCenterX(const QLineF& line) {
-  return 0.5 * (line.p1().x() + line.p2().x());
+  return kHalf * (line.p1().x() + line.p2().x());
 }
 
 struct CenterComparator {
@@ -66,38 +89,28 @@ std::unique_ptr<PageLayout> autoDetectSinglePageLayout(const LayoutType layoutTy
                                                        const QRectF& virtualImageRect,
                                                        [[maybe_unused]] const GrayImage& grayDownscaled,
                                                        [[maybe_unused]] const QTransform& outToDownscaled,
-                                                       [[maybe_unused]] DebugImages* dbg) {
+                                                       [[maybe_unused]] const DebugImages* dbg) {
   const double imageCenter = virtualImageRect.center().x();
 
-  // A loop just to be able to break from it.
-  do {
-    // This whole branch (loop) leads to SINGLE_PAGE_UNCUT,
-    // which conflicts with PAGE_PLUS_OFFCUT.
-    if (layoutType == LayoutType::PAGE_PLUS_OFFCUT) {
-      break;
+  bool trySinglePageUncut = (layoutType != LayoutType::PAGE_PLUS_OFFCUT);
+  if (trySinglePageUncut && !ltrLines.empty()) {
+    const QLineF& firstLine = ltrLines.front();
+    const double lineCenter = lineCenterX(firstLine);
+    if (std::fabs(imageCenter - lineCenter) > kEdgeDistanceRatio * imageCenter) {
+      trySinglePageUncut = false;
     }
-    // If we have a single line close to an edge,
-    // Or more than one line, with the first and the last
-    // ones close to an edge, that looks more like
-    // SINGLE_PAGE_CUT layout.
-    if (!ltrLines.empty()) {
-      const QLineF& firstLine = ltrLines.front();
-      const double lineCenter = lineCenterX(firstLine);
-      if (std::fabs(imageCenter - lineCenter) > 0.65 * imageCenter) {
-        break;
-      }
+  }
+  if (trySinglePageUncut && (ltrLines.size() > 1)) {
+    const QLineF& lastLine = ltrLines.back();
+    const double lineCenter = lineCenterX(lastLine);
+    if (std::fabs(imageCenter - lineCenter) > kEdgeDistanceRatio * imageCenter) {
+      trySinglePageUncut = false;
     }
-    if (ltrLines.size() > 1) {
-      const QLineF& lastLine = ltrLines.back();
-      const double lineCenter = lineCenterX(lastLine);
-      if (std::fabs(imageCenter - lineCenter) > 0.65 * imageCenter) {
-        break;
-      }
-    }
-
+  }
+  if (trySinglePageUncut) {
     // Return a SINGLE_PAGE_UNCUT layout.
     return std::make_unique<PageLayout>(virtualImageRect);
-  } while (false);
+  }
 
   if (ltrLines.empty()) {
     // Impossible to detect the layout type.
@@ -180,7 +193,7 @@ PageLayout PageLayoutEstimator::estimatePageLayout(const LayoutType layoutType,
     return PageLayout(preXform.resultingRect());
   }
 
-  std::unique_ptr<PageLayout> layout(tryCutAtFoldingLine(layoutType, input, preXform, dbg));
+  const std::unique_ptr<PageLayout> layout(tryCutAtFoldingLine(layoutType, input, preXform, dbg));
   if (layout) {
     return *layout;
   }
@@ -191,7 +204,7 @@ namespace {
 class BadTwoPageSplitter {
  public:
   explicit BadTwoPageSplitter(double imageWidth)
-      : m_imageCenter(0.5 * imageWidth), m_distFromCenterThreshold(0.6 * m_imageCenter) {}
+      : m_imageCenter(kHalf * imageWidth), m_distFromCenterThreshold(kTwoPageEdgeRatio * m_imageCenter) {}
 
   /**
    * Returns true if the line is too close to an edge
@@ -237,7 +250,7 @@ std::unique_ptr<PageLayout> PageLayoutEstimator::tryCutAtFoldingLine(const Layou
                                                       numPages == 1 ? &grayDownscaled : nullptr,
                                                       numPages == 1 ? &outToDownscaled : nullptr));
 
-  std::sort(lines.begin(), lines.end(), CenterComparator());
+  std::ranges::sort(lines, CenterComparator());
 
   const QRectF virtualImageRect(preXform.transform().mapRect(input.rect()));
   const QPointF center(virtualImageRect.center());
@@ -276,7 +289,7 @@ std::unique_ptr<PageLayout> PageLayoutEstimator::tryCutAtFoldingLine(const Layou
     assert(numPages == 2);
     // In two page mode we ignore the lines that are too close
     // to the edge.
-    lines.erase(std::remove_if(lines.begin(), lines.end(), BadTwoPageSplitter(virtualImageRect.width())), lines.end());
+    std::erase_if(lines, BadTwoPageSplitter(virtualImageRect.width()));
     return autoDetectTwoPageLayout(lines, virtualImageRect);
   }
 }  // PageLayoutEstimator::tryCutAtFoldingLine
@@ -313,7 +326,7 @@ PageLayout PageLayoutEstimator::cutAtWhitespace(const LayoutType layoutType,
   }
 
   img = removeGarbageAnd2xDownscale(img, dbg);
-  xform.scale(0.5, 0.5);
+  xform.scale(kHalf, kHalf);
   if (dbg) {
     dbg->add(img, "no_garbage");
   }
@@ -327,7 +340,7 @@ PageLayout PageLayoutEstimator::cutAtWhitespace(const LayoutType layoutType,
   // We work with 150dpi image, so no further reduction.
   skewFinder.setCoarseReduction(0);
   skewFinder.setFineReduction(0);
-  skewFinder.setDesiredAccuracy(0.5);  // fine accuracy is not required.
+  skewFinder.setDesiredAccuracy(kHalf);  // fine accuracy is not required.
   const Skew skew(skewFinder.findSkew(img));
   if ((skew.angle() != 0.0) && (skew.confidence() >= Skew::GOOD_CONFIDENCE)) {
     const int w = img.width();
@@ -335,10 +348,10 @@ PageLayout PageLayoutEstimator::cutAtWhitespace(const LayoutType layoutType,
     const double angleDeg = skew.angle();
     const double tg = std::tan(angleDeg * constants::DEG2RAD);
 
-    const auto margin = (int) std::ceil(std::fabs(0.5 * h * tg));
+    const auto margin = static_cast<int>(std::ceil(std::fabs(kHalf * h * tg)));
     const int newWidth = w - margin * 2;
     if (newWidth > 0) {
-      hShearInPlace(img, tg, 0.5 * h, BWColor::WHITE);
+      hShearInPlace(img, tg, kHalf * h, BWColor::WHITE);
       BinaryImage newImg(newWidth, h);
       rasterOp<RopSrc>(newImg, newImg.rect(), img, QPoint(margin, 0));
       img.swap(newImg);
@@ -347,11 +360,11 @@ PageLayout PageLayoutEstimator::cutAtWhitespace(const LayoutType layoutType,
       }
 
       QTransform t1;
-      t1.translate(-0.5 * w, -0.5 * h);
+      t1.translate(-kHalf * w, -kHalf * h);
       QTransform t2;
       t2.shear(tg, 0.0);
       QTransform t3;
-      t3.translate(0.5 * w - margin, 0.5 * h);
+      t3.translate(kHalf * w - margin, kHalf * h);
       xform = xform * t1 * t2 * t3;
     }
   }
@@ -393,10 +406,10 @@ PageLayout PageLayoutEstimator::cutAtWhitespaceDeskewed150(const LayoutType layo
     ConnCompEraser ccEraser(input, Connectivity::CONN8);
     ConnComp cc;
     while (!(cc = ccEraser.nextConnComp()).isNull()) {
-      if ((cc.width() < 5) || (cc.height() < 5)) {
+      if ((cc.width() < kMinConnCompSize) || (cc.height() < kMinConnCompSize)) {
         continue;
       }
-      if ((double) cc.height() / cc.width() > 6) {
+      if (static_cast<double>(cc.height()) / cc.width() > kMaxConnCompAspectRatio) {
         continue;
       }
       ccImg.fill(cc.rect(), BWColor::BLACK);
@@ -409,10 +422,10 @@ PageLayout PageLayoutEstimator::cutAtWhitespaceDeskewed150(const LayoutType layo
 
   ContentSpanFinder spanFinder;
   spanFinder.setMinContentWidth(2);
-  spanFinder.setMinWhitespaceWidth(8);
+  spanFinder.setMinWhitespaceWidth(kMinWhitespaceWidth);
 
   std::deque<Span> spans;
-  SlicedHistogram hist(ccImg, SlicedHistogram::Type::COLS);
+  const SlicedHistogram hist(ccImg, SlicedHistogram::Type::COLS);
   spanFinder.find(hist, [&](Span s) { spans.push_back(s); });
 
   if (dbg) {
@@ -437,15 +450,15 @@ imageproc::BinaryImage PageLayoutEstimator::to300DpiBinary(const QImage& img,
                                                            const BinaryThreshold binaryThreshold) {
   const double xfactor = (300.0 * constants::DPI2DPM) / img.dotsPerMeterX();
   const double yfactor = (300.0 * constants::DPI2DPM) / img.dotsPerMeterY();
-  if ((std::fabs(xfactor - 1.0) < 0.1) && (std::fabs(yfactor - 1.0) < 0.1)) {
+  if ((std::fabs(xfactor - 1.0) < kDpiScaleTolerance) && (std::fabs(yfactor - 1.0) < kDpiScaleTolerance)) {
     return BinaryImage(img, binaryThreshold);
   }
 
   QTransform scaleXform;
   scaleXform.scale(xfactor, yfactor);
   xform *= scaleXform;
-  const QSize newSize(std::max(1, (int) std::ceil(xfactor * img.width())),
-                      std::max(1, (int) std::ceil(yfactor * img.height())));
+  const QSize newSize(std::max(1, static_cast<int>(std::ceil(xfactor * img.width()))),
+                      std::max(1, static_cast<int>(std::ceil(yfactor * img.height()))));
 
   const GrayImage newImage(scaleToGray(GrayImage(img), newSize));
   return BinaryImage(static_cast<const QImage&>(newImage), binaryThreshold);
@@ -468,11 +481,11 @@ BinaryImage PageLayoutEstimator::removeGarbageAnd2xDownscale(const BinaryImage& 
     dbg->add(reduced, "garbage_removed");
   }
 
-  BinaryImage horSeed(openBrick(reduced, QSize(200, 14), BWColor::BLACK));
-  BinaryImage verSeed(openBrick(reduced, QSize(14, 300), BWColor::BLACK));
+  BinaryImage horSeed(openBrick(reduced, QSize(kHorizontalShadowMinLength, kShadowThickness), BWColor::BLACK));
+  BinaryImage verSeed(openBrick(reduced, QSize(kShadowThickness, kVerticalShadowMinLength), BWColor::BLACK));
 
   rasterOp<RopOr<RopSrc, RopDst>>(horSeed, verSeed);
-  BinaryImage seed(horSeed.release());
+  const BinaryImage seed(horSeed.release());
   verSeed.release();
   if (dbg) {
     dbg->add(seed, "shadows_seed");
@@ -480,7 +493,7 @@ BinaryImage PageLayoutEstimator::removeGarbageAnd2xDownscale(const BinaryImage& 
 
   BinaryImage dilated(dilateBrick(reduced, Brick(QSize(3, 3))));
 
-  BinaryImage shadowsDilated(seedFill(seed, dilated, Connectivity::CONN8));
+  const BinaryImage shadowsDilated(seedFill(seed, dilated, Connectivity::CONN8));
   dilated.release();
   if (dbg) {
     dbg->add(shadowsDilated, "shadowsDilated");
@@ -547,9 +560,9 @@ void PageLayoutEstimator::removeInsignificantEdgeSpans(std::deque<Span>& spans) 
   }
   const int total = sum + spans[0].width();
 
-  int mayBeRemoved = total / 15;
+  int mayBeRemoved = total / kInsignificantEdgeDivisor;
 
-  do {
+  while (!spans.empty()) {
     const Span& first = spans.front();
     const Span& last = spans.back();
     if (&first == &last) {
@@ -568,7 +581,7 @@ void PageLayoutEstimator::removeInsignificantEdgeSpans(std::deque<Span>& spans) 
       mayBeRemoved -= last.width();
       spans.pop_back();
     }
-  } while (!spans.empty());
+  }
 }  // PageLayoutEstimator::removeInsignificantEdgeSpans
 
 PageLayout PageLayoutEstimator::processContentSpansSinglePage(const LayoutType layoutType,
@@ -583,11 +596,11 @@ PageLayout PageLayoutEstimator::processContentSpansSinglePage(const LayoutType l
 
   // Just to be able to break from it.
   while (leftOffcut && !rightOffcut && layoutType == LayoutType::AUTO_LAYOUT_TYPE) {
-    double x;
+    double x = 0.0;
     if (spans.empty()) {
       x = 0.0;
     } else if (spans.front().begin() > 0) {
-      x = 0.5 * spans.front().begin();
+      x = kHalf * spans.front().begin();
     } else {
       if (spans.front().width() > width / 2) {
         // Probably it's the content span.
@@ -596,17 +609,17 @@ PageLayout PageLayoutEstimator::processContentSpansSinglePage(const LayoutType l
       } else if (spans.size() > 1) {
         x = Span(spans[0], spans[1]).center();
       } else {
-        x = std::min(spans[0].end() + 20, width);
+        x = std::min(spans[0].end() + kSingleSpanMargin, width);
       }
     }
 
     const QLineF rightLine(virtualImageRect.topRight(), virtualImageRect.bottomRight());
-    return PageLayout(virtualImageRect, vertLine(x), rightLine);
+    return {virtualImageRect, vertLine(x), rightLine};
   }
 
   // Just to be able to break from it.
   while (rightOffcut && !leftOffcut && layoutType == LayoutType::AUTO_LAYOUT_TYPE) {
-    double x;
+    double x = 0.0;
     if (spans.empty()) {
       x = width;
     } else if (spans.back().end() < width) {
@@ -619,25 +632,25 @@ PageLayout PageLayoutEstimator::processContentSpansSinglePage(const LayoutType l
       } else if (spans.size() > 1) {
         x = Span(spans[spans.size() - 2], spans.back()).center();
       } else {
-        x = std::max(spans.back().begin() - 20, 0);
+        x = std::max(spans.back().begin() - kSingleSpanMargin, 0);
       }
     }
 
     const QLineF leftLine(virtualImageRect.topLeft(), virtualImageRect.bottomLeft());
-    return PageLayout(virtualImageRect, leftLine, vertLine(x));
+    return {virtualImageRect, leftLine, vertLine(x)};
   }
 
   if (layoutType == LayoutType::PAGE_PLUS_OFFCUT) {
     const QLineF line1(virtualImageRect.topLeft(), virtualImageRect.bottomLeft());
     const QLineF line2(virtualImageRect.topRight(), virtualImageRect.bottomRight());
-    return PageLayout(virtualImageRect, line1, line2);
+    return {virtualImageRect, line1, line2};
   } else {
     // Returning a SINGLE_PAGE_UNCUT layout.
     return PageLayout(virtualImageRect);
   }
 }  // PageLayoutEstimator::processContentSpansSinglePage
 
-PageLayout PageLayoutEstimator::processContentSpansTwoPages(const LayoutType layoutType,
+PageLayout PageLayoutEstimator::processContentSpansTwoPages([[maybe_unused]] const LayoutType layoutType,
                                                             const std::deque<Span>& spans,
                                                             const int width,
                                                             const int height) {
@@ -645,9 +658,9 @@ PageLayout PageLayoutEstimator::processContentSpansTwoPages(const LayoutType lay
 
   const QRectF virtualImageRect(0, 0, width, height);
 
-  double x;
+  double x = 0.0;
   if (spans.empty()) {
-    x = 0.5 * width;
+    x = kHalf * width;
   } else if (spans.size() == 1) {
     return processTwoPagesWithSingleSpan(spans.front(), width, height);
   } else {
@@ -656,25 +669,12 @@ PageLayout PageLayoutEstimator::processContentSpansTwoPages(const LayoutType lay
     using GapInfo = std::pair<int, int>;
 
     std::vector<GapInfo> gaps(spans.size() - 1);
-#if 0
-            int sum = 0;
-            for (unsigned i = 0; i < gaps.size(); ++i) {
-                sum += spans[i].width();
-                gaps[i].first = sum;
-            }
-            sum = 0;
-            for (int i = gaps.size() - 1; i >= 0; --i) {
-                sum += spans[i + 1].width();
-                gaps[i].second = sum;
-            }
-#else
     const int contentBegin = spans.front().begin();
     const int contentEnd = spans.back().end();
     for (unsigned i = 0; i < gaps.size(); ++i) {
       gaps[i].first = spans[i].end() - contentBegin;
       gaps[i].second = contentEnd - spans[i + 1].begin();
     }
-#endif
 
     int bestGap = 0;
     double bestRatio = 0;
@@ -684,11 +684,11 @@ PageLayout PageLayoutEstimator::processContentSpansTwoPages(const LayoutType lay
       const double ratio = min / max;
       if (ratio > bestRatio) {
         bestRatio = ratio;
-        bestGap = i;
+        bestGap = static_cast<int>(i);
       }
     }
 
-    if (bestRatio < 0.25) {
+    if (bestRatio < kMinTwoPageContentRatio) {
       // Probably one of the pages is just empty.
       return processTwoPagesWithSingleSpan(Span(contentBegin, contentEnd), width, height);
     }
@@ -704,9 +704,9 @@ PageLayout PageLayoutEstimator::processContentSpansTwoPages(const LayoutType lay
       if (ratio < acceptableRatio) {
         break;
       }
-      const int width = Span(spans[i], spans[i + 1]).width();
-      if (width > maxWidth) {
-        maxWidth = width;
+      const int gapWidth = Span(spans[i], spans[i + 1]).width();
+      if (gapWidth > maxWidth) {
+        maxWidth = gapWidth;
         widestGap = i;
       }
     }
@@ -717,44 +717,44 @@ PageLayout PageLayoutEstimator::processContentSpansTwoPages(const LayoutType lay
       if (ratio < acceptableRatio) {
         break;
       }
-      const int width = Span(spans[i], spans[i + 1]).width();
-      if (width > maxWidth) {
-        maxWidth = width;
-        widestGap = i;
+      const int gapWidth = Span(spans[i], spans[i + 1]).width();
+      if (gapWidth > maxWidth) {
+        maxWidth = gapWidth;
+        widestGap = static_cast<int>(i);
       }
     }
 
     const Span gap(spans[widestGap], spans[widestGap + 1]);
     x = gap.center();
   }
-  return PageLayout(virtualImageRect, vertLine(x));
+  return {virtualImageRect, vertLine(x)};
 }  // PageLayoutEstimator::processContentSpansTwoPages
 
 PageLayout PageLayoutEstimator::processTwoPagesWithSingleSpan(const Span& span, int width, int height) {
   const QRectF virtualImageRect(0, 0, width, height);
 
-  const double pageCenter = 0.5 * width;
+  const double pageCenter = kHalf * width;
   const double boxCenter = span.center();
-  const double boxHalfWidth = 0.5 * span.width();
+  const double boxHalfWidth = kHalf * span.width();
   const double distanceToPageCenter = std::fabs(pageCenter - boxCenter) - boxHalfWidth;
 
-  double x;
+  double x = 0.0;
 
-  if (distanceToPageCenter > 15) {
+  if (distanceToPageCenter > kSingleSpanCenterOffset) {
     x = pageCenter;
   } else {
     const Span leftWs(0, span);
     const Span rightWs(span, width);
     if (leftWs.width() > rightWs.width()) {
-      x = std::max(0, span.begin() - 15);
+      x = std::max(0, span.begin() - kSingleSpanCenterOffset);
     } else {
-      x = std::min(width, span.end() + 15);
+      x = std::min(width, span.end() + kSingleSpanCenterOffset);
     }
   }
-  return PageLayout(virtualImageRect, vertLine(x));
+  return {virtualImageRect, vertLine(x)};
 }
 
 QLineF PageLayoutEstimator::vertLine(double x) {
-  return QLineF(x, 0.0, x, 1.0);
+  return {x, 0.0, x, 1.0};
 }
 }  // namespace page_split

@@ -3,11 +3,16 @@
 
 #include "CacheDrivenTask.h"
 
+#include <cassert>
+#include <memory>
 #include <utility>
 
+#include "Dependencies.h"
 #include "IncompleteThumbnail.h"
 #include "PageInfo.h"
+#include "PageLayout.h"
 #include "PageLayoutAdapter.h"
+#include "Params.h"
 #include "ProjectPages.h"
 #include "Settings.h"
 #include "Thumbnail.h"
@@ -16,14 +21,8 @@
 #include "filters/deskew/CacheDrivenTask.h"
 
 namespace page_split {
-CacheDrivenTask::CacheDrivenTask(std::shared_ptr<Settings> settings,
-                                 std::shared_ptr<ProjectPages> projectPages,
-                                 std::shared_ptr<deskew::CacheDrivenTask> nextTask)
-    : m_nextTask(std::move(nextTask)), m_settings(std::move(settings)), m_projectPages(std::move(projectPages)) {}
-
-CacheDrivenTask::~CacheDrivenTask() = default;
-
-static ProjectPages::LayoutType toPageLayoutType(const PageLayout& layout) {
+namespace {
+ProjectPages::LayoutType toPageLayoutType(const PageLayout& layout) {
   switch (layout.type()) {
     case PageLayout::Type::SINGLE_PAGE_UNCUT:
     case PageLayout::Type::SINGLE_PAGE_CUT:
@@ -35,6 +34,14 @@ static ProjectPages::LayoutType toPageLayoutType(const PageLayout& layout) {
   assert(!"Unreachable");
   return ProjectPages::LayoutType::ONE_PAGE_LAYOUT;
 }
+}  // namespace
+
+CacheDrivenTask::CacheDrivenTask(std::shared_ptr<Settings> settings,
+                                 std::shared_ptr<ProjectPages> projectPages,
+                                 std::shared_ptr<deskew::CacheDrivenTask> nextTask)
+    : m_nextTask(std::move(nextTask)), m_settings(std::move(settings)), m_projectPages(std::move(projectPages)) {}
+
+CacheDrivenTask::~CacheDrivenTask() = default;
 
 void CacheDrivenTask::process(const PageInfo& pageInfo,
                               AbstractFilterDataCollector* collector,

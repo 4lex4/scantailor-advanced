@@ -18,11 +18,12 @@ class ProjectPages;
 class PageSelectionAccessor;
 
 namespace page_split {
+// NOLINTNEXTLINE(misc-multiple-inheritance)
 class SplitModeDialog : public QDialog, private Ui::SplitModeDialog {
   Q_OBJECT
  public:
   SplitModeDialog(QWidget* parent,
-                  const PageId& curPage,
+                  PageId curPage,
                   const PageSelectionAccessor& pageSelectionAccessor,
                   LayoutType layoutType,
                   PageLayout::Type autoDetectedLayoutType);
@@ -42,7 +43,7 @@ class SplitModeDialog : public QDialog, private Ui::SplitModeDialog {
   void onSubmit();
 
  private:
-  LayoutType combinedLayoutType() const;
+  [[nodiscard]] LayoutType combinedLayoutType() const;
 
   static QIcon iconFor(LayoutType layoutType);
 

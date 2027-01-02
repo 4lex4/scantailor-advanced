@@ -4,8 +4,8 @@
 #pragma once
 
 #include <QtCore/QLineF>
+#include <QtCore/QList>
 #include <QtCore/QRectF>
-#include <QtCore/QVector>
 #include <memory>
 
 #include "PageLayout.h"
@@ -42,6 +42,6 @@ class PageLayoutAdapter {
    * @param newRect the new outline.
    * @return the list of the adapted cutter lines.
    */
-  static QVector<QLineF> adaptCutters(const QVector<QLineF>& cuttersList, const QRectF& newRect);
+  static QList<QLineF> adaptCutters(const QList<QLineF>& cuttersList, const QRectF& newRect);
 };
 }  // namespace page_split

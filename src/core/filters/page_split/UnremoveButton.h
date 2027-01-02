@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_PAGE_SPLIT_UNREMOVEBUTTON_H_
-#define SCANTAILOR_PAGE_SPLIT_UNREMOVEBUTTON_H_
+#pragma once
 
 #include <QCoreApplication>
 #include <QPixmap>
@@ -20,7 +19,7 @@ class UnremoveButton : public InteractionHandler {
   using PositionGetter = std::function<QPointF()>;
   using ClickCallback = std::function<void()>;
 
-  explicit UnremoveButton(const PositionGetter& positionGetter);
+  explicit UnremoveButton(PositionGetter positionGetter);
 
   void setClickCallback(const ClickCallback& callback);
 
@@ -39,7 +38,6 @@ class UnremoveButton : public InteractionHandler {
   InteractionState::Captor m_proximityInteraction;
   QPixmap m_defaultPixmap;
   QPixmap m_hoveredPixmap;
-  bool m_wasHovered;
+  bool m_wasHovered{false};
 };
 }  // namespace page_split
-#endif  // ifndef SCANTAILOR_PAGE_SPLIT_UNREMOVEBUTTON_H_

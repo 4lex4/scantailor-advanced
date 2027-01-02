@@ -6,31 +6,49 @@
 #include <core/IconProvider.h>
 
 #include <QDebug>
+#include <QImage>
 #include <QPainter>
+#include <Qt>
+#include <qtmetamacros.h>
+#include <algorithm>
+#include <memory>
 #include <utility>
 
+#include "ImageId.h"
+#include "ImagePixmapUnion.h"
 #include "ImagePresentation.h"
 #include "ImageTransformation.h"
+#include "ImageViewBase.h"
+#include "InteractionState.h"
+#include "PageLayout.h"
 #include "ProjectPages.h"
 
 namespace page_split {
+namespace {
+constexpr int kHandlePixmapSize{16};
+constexpr int kMaxColorChannel{255};
+constexpr int kOverlayAlpha{50};
+constexpr int kRemovedOverlayAlpha{80};
+constexpr double kHalf{0.5};
+}  // namespace
+
 ImageView::ImageView(const QImage& image,
                      const QImage& downscaledImage,
                      const ImageTransformation& xform,
-                     const PageLayout& layout,
+                     PageLayout layout,
                      std::shared_ptr<ProjectPages> pages,
-                     const ImageId& imageId,
+                     ImageId imageId,
                      bool leftHalfRemoved,
                      bool rightHalfRemoved)
     : ImageViewBase(image, ImagePixmapUnion(downscaledImage), ImagePresentation(xform.transform(), xform.resultingPreCropArea())),
       m_pages(std::move(pages)),
-      m_imageId(imageId),
+      m_imageId(std::move(imageId)),
       m_leftUnremoveButton([this]() { return leftPageCenter(); }),
       m_rightUnremoveButton([this]() { return rightPageCenter(); }),
       m_dragHandler(*this),
       m_zoomHandler(*this),
-      m_handlePixmap(IconProvider::getInstance().getIcon("aqua-sphere").pixmap(16, 16)),
-      m_virtLayout(layout),
+      m_handlePixmap(IconProvider::getInstance().getIcon("aqua-sphere").pixmap(kHandlePixmapSize, kHandlePixmapSize)),
+      m_virtLayout(std::move(layout)),
       m_leftPageRemoved(leftHalfRemoved),
       m_rightPageRemoved(rightHalfRemoved) {
   setMouseTracking(true);
@@ -107,17 +125,19 @@ void ImageView::onPaint(QPainter& painter, [[maybe_unused]] const InteractionSta
 
   switch (m_virtLayout.type()) {
     case PageLayout::Type::SINGLE_PAGE_UNCUT:
-      painter.setBrush(QColor(0, 0, 255, 50));
+      painter.setBrush(QColor(0, 0, kMaxColorChannel, kOverlayAlpha));
       painter.drawRect(virtRect);
       return;  // No Split Line will be drawn.
     case PageLayout::Type::SINGLE_PAGE_CUT:
-      painter.setBrush(QColor(0, 0, 255, 50));
+      painter.setBrush(QColor(0, 0, kMaxColorChannel, kOverlayAlpha));
       painter.drawPolygon(m_virtLayout.singlePageOutline());
       break;
     case PageLayout::Type::TWO_PAGES:
-      painter.setBrush(m_leftPageRemoved ? QColor(0, 0, 0, 80) : QColor(0, 0, 255, 50));
+      painter.setBrush(m_leftPageRemoved ? QColor(0, 0, 0, kRemovedOverlayAlpha)
+                                         : QColor(0, 0, kMaxColorChannel, kOverlayAlpha));
       painter.drawPolygon(m_virtLayout.leftPageOutline());
-      painter.setBrush(m_rightPageRemoved ? QColor(0, 0, 0, 80) : QColor(255, 0, 0, 50));
+      painter.setBrush(m_rightPageRemoved ? QColor(0, 0, 0, kRemovedOverlayAlpha)
+                                          : QColor(kMaxColorChannel, 0, 0, kOverlayAlpha));
       painter.drawPolygon(m_virtLayout.rightPageOutline());
       break;
   }
@@ -125,7 +145,7 @@ void ImageView::onPaint(QPainter& painter, [[maybe_unused]] const InteractionSta
   painter.setRenderHint(QPainter::Antialiasing, true);
   painter.setWorldTransform(QTransform());
 
-  QPen pen(QColor(0, 0, 255));
+  QPen pen(QColor(0, 0, kMaxColorChannel));
   pen.setCosmetic(true);
   pen.setWidth(2);
   painter.setPen(pen);
@@ -185,7 +205,7 @@ QLineF ImageView::virtualCutterLine(int lineIdx) const {
 }
 
 QRectF ImageView::reducedWidgetArea() const {
-  const qreal delta = 0.5 * m_handlePixmap.width();
+  const double delta = kHalf * m_handlePixmap.width();
   return getOccupiedWidgetRect().adjusted(0.0, delta, 0.0, -delta);
 }
 
@@ -197,23 +217,23 @@ QRectF ImageView::reducedWidgetArea() const {
 QLineF ImageView::customInscribedCutterLine(const QLineF& line, const QRectF& rect) {
   if (line.p1().y() == line.p2().y()) {
     // This should not happen, but if it does, we need to handle it gracefully.
-    qreal middleX = 0.5 * (line.p1().x() + line.p2().x());
-    middleX = qBound(rect.left(), middleX, rect.right());
-    return QLineF(QPointF(middleX, rect.top()), QPointF(middleX, rect.bottom()));
+    double middleX = kHalf * (line.p1().x() + line.p2().x());
+    middleX = std::clamp(middleX, rect.left(), rect.right());
+    return {QPointF(middleX, rect.top()), QPointF(middleX, rect.bottom())};
   }
 
   QPointF topPt;
   QPointF bottomPt;
 
-  QLineF topLine(rect.topLeft(), rect.topRight());
+  const QLineF topLine(rect.topLeft(), rect.topRight());
   line.intersects(topLine, &topPt);
 
-  QLineF bottomLine(rect.bottomLeft(), rect.bottomRight());
+  const QLineF bottomLine(rect.bottomLeft(), rect.bottomRight());
   line.intersects(bottomLine, &bottomPt);
 
-  const double topX = qBound(rect.left(), topPt.x(), rect.right());
-  const double bottomX = qBound(rect.left(), bottomPt.x(), rect.right());
-  return QLineF(QPointF(topX, rect.top()), QPointF(bottomX, rect.bottom()));
+  const double topX = std::clamp(topPt.x(), rect.left(), rect.right());
+  const double bottomX = std::clamp(bottomPt.x(), rect.left(), rect.right());
+  return {QPointF(topX, rect.top()), QPointF(bottomX, rect.bottom())};
 }
 
 QPointF ImageView::handlePosition(int lineIdx, int handleIdx) const {
@@ -224,17 +244,17 @@ QPointF ImageView::handlePosition(int lineIdx, int handleIdx) const {
 void ImageView::handleMoveRequest(int lineIdx, int handleIdx, const QPointF& pos) {
   const QRectF validArea(getOccupiedWidgetRect());
 
-  qreal minXTop = validArea.left();
-  qreal maxXTop = validArea.right();
-  qreal minXBottom = validArea.left();
-  qreal maxXBottom = validArea.right();
+  double minXTop = validArea.left();
+  double maxXTop = validArea.right();
+  double minXBottom = validArea.left();
+  double maxXBottom = validArea.right();
 
   // preventing intersection with other cutters
   for (int i = 0; i < m_virtLayout.numCutters(); i++) {
     if (i != lineIdx) {
       QPointF pTopI;
       QPointF pBottomI;
-      QLineF anotherLine = virtualToWidget().map(m_virtLayout.cutterLine(i));
+      const QLineF anotherLine = virtualToWidget().map(m_virtLayout.cutterLine(i));
       anotherLine.intersects(QLineF(validArea.topLeft(), validArea.topRight()), &pTopI);
       anotherLine.intersects(QLineF(validArea.bottomLeft(), validArea.bottomRight()), &pBottomI);
 
@@ -255,10 +275,10 @@ void ImageView::handleMoveRequest(int lineIdx, int handleIdx, const QPointF& pos
 
   QLineF virtLine(virtualCutterLine(lineIdx));
   if (handleIdx == 0) {
-    const QPointF wpt(qBound(minXTop, pos.x(), maxXTop), validArea.top());
+    const QPointF wpt(std::clamp(pos.x(), minXTop, maxXTop), validArea.top());
     virtLine.setP1(widgetToVirtual().map(wpt));
   } else {
-    const QPointF wpt(qBound(minXBottom, pos.x(), maxXBottom), validArea.bottom());
+    const QPointF wpt(std::clamp(pos.x(), minXBottom, maxXBottom), validArea.bottom());
     virtLine.setP2(widgetToVirtual().map(wpt));
   }
 
@@ -278,17 +298,17 @@ void ImageView::lineMoveRequest(int lineIdx, QLineF line) {
   line.intersects(QLineF(validArea.topLeft(), validArea.topRight()), &pTop);
   line.intersects(QLineF(validArea.bottomLeft(), validArea.bottomRight()), &pBottom);
 
-  qreal minXTop = validArea.left();
-  qreal maxXTop = validArea.right();
-  qreal minXBottom = validArea.left();
-  qreal maxXBottom = validArea.right();
+  double minXTop = validArea.left();
+  double maxXTop = validArea.right();
+  double minXBottom = validArea.left();
+  double maxXBottom = validArea.right();
 
   // preventing intersection with other cutters
   for (int i = 0; i < m_virtLayout.numCutters(); i++) {
     if (i != lineIdx) {
       QPointF pTopI;
       QPointF pBottomI;
-      QLineF anotherLine = virtualToWidget().map(m_virtLayout.cutterLine(i));
+      const QLineF anotherLine = virtualToWidget().map(m_virtLayout.cutterLine(i));
       anotherLine.intersects(QLineF(validArea.topLeft(), validArea.topRight()), &pTopI);
       anotherLine.intersects(QLineF(validArea.bottomLeft(), validArea.bottomRight()), &pBottomI);
 
@@ -308,8 +328,8 @@ void ImageView::lineMoveRequest(int lineIdx, QLineF line) {
   }
 
   // Limit movement.
-  const double left = qMax(minXTop - pTop.x(), minXBottom - pBottom.x());
-  const double right = qMax(pTop.x() - maxXTop, pBottom.x() - maxXBottom);
+  const double left = std::max(minXTop - pTop.x(), minXBottom - pBottom.x());
+  const double right = std::max(pTop.x() - maxXTop, pBottom.x() - maxXBottom);
   if ((left > right) && (left > 0.0)) {
     line.translate(left, 0.0);
   } else if (right > 0.0) {

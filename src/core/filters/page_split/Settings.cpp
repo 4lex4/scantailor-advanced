@@ -3,23 +3,28 @@
 
 #include "Settings.h"
 
+#include <QMutexLocker>
 #include <cassert>
+#include <set>
 
 #include "AbstractRelinker.h"
+#include "AutoManualMode.h"
+#include "LayoutType.h"
+#include "PageId.h"
 #include "RelinkablePath.h"
 
 namespace page_split {
 Settings::~Settings() = default;
 
 void Settings::clear() {
-  QMutexLocker locker(&m_mutex);
+  const QMutexLocker locker(&m_mutex);
 
   m_perPageRecords.clear();
   m_defaultLayoutType = LayoutType::AUTO_LAYOUT_TYPE;
 }
 
 void Settings::performRelinking(const AbstractRelinker& relinker) {
-  QMutexLocker locker(&m_mutex);
+  const QMutexLocker locker(&m_mutex);
   PerPageRecords newRecords;
 
   for (const PerPageRecords::value_type& kv : m_perPageRecords) {
@@ -33,12 +38,12 @@ void Settings::performRelinking(const AbstractRelinker& relinker) {
 }
 
 LayoutType Settings::defaultLayoutType() const {
-  QMutexLocker locker(&m_mutex);
+  const QMutexLocker locker(&m_mutex);
   return m_defaultLayoutType;
 }
 
 void Settings::setLayoutTypeForAllPages(const LayoutType layoutType) {
-  QMutexLocker locker(&m_mutex);
+  const QMutexLocker locker(&m_mutex);
 
   auto it(m_perPageRecords.begin());
   const auto end(m_perPageRecords.end());
@@ -55,9 +60,9 @@ void Settings::setLayoutTypeForAllPages(const LayoutType layoutType) {
 }
 
 void Settings::setLayoutTypeFor([[maybe_unused]] const LayoutType layoutType, const std::set<PageId>& pages) {
-  QMutexLocker locker(&m_mutex);
+  const QMutexLocker locker(&m_mutex);
 
-  UpdateAction action;
+  const UpdateAction action;
 
   for (const PageId& pageId : pages) {
     updatePageLocked(pageId.imageId(), action);
@@ -65,26 +70,26 @@ void Settings::setLayoutTypeFor([[maybe_unused]] const LayoutType layoutType, co
 }
 
 Settings::Record Settings::getPageRecord(const ImageId& imageId) const {
-  QMutexLocker locker(&m_mutex);
+  const QMutexLocker locker(&m_mutex);
   return getPageRecordLocked(imageId);
 }
 
 Settings::Record Settings::getPageRecordLocked(const ImageId& imageId) const {
-  auto it(m_perPageRecords.find(imageId));
+  const auto it(m_perPageRecords.find(imageId));
   if (it == m_perPageRecords.end()) {
     return Record(m_defaultLayoutType);
   } else {
-    return Record(it->second, m_defaultLayoutType);
+    return {it->second, m_defaultLayoutType};
   }
 }
 
 void Settings::updatePage(const ImageId& imageId, const UpdateAction& action) {
-  QMutexLocker locker(&m_mutex);
+  const QMutexLocker locker(&m_mutex);
   updatePageLocked(imageId, action);
 }
 
 void Settings::updatePageLocked(const ImageId& imageId, const UpdateAction& action) {
-  auto it(m_perPageRecords.find(imageId));
+  const auto it(m_perPageRecords.find(imageId));
   if (it == m_perPageRecords.end()) {
     // No record exists for this page.
 
@@ -115,14 +120,14 @@ void Settings::updatePageLocked(const PerPageRecords::iterator it, const UpdateA
   if (record.isNull()) {
     m_perPageRecords.erase(it);
   } else {
-    it->second = record;
+    it->second = record.asBaseRecord();
   }
 }
 
 Settings::Record Settings::conditionalUpdate(const ImageId& imageId, const UpdateAction& action, bool* conflict) {
-  QMutexLocker locker(&m_mutex);
+  const QMutexLocker locker(&m_mutex);
 
-  auto it(m_perPageRecords.find(imageId));
+  const auto it(m_perPageRecords.find(imageId));
   if (it == m_perPageRecords.end()) {
     // No record exists for this page.
 
@@ -154,7 +159,7 @@ Settings::Record Settings::conditionalUpdate(const ImageId& imageId, const Updat
       if (conflict) {
         *conflict = true;
       }
-      return Record(it->second, m_defaultLayoutType);
+      return {it->second, m_defaultLayoutType};
     }
 
     if (conflict) {
@@ -165,7 +170,7 @@ Settings::Record Settings::conditionalUpdate(const ImageId& imageId, const Updat
       m_perPageRecords.erase(it);
       return Record(m_defaultLayoutType);
     } else {
-      it->second = record;
+      it->second = record.asBaseRecord();
       return record;
     }
   }
@@ -174,10 +179,7 @@ Settings::Record Settings::conditionalUpdate(const ImageId& imageId, const Updat
 /*======================= Settings::BaseRecord ======================*/
 
 Settings::BaseRecord::BaseRecord()
-    : m_params(PageLayout(), Dependencies(), AutoManualMode::MODE_AUTO),
-      m_layoutType(LayoutType::AUTO_LAYOUT_TYPE),
-      m_paramsValid(false),
-      m_layoutTypeValid(false) {}
+    : m_params(PageLayout(), Dependencies(), AutoManualMode::MODE_AUTO) {}
 
 void Settings::BaseRecord::setParams(const Params& params) {
   m_params = params;
@@ -246,24 +248,24 @@ LayoutType Settings::Record::combinedLayoutType() const {
 
 void Settings::Record::update(const UpdateAction& action) {
   switch (action.m_layoutTypeAction) {
-    case UpdateAction::SET:
+    case UpdateAction::Action::SET:
       setLayoutType(action.m_layoutType);
       break;
-    case UpdateAction::CLEAR:
+    case UpdateAction::Action::CLEAR:
       clearLayoutType();
       break;
-    case UpdateAction::DONT_TOUCH:
+    case UpdateAction::Action::DONT_TOUCH:
       break;
   }
 
   switch (action.m_paramsAction) {
-    case UpdateAction::SET:
+    case UpdateAction::Action::SET:
       setParams(action.m_params);
       break;
-    case UpdateAction::CLEAR:
+    case UpdateAction::Action::CLEAR:
       clearParams();
       break;
-    case UpdateAction::DONT_TOUCH:
+    case UpdateAction::Action::DONT_TOUCH:
       break;
   }
 }
@@ -275,26 +277,23 @@ bool Settings::Record::hasLayoutTypeConflict() const {
 /*======================= Settings::UpdateAction ======================*/
 
 Settings::UpdateAction::UpdateAction()
-    : m_params(PageLayout(), Dependencies(), AutoManualMode::MODE_AUTO),
-      m_layoutType(LayoutType::AUTO_LAYOUT_TYPE),
-      m_paramsAction(DONT_TOUCH),
-      m_layoutTypeAction(DONT_TOUCH) {}
+    : m_params(PageLayout(), Dependencies(), AutoManualMode::MODE_AUTO) {}
 
 void Settings::UpdateAction::setLayoutType(const LayoutType layoutType) {
   m_layoutType = layoutType;
-  m_layoutTypeAction = SET;
+  m_layoutTypeAction = Action::SET;
 }
 
 void Settings::UpdateAction::clearLayoutType() {
-  m_layoutTypeAction = CLEAR;
+  m_layoutTypeAction = Action::CLEAR;
 }
 
 void Settings::UpdateAction::setParams(const Params& params) {
   m_params = params;
-  m_paramsAction = SET;
+  m_paramsAction = Action::SET;
 }
 
 void Settings::UpdateAction::clearParams() {
-  m_paramsAction = CLEAR;
+  m_paramsAction = Action::CLEAR;
 }
 }  // namespace page_split

@@ -23,10 +23,11 @@ class Thumbnail : public ThumbnailBase {
             const QSizeF& maxSize,
             const ImageId& imageId,
             const ImageTransformation& xform,
-            const PageLayout& layout,
+            PageLayout layout,
             bool leftHalfRemoved,
             bool rightHalfRemoved);
 
+ protected:
   void prePaintOverImage(QPainter& painter,
                          const QTransform& imageToDisplay,
                          const QTransform& thumbToDisplay) override;

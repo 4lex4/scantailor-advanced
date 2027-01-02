@@ -14,13 +14,31 @@
 
 #include <QDebug>
 #include <QPainter>
+#include <QPointF>
+#include <Qt>
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <list>
+#include <span>
+#include <utility>
+#include <vector>
 
 #include "DebugImages.h"
 #include "ImageTransformation.h"
 
 namespace page_split {
 using namespace imageproc;
+
+namespace {
+constexpr int kErodeKernelLength{11};
+constexpr std::size_t kWeightTableSize{256};
+constexpr int kDebugLineRed{0xff};
+constexpr int kDebugLineAlpha{0x80};
+constexpr double kDebugLineWidth{3.0};
+}  // namespace
 
 std::vector<QLineF> VertLineFinder::findLines(const QImage& image,
                                               const ImageTransformation& xform,
@@ -77,8 +95,8 @@ std::vector<QLineF> VertLineFinder::findLines(const QImage& image,
 #else
   // These are not gradients, but their difference is the same as for
   // the two gradients above.  This branch is an optimization.
-  GrayImage hGradient(erodeGray(preprocessed, Brick(QSize(11, 1)), 0x00));
-  GrayImage vGradient(erodeGray(preprocessed, Brick(QSize(1, 11)), 0x00));
+  GrayImage hGradient(erodeGray(preprocessed, Brick(QSize(kErodeKernelLength, 1)), 0x00));
+  GrayImage vGradient(erodeGray(preprocessed, Brick(QSize(1, kErodeKernelLength)), 0x00));
 #endif
 
   if (!dbg) {
@@ -101,17 +119,17 @@ std::vector<QLineF> VertLineFinder::findLines(const QImage& image,
   const double lineThickness = 5.0;
   const double maxAngle = 7.0;  // degrees
   const double angleStep = 0.25;
-  const auto angleStepsToMax = (int) (maxAngle / angleStep);
+  const auto angleStepsToMax = static_cast<int>(maxAngle / angleStep);
   const int totalAngleSteps = angleStepsToMax * 2 + 1;
   const double minAngle = -angleStepsToMax * angleStep;
   HoughLineDetector lineDetector(rasterLines.size(), lineThickness, minAngle, angleStep, totalAngleSteps);
 
-  unsigned weight_table[256];
-  buildWeightTable(weight_table);
+  std::array<unsigned, kWeightTableSize> weightTable{};
+  buildWeightTable(weightTable);
 
   // We don't want to process areas too close to the vertical edges.
   const double marginMm = 3.5;
-  const auto margin = (int) std::floor(0.5 + marginMm * constants::MM2INCH * dpi);
+  const auto margin = static_cast<int>(std::floor(0.5 + marginMm * constants::MM2INCH * dpi));
 
   const int xLimit = rasterLines.width() - margin;
   const int height = rasterLines.height();
@@ -121,12 +139,12 @@ std::vector<QLineF> VertLineFinder::findLines(const QImage& image,
     for (int x = margin; x < xLimit; ++x) {
       const unsigned val = line[x];
       if (val > 1) {
-        lineDetector.process(x, y, weight_table[val]);
+        lineDetector.process(x, y, weightTable[val]);
       }
     }
   }
 
-  const unsigned minQuality = (unsigned) (height * lineThickness * 1.8) + 1;
+  const auto minQuality = static_cast<unsigned>(height * lineThickness * 1.8) + 1;
 
   if (dbg) {
     dbg->add(lineDetector.visualizeHoughSpace(minQuality), "hough_space");
@@ -165,7 +183,7 @@ std::vector<QLineF> VertLineFinder::findLines(const QImage& image,
   std::vector<QLineF> lines;
   for (const LineGroup& group : lineGroups) {
     lines.push_back(group.leader().toQLine());
-    if ((int) lines.size() == maxLines) {
+    if (std::cmp_equal(lines.size(), maxLines)) {
       break;
     }
   }
@@ -176,8 +194,8 @@ std::vector<QLineF> VertLineFinder::findLines(const QImage& image,
     {
       QPainter painter(&visual);
       painter.setRenderHint(QPainter::Antialiasing);
-      QPen pen(QColor(0xff, 0x00, 0x00, 0x80));
-      pen.setWidthF(3.0);
+      QPen pen(QColor(kDebugLineRed, 0x00, 0x00, kDebugLineAlpha));
+      pen.setWidthF(kDebugLineWidth);
       painter.setPen(pen);
 
       for (const QLineF& line : lines) {
@@ -228,16 +246,17 @@ void VertLineFinder::selectVertBorders(GrayImage& image) {
   }
 }
 
-void VertLineFinder::buildWeightTable(unsigned weight_table[]) {
+void VertLineFinder::buildWeightTable(std::span<unsigned> weightTable) {
   int grayLevel = 0;
   unsigned weight = 2;
   int segment = 2;
   int prevSegment = 1;
+  const auto tableSize = static_cast<int>(weightTable.size());
 
-  while (grayLevel < 256) {
-    const int limit = std::min(256, grayLevel + segment);
+  while (grayLevel < tableSize) {
+    const int limit = std::min(tableSize, grayLevel + segment);
     for (; grayLevel < limit; ++grayLevel) {
-      weight_table[grayLevel] = weight;
+      weightTable[grayLevel] = weight;
     }
     ++weight;
     segment += prevSegment;
@@ -259,7 +278,7 @@ VertLineFinder::QualityLine::QualityLine(const QPointF& top, const QPointF& bott
 }
 
 QLineF VertLineFinder::QualityLine::toQLine() const {
-  return QLineF(m_left, m_right);
+  return {m_left, m_right};
 }
 
 const QPointF& VertLineFinder::QualityLine::left() const {
@@ -280,13 +299,7 @@ VertLineFinder::LineGroup::LineGroup(const QualityLine& line)
     : m_leader(line), m_left(line.left().x()), m_right(line.right().x()) {}
 
 bool VertLineFinder::LineGroup::belongsHere(const QualityLine& line) const {
-  if (m_left > line.right().x()) {
-    return false;
-  } else if (m_right < line.left().x()) {
-    return false;
-  } else {
-    return true;
-  }
+  return (m_left <= line.right().x()) && (m_right >= line.left().x());
 }
 
 void VertLineFinder::LineGroup::add(const QualityLine& line) {

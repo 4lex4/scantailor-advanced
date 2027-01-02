@@ -8,12 +8,15 @@
 
 #include <QPaintDevice>
 #include <QPainter>
+#include <QPointF>
+#include <Qt>
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 
 using namespace imageproc;
 
-BubbleAnimation::BubbleAnimation(const int numBubbles) : m_numBubbles(numBubbles), m_curFrame(0) {
+BubbleAnimation::BubbleAnimation(const int numBubbles) : m_numBubbles(numBubbles) {
   assert(m_numBubbles > 0);
 }
 
@@ -53,7 +56,8 @@ bool BubbleAnimation::nextFrame(const QColor& headColor,
     const double s = std::sin(angle);
     const double c = std::cos(angle);
     const QPointF vec(c * reducedRadius, s * reducedRadius);
-    QRectF r(0.0, 0.0, 2.0 * bubbleRadius, 2.0 * bubbleRadius);
+    const double bubbleDiameter = bubbleRadius + bubbleRadius;
+    QRectF r(0.0, 0.0, bubbleDiameter, bubbleDiameter);
     r.moveCenter(center + vec);
     const double colorDist = std::min(1.0, i / tailLength);
     painter->setBrush(colorInterpolation(headColor, tailColor, colorDist));

@@ -3,19 +3,27 @@
 
 #include "ErrorWidget.h"
 
+#include <QApplication>
 #include <QIcon>
+#include <QLabel>
 #include <QStyle>
+#include <Qt>
+#include <memory>
 
 #include "ui_ErrorWidget.h"
+
+namespace {
+constexpr int kWarningIconSize{ 48 };
+}  // namespace
 
 ErrorWidget::ErrorWidget(const QString& text, Qt::TextFormat fmt) : ui(std::make_unique<Ui::ErrorWidget>()) {
   ui->setupUi(this);
   ui->textLabel->setTextFormat(fmt);
   ui->textLabel->setText(text);
-  QIcon icon(QApplication::style()->standardIcon(QStyle::SP_MessageBoxWarning));
-  ui->imageLabel->setPixmap(icon.pixmap(48, 48));
+  const QIcon icon(QApplication::style()->standardIcon(QStyle::SP_MessageBoxWarning));
+  ui->imageLabel->setPixmap(icon.pixmap(kWarningIconSize, kWarningIconSize));
 
-  connect(ui->textLabel, SIGNAL(linkActivated(const QString&)), SLOT(linkActivated(const QString&)));
+  connect(ui->textLabel, &QLabel::linkActivated, this, &ErrorWidget::linkActivated);
 }
 
 ErrorWidget::~ErrorWidget() = default;

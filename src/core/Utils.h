@@ -3,10 +3,12 @@
 
 #pragma once
 
-#include <QString>
 #include <QObject>
+#include <QString>
 #include <map>
+#include <ranges>
 #include <unordered_map>
+#include <vector>
 
 #include "ThumbnailPixmapCache.h"
 
@@ -91,13 +93,19 @@ T Utils::castOrFindChild(QObject* object) {
     return nullptr;
   }
 
-  if (auto result = dynamic_cast<T>(object)) {
-    return result;
-  } else {
-    for (QObject* child : object->children()) {
-      result = castOrFindChild<T>(child);
-      if (result != nullptr) {
-        return result;
+  std::vector<QObject*> stack{object};
+  while (!stack.empty()) {
+    QObject* current = stack.back();
+    stack.pop_back();
+    if (!current) {
+      continue;
+    }
+    if (auto result = dynamic_cast<T>(current)) {
+      return result;
+    }
+    for (QObject* child : std::views::reverse(current->children())) {
+      if (child != nullptr) {
+        stack.push_back(child);
       }
     }
   }

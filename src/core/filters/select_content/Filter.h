@@ -44,7 +44,7 @@ class Filter : public AbstractFilter, private NonCopyable {
 
   void selectPageOrder(int option) override;
 
-  virtual std::vector<PageOrderOption> pageOrderOptions() const override;
+  std::vector<PageOrderOption> pageOrderOptions() const override;
 
   void performRelinking(const AbstractRelinker& relinker) override;
 

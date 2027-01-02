@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_PAGE_SPLIT_OPTIONSWIDGET_H_
-#define SCANTAILOR_PAGE_SPLIT_OPTIONSWIDGET_H_
+#pragma once
 
 #include <core/ConnectionManager.h>
 
@@ -25,6 +24,7 @@ class ProjectPages;
 namespace page_split {
 class Settings;
 
+// NOLINTNEXTLINE(misc-multiple-inheritance)
 class OptionsWidget : public FilterOptionsWidget, private Ui::OptionsWidget {
   Q_OBJECT
  public:
@@ -37,31 +37,31 @@ class OptionsWidget : public FilterOptionsWidget, private Ui::OptionsWidget {
 
     void setPageLayout(const PageLayout& layout);
 
-    const PageLayout& pageLayout() const;
+    [[nodiscard]] const PageLayout& pageLayout() const;
 
     void setDependencies(const Dependencies& deps);
 
-    const Dependencies& dependencies() const;
+    [[nodiscard]] const Dependencies& dependencies() const;
 
     void setSplitLineMode(AutoManualMode mode);
 
-    AutoManualMode splitLineMode() const;
+    [[nodiscard]] AutoManualMode splitLineMode() const;
 
-    bool layoutTypeAutoDetected() const;
+    [[nodiscard]] bool layoutTypeAutoDetected() const;
 
     void setLayoutTypeAutoDetected(bool val);
 
    private:
     PageLayout m_pageLayout;
     Dependencies m_deps;
-    AutoManualMode m_splitLineMode;
-    bool m_layoutTypeAutoDetected;
+    AutoManualMode m_splitLineMode{AutoManualMode::MODE_AUTO};
+    bool m_layoutTypeAutoDetected{false};
   };
 
 
   OptionsWidget(std::shared_ptr<Settings> settings,
                 std::shared_ptr<ProjectPages> pageSequence,
-                const PageSelectionAccessor& pageSelectionAccessor);
+                PageSelectionAccessor pageSelectionAccessor);
 
   ~OptionsWidget() override;
 
@@ -136,4 +136,3 @@ inline void OptionsWidget::UiData::setLayoutTypeAutoDetected(const bool val) {
   m_layoutTypeAutoDetected = val;
 }
 }  // namespace page_split
-#endif  // ifndef SCANTAILOR_PAGE_SPLIT_OPTIONSWIDGET_H_

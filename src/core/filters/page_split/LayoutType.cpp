@@ -18,7 +18,7 @@ QString layoutTypeToString(const LayoutType layoutType) {
       return "two-pages";
   }
   assert(!"unreachable");
-  return QString();
+  return {};
 }
 
 LayoutType layoutTypeFromString(const QString& layoutType) {

@@ -3,13 +3,16 @@
 
 #include "ProcessingTaskQueue.h"
 
-ProcessingTaskQueue::Entry::Entry(const PageInfo& pageInfo, const BackgroundTaskPtr& tsk)
-    : pageInfo(pageInfo), task(tsk), takenForProcessing(false) {}
+#include <set>
+
+#include "BackgroundTask.h"
+#include "PageId.h"
+#include "PageInfo.h"
 
 ProcessingTaskQueue::ProcessingTaskQueue() = default;
 
 void ProcessingTaskQueue::addProcessingTask(const PageInfo& pageInfo, const BackgroundTaskPtr& task) {
-  m_queue.emplace_back(pageInfo, task);
+  m_queue.push_back(Entry{ .pageInfo = pageInfo, .task = task, .takenForProcessing = false });
   m_pageToSelectWhenDone = PageInfo();
 }
 
@@ -102,7 +105,7 @@ void ProcessingTaskQueue::cancelAndRemove(const std::set<PageId>& pages) {
 
 void ProcessingTaskQueue::cancelAndClear() {
   while (!m_queue.empty()) {
-    Entry& ent = m_queue.front();
+    const Entry& ent = m_queue.front();
     if (ent.takenForProcessing) {
       ent.task->cancel();
     }

@@ -7,6 +7,12 @@
 
 using namespace constants;
 
+namespace {
+constexpr int kMinDpi{ 150 };
+constexpr int kMaxDpi{ 9999 };
+constexpr double kMaxPhysicalSizeMm{ 500.0 };
+}  // namespace
+
 bool ImageMetadata::operator==(const ImageMetadata& other) const {
   if (m_size != other.m_size) {
     return false;
@@ -34,16 +40,16 @@ ImageMetadata::Status ImageMetadata::dpiStatus(int pixelSize, int dpi) {
     return Status::DPI_UNDEFINED;
   }
 
-  if (dpi < 150) {
+  if (dpi < kMinDpi) {
     return Status::DPI_TOO_SMALL;
   }
 
-  if (dpi > 9999) {
+  if (dpi > kMaxDpi) {
     return Status::DPI_TOO_LARGE;
   }
 
   const double mm = INCH2MM * pixelSize / dpi;
-  if (mm > 500) {
+  if (mm > kMaxPhysicalSizeMm) {
     // This may indicate we are working with very large printed materials,
     // but most likely it indicates the DPI is wrong (too low).
     // DPIs that are too low may easily cause crashes due to out of memory

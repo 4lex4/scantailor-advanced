@@ -3,30 +3,36 @@
 
 #include "ProjectWriter.h"
 
+#include <QDomDocument>
+#include <QDomElement>
 #include <QFile>
 #include <QFileInfo>
 #include <QTextStream>
-#include <QtXml>
+#include <Qt>
+#include <cassert>
+#include <memory>
+#include <utility>
+#include <vector>
 
 #include "AbstractFilter.h"
 #include "FileNameDisambiguator.h"
 #include "ImageId.h"
 #include "ImageMetadata.h"
+#include "OutputFileNameGenerator.h"
 #include "PageId.h"
 #include "PageInfo.h"
 #include "PageView.h"
 #include "ProjectPages.h"
+#include "SelectedPage.h"
+#include "VirtualFunction.h"
 #include "version.h"
 
-#include <cassert>
-#include <cstddef>
-
 ProjectWriter::ProjectWriter(const std::shared_ptr<ProjectPages>& pageSequence,
-                             const SelectedPage& selectedPage,
-                             const OutputFileNameGenerator& outFileNameGen)
+                             SelectedPage selectedPage,
+                             OutputFileNameGenerator outFileNameGen)
     : m_pageSequence(pageSequence->toPageSequence(PageView::PAGE_VIEW)),
-      m_outFileNameGen(outFileNameGen),
-      m_selectedPage(selectedPage),
+      m_outFileNameGen(std::move(outFileNameGen)),
+      m_selectedPage(std::move(selectedPage)),
       m_layoutDirection(pageSequence->layoutDirection()) {
   int nextId = 1;
   for (const PageInfo& page : m_pageSequence) {
@@ -137,7 +143,7 @@ QDomElement ProjectWriter::processImages(QDomDocument& doc) const {
 }
 
 void ProjectWriter::writeImageMetadata(QDomDocument& doc, QDomElement& imageEl, const ImageId& imageId) const {
-  auto it(m_metadataByImage.find(imageId));
+  const auto it(m_metadataByImage.find(imageId));
   assert(it != m_metadataByImage.end());
   const ImageMetadata& metadata = it->second;
 
@@ -202,7 +208,7 @@ QString ProjectWriter::packFilePath(const QString& filePath) const {
   if (it != m_files.end()) {
     return QString::number(it->numericId);
   } else {
-    return QString();
+    return {};
   }
 }
 

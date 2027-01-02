@@ -3,8 +3,17 @@
 
 #include "ImageTransformation.h"
 
+#include <QLineF>
+#include <QPointF>
+#include <QRectF>
+#include <QSizeF>
+#include <QTransform>
+#include <algorithm>
+
+#include "Dpi.h"
+
 ImageTransformation::ImageTransformation(const QRectF& origImageRect, const Dpi& origDpi)
-    : m_postRotation(0.0), m_origRect(origImageRect), m_resultingRect(origImageRect), m_origDpi(origDpi) {
+    : m_origRect(origImageRect), m_resultingRect(origImageRect), m_origDpi(origDpi) {
   preScaleToEqualizeDpi();
 }
 
@@ -17,8 +26,8 @@ void ImageTransformation::preScaleToDpi(const Dpi& dpi) {
 
   m_preScaledDpi = dpi;
 
-  const double xscale = (double) dpi.horizontal() / m_origDpi.horizontal();
-  const double yscale = (double) dpi.vertical() / m_origDpi.vertical();
+  const double xscale = static_cast<double>(dpi.horizontal()) / m_origDpi.horizontal();
+  const double yscale = static_cast<double>(dpi.vertical()) / m_origDpi.vertical();
 
   const QSizeF newPreScaledImageSize(m_origRect.width() * xscale, m_origRect.height() * yscale);
 
@@ -125,7 +134,7 @@ QTransform ImageTransformation::calcPostRotateXform(const double degrees) {
 
 QTransform ImageTransformation::calcPostScaleXform(const Dpi& targetDpi) {
   if (targetDpi.isNull()) {
-    return QTransform();
+    return {};
   }
 
   // We are going to measure the effective DPI after the previous transforms.

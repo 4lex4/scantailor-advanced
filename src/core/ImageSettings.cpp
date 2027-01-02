@@ -3,6 +3,11 @@
 
 #include "ImageSettings.h"
 
+#include <QDomDocument>
+#include <QDomElement>
+#include <QMutexLocker>
+#include <memory>
+
 #include "AbstractRelinker.h"
 #include "RelinkablePath.h"
 #include "Utils.h"
@@ -11,12 +16,12 @@ using namespace core;
 using namespace imageproc;
 
 void ImageSettings::clear() {
-  QMutexLocker locker(&m_mutex);
+  const QMutexLocker locker(&m_mutex);
   m_perPageParams.clear();
 }
 
 void ImageSettings::performRelinking(const AbstractRelinker& relinker) {
-  QMutexLocker locker(&m_mutex);
+  const QMutexLocker locker(&m_mutex);
   PerPageParams newParams;
   for (const auto& kv : m_perPageParams) {
     const RelinkablePath oldPath(kv.first.imageId().filePath(), RelinkablePath::RelinkablePathType::File);
@@ -29,12 +34,12 @@ void ImageSettings::performRelinking(const AbstractRelinker& relinker) {
 }
 
 void ImageSettings::setPageParams(const PageId& pageId, const PageParams& params) {
-  QMutexLocker locker(&m_mutex);
+  const QMutexLocker locker(&m_mutex);
   Utils::mapSetValue(m_perPageParams, pageId, params);
 }
 
 std::unique_ptr<ImageSettings::PageParams> ImageSettings::getPageParams(const PageId& pageId) const {
-  QMutexLocker locker(&m_mutex);
+  const QMutexLocker locker(&m_mutex);
   const auto it(m_perPageParams.find(pageId));
   if (it != m_perPageParams.end()) {
     return std::make_unique<PageParams>(it->second);

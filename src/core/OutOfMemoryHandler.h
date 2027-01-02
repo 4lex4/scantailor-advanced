@@ -36,5 +36,5 @@ class OutOfMemoryHandler : public QObject, private NonCopyable {
 
   mutable QMutex m_mutex;
   std::vector<char> m_emergencyBuffer;
-  bool m_hadOOM;
+  bool m_hadOOM{ false };
 };

@@ -5,21 +5,35 @@
 
 #include <core/IconProvider.h>
 
+#include <QAbstractButton>
+#include <QButtonGroup>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QWidget>
+#include <qtmetamacros.h>
 #include <cassert>
-#include <iostream>
+#include <set>
+#include <utility>
 
+#include "LayoutType.h"
+#include "PageId.h"
+#include "PageLayout.h"
 #include "PageSelectionAccessor.h"
 
 namespace page_split {
+namespace {
+constexpr int kLayoutIconSize{32};
+}  // namespace
+
 SplitModeDialog::SplitModeDialog(QWidget* const parent,
-                                 const PageId& curPage,
+                                 PageId curPage,
                                  const PageSelectionAccessor& pageSelectionAccessor,
                                  const LayoutType layoutType,
                                  const PageLayout::Type autoDetectedLayoutType)
     : QDialog(parent),
       m_pages(pageSelectionAccessor.allPages()),
       m_selectedPages(pageSelectionAccessor.selectedPages()),
-      m_curPage(curPage),
+      m_curPage(std::move(curPage)),
       m_scopeGroup(new QButtonGroup(this)),
       m_layoutType(layoutType),
       m_autoDetectedLayoutType(autoDetectedLayoutType) {
@@ -38,7 +52,7 @@ SplitModeDialog::SplitModeDialog(QWidget* const parent,
     everyOtherSelectedHint->setEnabled(false);
   }
 
-  layoutTypeLabel->setPixmap(iconFor(m_layoutType).pixmap(32, 32));
+  layoutTypeLabel->setPixmap(iconFor(m_layoutType).pixmap(kLayoutIconSize, kLayoutIconSize));
   if (m_layoutType == LayoutType::AUTO_LAYOUT_TYPE) {
     modeAuto->setChecked(true);
     applyCutOption->setEnabled(false);
@@ -47,21 +61,21 @@ SplitModeDialog::SplitModeDialog(QWidget* const parent,
     applyCutOption->setEnabled(true);
   }
 
-  connect(modeAuto, SIGNAL(pressed()), this, SLOT(autoDetectionSelected()));
-  connect(modeManual, SIGNAL(pressed()), this, SLOT(manualModeSelected()));
-  connect(buttonBox, SIGNAL(accepted()), this, SLOT(onSubmit()));
+  connect(modeAuto, &QAbstractButton::pressed, this, &SplitModeDialog::autoDetectionSelected);
+  connect(modeManual, &QAbstractButton::pressed, this, &SplitModeDialog::manualModeSelected);
+  connect(buttonBox, &QDialogButtonBox::accepted, this, &SplitModeDialog::onSubmit);
 }
 
 SplitModeDialog::~SplitModeDialog() = default;
 
 void SplitModeDialog::autoDetectionSelected() {
-  layoutTypeLabel->setPixmap(iconFor(LayoutType::AUTO_LAYOUT_TYPE).pixmap(32, 32));
+  layoutTypeLabel->setPixmap(iconFor(LayoutType::AUTO_LAYOUT_TYPE).pixmap(kLayoutIconSize, kLayoutIconSize));
   applyCutOption->setEnabled(false);
   applyCutOption->setChecked(false);
 }
 
 void SplitModeDialog::manualModeSelected() {
-  layoutTypeLabel->setPixmap(iconFor(combinedLayoutType()).pixmap(32, 32));
+  layoutTypeLabel->setPixmap(iconFor(combinedLayoutType()).pixmap(kLayoutIconSize, kLayoutIconSize));
   applyCutOption->setEnabled(true);
 }
 

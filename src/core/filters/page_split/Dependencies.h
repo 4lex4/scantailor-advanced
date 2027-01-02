@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_PAGE_SPLIT_DEPENDENCIES_H_
-#define SCANTAILOR_PAGE_SPLIT_DEPENDENCIES_H_
+#pragma once
 
 #include <QSize>
 
@@ -32,11 +31,11 @@ class Dependencies {
 
   void setLayoutType(LayoutType type);
 
-  const OrthogonalRotation& orientation() const;
+  [[nodiscard]] const OrthogonalRotation& orientation() const;
 
-  bool compatibleWith(const Params& params) const;
+  [[nodiscard]] bool compatibleWith(const Params& params) const;
 
-  bool isNull() const;
+  [[nodiscard]] bool isNull() const;
 
   QDomElement toXml(QDomDocument& doc, const QString& tagName) const;
 
@@ -55,4 +54,3 @@ inline void Dependencies::setLayoutType(LayoutType type) {
   m_layoutType = type;
 }
 }  // namespace page_split
-#endif  // ifndef SCANTAILOR_PAGE_SPLIT_DEPENDENCIES_H_

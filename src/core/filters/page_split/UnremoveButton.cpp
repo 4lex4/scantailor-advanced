@@ -7,14 +7,26 @@
 
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPixmap>
+#include <QPointF>
+#include <QRectF>
+#include <Qt>
+#include <utility>
+
+#include "InteractionState.h"
+#include "Proximity.h"
 
 namespace page_split {
-UnremoveButton::UnremoveButton(const PositionGetter& positionGetter)
-    : m_positionGetter(positionGetter),
+namespace {
+constexpr int kButtonPixmapSize{128};
+constexpr double kNotHoveredSqDist{1e10};
+}  // namespace
+
+UnremoveButton::UnremoveButton(PositionGetter positionGetter)
+    : m_positionGetter(std::move(positionGetter)),
       m_clickCallback(&UnremoveButton::noOp),
-      m_defaultPixmap(IconProvider::getInstance().getIcon("trashed").pixmap(128, 128)),
-      m_hoveredPixmap(IconProvider::getInstance().getIcon("untrash").pixmap(128, 128)),
-      m_wasHovered(false) {
+      m_defaultPixmap(IconProvider::getInstance().getIcon("trashed").pixmap(kButtonPixmapSize, kButtonPixmapSize)),
+      m_hoveredPixmap(IconProvider::getInstance().getIcon("untrash").pixmap(kButtonPixmapSize, kButtonPixmapSize)) {
   m_proximityInteraction.setProximityCursor(Qt::PointingHandCursor);
   m_proximityInteraction.setProximityStatusTip(tr("Restore removed page."));
 }
@@ -39,7 +51,7 @@ void UnremoveButton::onProximityUpdate(const QPointF& screenMousePos, Interactio
     interaction.setRedrawRequested(true);
   }
 
-  interaction.updateProximity(m_proximityInteraction, Proximity::fromSqDist(hovered ? 0.0 : 1e10));
+  interaction.updateProximity(m_proximityInteraction, Proximity::fromSqDist(hovered ? 0.0 : kNotHoveredSqDist));
 }
 
 void UnremoveButton::onMousePressEvent(QMouseEvent* event, InteractionState& interaction) {

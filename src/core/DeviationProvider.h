@@ -63,8 +63,9 @@ bool DeviationProvider<K, Hash>::isDeviant(const K& key, double coefficient, dou
   }
 
   update();
+  constexpr double kPercentBase{ 100.0 };
   return (std::abs(value - m_meanValue)
-          > std::max((coefficient * m_standardDeviation), (threshold / 100) * m_meanValue));
+          > std::max((coefficient * m_standardDeviation), (threshold / kPercentBase) * m_meanValue));
 }
 
 template <typename K, typename Hash>
@@ -76,7 +77,7 @@ double DeviationProvider<K, Hash>::getDeviationValue(const K& key) const {
     return .0;
   }
 
-  double value = m_keyValueMap.at(key);
+  const double value = m_keyValueMap.at(key);
   if (std::isnan(value)) {
     return -1.0;
   }

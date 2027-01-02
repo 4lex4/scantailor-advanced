@@ -3,16 +3,36 @@
 
 #include "StyledIconPack.h"
 
+#include <foundation/Hashes.h>
+
+#include <QColor>
+#include <QIcon>
 #include <QIconEngine>
+#include <QImage>
 #include <QPalette>
+#include <QPixmap>
+#include <QPointF>
+#include <QRect>
+#include <QRectF>
+#include <QRgb>
+#include <QSize>
+#include <QSizeF>
+#include <QString>
+#include <Qt>
 #include <QtCore/QFile>
 #include <QtGui/QPainter>
 #include <QtSvg/QSvgRenderer>
 #include <QtXml/QDomDocument>
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <map>
+#include <memory>
 #include <unordered_set>
+#include <utility>
+#include <vector>
+
+#include "AbstractIconPack.h"
 
 std::unique_ptr<StyledIconPack> StyledIconPack::createDefault() {
   return std::make_unique<StyledIconPack>(":/icons.xml");
@@ -38,7 +58,7 @@ StyledIconPack::StyledIconPack(const QString& iconSheetPath) {
 }
 
 QIcon StyledIconPack::getIcon(const QString& iconKey) const {
-  auto it = m_iconMap.find(iconKey);
+  const auto it = m_iconMap.find(iconKey);
   if (it != m_iconMap.end()) {
     return it->second;
   }
@@ -52,7 +72,7 @@ class SvgStyledIconEngine : public QIconEngine {
 
   QPixmap pixmap(const QSize& size, QIcon::Mode mode, QIcon::State state) override;
 
-  SvgStyledIconEngine* clone() const override;
+  [[nodiscard]] SvgStyledIconEngine* clone() const override;
 
   void addFile(const QString& fileName, const QSize& size, QIcon::Mode mode, QIcon::State state) override;
 
@@ -66,10 +86,10 @@ class SvgStyledIconEngine : public QIconEngine {
 
 QRectF fitKeepingAspectRatio(const QSizeF& srcSize, const QRectF& boundingRect) {
   const double factor = std::min(boundingRect.width() / srcSize.width(), boundingRect.height() / srcSize.height());
-  const QSizeF size = {std::floor(srcSize.width() * factor), std::floor(srcSize.height() * factor)};
-  const QPointF origin = {std::floor(boundingRect.x() + ((boundingRect.width() - size.width()) / 2.0)),
-                          std::floor(boundingRect.y() + ((boundingRect.height() - size.height()) / 2.0))};
-  return {origin, size};
+  const QSizeF size = { std::floor(srcSize.width() * factor), std::floor(srcSize.height() * factor) };
+  const QPointF origin = { std::floor(boundingRect.x() + ((boundingRect.width() - size.width()) / 2.0)),
+                           std::floor(boundingRect.y() + ((boundingRect.height() - size.height()) / 2.0)) };
+  return { origin, size };
 }
 
 void SvgStyledIconEngine::paint(QPainter* painter, const QRect& rect, QIcon::Mode mode, QIcon::State state) {
@@ -89,34 +109,42 @@ QPixmap SvgStyledIconEngine::pixmap(const QSize& size, QIcon::Mode mode, QIcon::
 }
 
 SvgStyledIconEngine* SvgStyledIconEngine::clone() const {
+  // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
   return new SvgStyledIconEngine(*this);
 }
 
 void SvgStyledIconEngine::addFile(const QString& fileName, const QSize&, QIcon::Mode, QIcon::State state) {
-  m_iconFilePathMap.insert(std::make_pair(state, fileName));
+  m_iconFilePathMap.emplace(state, fileName);
 }
 
 const QString& SvgStyledIconEngine::getIconFilePath(QIcon::State state) {
-  auto it = m_iconFilePathMap.find(state);
+  const auto it = m_iconFilePathMap.find(state);
   if (it != m_iconFilePathMap.end()) {
     return it->second;
   }
   return m_iconFilePathMap.begin()->second;
 }
 
-void forEachElement(QDomElement el,
+void forEachElement(const QDomElement& root,
                     const std::unordered_set<QString, hashes::hash<QString>>& names,
                     const std::function<void(QDomElement&)>& consumer) {
-  if (names.find(el.nodeName()) != names.end()) {
-    consumer(el);
-    return;
-  }
+  std::vector<QDomElement> stack;
+  stack.push_back(root);
 
-  for (QDomNode node = el.firstChild(); !node.isNull(); node = node.nextSibling()) {
-    if (!node.isElement()) {
+  while (!stack.empty()) {
+    QDomElement element = stack.back();
+    stack.pop_back();
+
+    if (names.contains(element.nodeName())) {
+      consumer(element);
       continue;
     }
-    forEachElement(node.toElement(), names, consumer);
+
+    for (QDomNode node = element.lastChild(); !node.isNull(); node = node.previousSibling()) {
+      if (node.isElement()) {
+        stack.push_back(node.toElement());
+      }
+    }
   }
 }
 
@@ -141,18 +169,19 @@ QColor getIconColor(QIcon::Mode iconMode) {
 QByteArray SvgStyledIconEngine::generateIcon(const QString& fileName, QIcon::Mode mode) {
   QFile svgFile(fileName);
   if (!svgFile.open(QIODevice::ReadOnly | QIODevice::Text)) {
-    return QByteArray();
+    return {};
   }
   QDomDocument doc;
   if (!doc.setContent(&svgFile)) {
-    return QByteArray();
+    return {};
   }
   svgFile.close();
 
+  const QColor iconColor = getIconColor(mode);
   forEachElement(
       doc.documentElement(),
-      {"altGlyph", "circle", "ellipse", "path", "polygon", "polyline", "rect", "text", "textPath", "tref", "tspan"},
-      std::bind(&fillSvgElement, std::placeholders::_1, getIconColor(mode)));
+      { "altGlyph", "circle", "ellipse", "path", "polygon", "polyline", "rect", "text", "textPath", "tref", "tspan" },
+      [&iconColor](QDomElement& element) { fillSvgElement(element, iconColor); });
   return doc.toByteArray();
 }
 }  // namespace
@@ -163,7 +192,7 @@ void StyledIconPack::addIconFromElement(const QDomElement& iconElement) {
     return;
   }
   const bool styled = (iconElement.attribute("styled", "off") == "on");
-  QIcon icon = styled ? QIcon(new SvgStyledIconEngine) : QIcon();
+  QIcon icon = styled ? QIcon(std::make_unique<SvgStyledIconEngine>().release()) : QIcon();
   for (QDomNode node = iconElement.firstChild(); !node.isNull(); node = node.nextSibling()) {
     if (!node.isElement() || (node.nodeName() != "file")) {
       continue;
@@ -173,9 +202,9 @@ void StyledIconPack::addIconFromElement(const QDomElement& iconElement) {
     const QIcon::State state = iconStateFromString(fileElement.attribute("state", "off"));
     QSize size;
     if (fileElement.hasAttribute("width") && fileElement.hasAttribute("height")) {
-      size = {fileElement.attribute("width").toInt(), fileElement.attribute("height").toInt()};
+      size = { fileElement.attribute("width").toInt(), fileElement.attribute("height").toInt() };
     }
     icon.addFile(fileElement.text(), size, mode, state);
   }
-  m_iconMap.insert(std::make_pair(name, icon));
+  m_iconMap.emplace(name, icon);
 }

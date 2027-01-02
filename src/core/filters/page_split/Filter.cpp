@@ -6,12 +6,21 @@
 #include <filters/deskew/CacheDrivenTask.h>
 #include <filters/deskew/Task.h>
 
+#include <QCoreApplication>
+#include <QString>
+#include <cassert>
+#include <memory>
 #include <utility>
+#include <vector>
 
 #include "CacheDrivenTask.h"
 #include "FilterUiInterface.h"
+#include "LayoutType.h"
 #include "OptionsWidget.h"
 #include "OrderBySplitTypeProvider.h"
+#include "PageOrderOption.h"
+#include "PageView.h"
+#include "Params.h"
 #include "ProjectPages.h"
 #include "ProjectReader.h"
 #include "ProjectWriter.h"
@@ -21,8 +30,8 @@
 
 namespace page_split {
 Filter::Filter(std::shared_ptr<ProjectPages> pageSequence, const PageSelectionAccessor& pageSelectionAccessor)
-    : m_pages(std::move(pageSequence)), m_settings(std::make_shared<Settings>()), m_selectedPageOrder(0) {
-  m_optionsWidget.reset(new OptionsWidget(m_settings, m_pages, pageSelectionAccessor));
+    : m_pages(std::move(pageSequence)), m_settings(std::make_shared<Settings>()) {
+  m_optionsWidget.reset(std::make_unique<OptionsWidget>(m_settings, m_pages, pageSelectionAccessor).release());
 
   const PageOrderOption::ProviderPtr defaultOrder;
   const auto orderBySplitType = std::make_shared<OrderBySplitTypeProvider>(m_settings);
@@ -46,7 +55,7 @@ void Filter::performRelinking(const AbstractRelinker& relinker) {
 
 void Filter::preUpdateUI(FilterUiInterface* ui, const PageInfo& pageInfo) {
   m_optionsWidget->preUpdateUI(pageInfo.id());
-  ui->setOptionsWidget(m_optionsWidget.get(), ui->Ownership::KEEP);
+  ui->setOptionsWidget(m_optionsWidget.get(), FilterUiInterface::Ownership::KEEP);
 }
 
 QDomElement Filter::saveSettings(const ProjectWriter& writer, QDomDocument& doc) const {
@@ -75,7 +84,7 @@ void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filter
     if (node.nodeName() != imageTagName) {
       continue;
     }
-    QDomElement el(node.toElement());
+    const QDomElement el(node.toElement());
 
     bool ok = true;
     const int id = el.attribute("id").toInt(&ok);
@@ -95,7 +104,7 @@ void Filter::loadSettings(const ProjectReader& reader, const QDomElement& filter
       update.setLayoutType(layoutTypeFromString(layoutType));
     }
 
-    QDomElement paramsEl(el.namedItem("params").toElement());
+    const QDomElement paramsEl(el.namedItem("params").toElement());
     if (!paramsEl.isNull()) {
       update.setParams(Params(paramsEl));
     }
@@ -160,7 +169,7 @@ int Filter::selectedPageOrder() const {
 }
 
 void Filter::selectPageOrder(int option) {
-  assert((unsigned) option < m_pageOrderOptions.size());
+  assert(static_cast<unsigned>(option) < m_pageOrderOptions.size());
   m_selectedPageOrder = option;
 }
 

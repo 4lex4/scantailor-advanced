@@ -3,12 +3,34 @@
 
 #include "StageListView.h"
 
+#include <QAbstractButton>
+#include <QAbstractItemModel>
+#include <QAbstractItemView>
+#include <QAbstractTableModel>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QItemSelection>
+#include <QModelIndex>
+#include <QModelIndexList>
+#include <QObject>
 #include <QPainter>
+#include <QPixmap>
+#include <QRect>
 #include <QScrollBar>
+#include <QSizePolicy>
+#include <QStyle>
+#include <QStyleOptionViewItem>
+#include <QStyledItemDelegate>
+#include <QTableView>
 #include <QTimer>
+#include <QTimerEvent>
+#include <QVariant>
+#include <QWidget>
+#include <Qt>
+#include <qtmetamacros.h>
+#include <algorithm>
 #include <cassert>
+#include <memory>
 #include <utility>
 
 #include "BubbleAnimation.h"
@@ -18,6 +40,11 @@
 #include "SkinnedButton.h"
 #include "StageSequence.h"
 
+namespace {
+constexpr int kLaunchButtonSize{18};
+constexpr int kAnimationTimerMs{180};
+}  // namespace
+
 class StageListView::Model : public QAbstractTableModel {
  public:
   Model(QObject* parent, std::shared_ptr<StageSequence> stages);
@@ -26,16 +53,16 @@ class StageListView::Model : public QAbstractTableModel {
 
   void disableBatchProcessingAnimation();
 
-  int columnCount(const QModelIndex& parent) const override;
+  [[nodiscard]] int columnCount(const QModelIndex& parent) const override;
 
-  int rowCount(const QModelIndex& parent) const override;
+  [[nodiscard]] int rowCount(const QModelIndex& parent) const override;
 
-  QVariant data(const QModelIndex& index, int role) const override;
+  [[nodiscard]] QVariant data(const QModelIndex& index, int role) const override;
 
  private:
   std::shared_ptr<StageSequence> m_stages;
   QPixmap m_curAnimationFrame;
-  int m_curSelectedRow;
+  int m_curSelectedRow{0};
 };
 
 
@@ -66,13 +93,8 @@ class StageListView::RightColDelegate : public ChangedStateItemDelegate<QStyledI
 StageListView::StageListView(QWidget* parent)
     : QTableView(parent),
       m_sizeHint(QTableView::sizeHint()),
-      m_model(nullptr),
       m_firstColDelegate(new LeftColDelegate(this)),
-      m_secondColDelegate(new RightColDelegate(this)),
-      m_curBatchAnimationFrame(0),
-      m_timerId(0),
-      m_batchProcessingPossible(false),
-      m_batchProcessingInProgress(false) {
+      m_secondColDelegate(new RightColDelegate(this)) {
   setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
 
   // Prevent current item visualization. Not to be confused
@@ -91,16 +113,17 @@ StageListView::StageListView(QWidget* parent)
   vHeader->setSectionsMovable(false);
 
   const auto& iconProvider = IconProvider::getInstance();
-  m_launchBtn = new SkinnedButton(iconProvider.getIcon("play"), iconProvider.getIcon("play-hovered"),
-                                  iconProvider.getIcon("play-pressed"), viewport());
-  static_cast<QToolButton*>(m_launchBtn)->setMinimumSize({18, 18});
-  static_cast<QToolButton*>(m_launchBtn)->setIconSize({18, 18});
-  m_launchBtn->setStatusTip(tr("Launch batch processing"));
-  m_launchBtn->hide();
+  auto launchButton = std::make_unique<SkinnedButton>(iconProvider.getIcon("play"), iconProvider.getIcon("play-hovered"),
+                                                      iconProvider.getIcon("play-pressed"), viewport());
+  launchButton->setMinimumSize({kLaunchButtonSize, kLaunchButtonSize});
+  launchButton->setIconSize({kLaunchButtonSize, kLaunchButtonSize});
+  launchButton->setStatusTip(tr("Launch batch processing"));
+  launchButton->hide();
 
-  connect(m_launchBtn, SIGNAL(clicked()), this, SIGNAL(launchBatchProcessing()));
+  connect(launchButton.get(), &QAbstractButton::clicked, this, &StageListView::launchBatchProcessing);
+  m_launchBtn = launchButton.release();
 
-  connect(verticalScrollBar(), SIGNAL(rangeChanged(int, int)), this, SLOT(ensureSelectedRowVisible()),
+  connect(verticalScrollBar(), &QScrollBar::rangeChanged, this, &StageListView::ensureSelectedRowVisible,
           Qt::QueuedConnection);
 }
 
@@ -112,11 +135,11 @@ void StageListView::setStages(const std::shared_ptr<StageSequence>& stages) {
     m->deleteLater();
   }
 
-  m_model = new Model(this, stages);
+  m_model = std::make_unique<Model>(this, stages).release();
   setModel(m_model);
 
   QHeaderView* hHeader = horizontalHeader();
-  QHeaderView* vHeader = verticalHeader();
+  const QHeaderView* vHeader = verticalHeader();
   hHeader->setSectionResizeMode(0, QHeaderView::Stretch);
   hHeader->setSectionResizeMode(1, QHeaderView::Fixed);
   if (vHeader->count() != 0) {
@@ -172,7 +195,7 @@ void StageListView::setBatchProcessingInProgress(const bool inProgress) {
     m_secondColDelegate->flagsForceDisabled(QStyle::State_Selected | QStyle::State_MouseOver);
 
     initiateBatchAnimationFrameRendering();
-    m_timerId = startTimer(180);
+    m_timerId = startTimer(kAnimationTimerMs);
   } else {
     updateRowSpans();  // Separate columns.
     placeLaunchButton(selectedRow());
@@ -208,7 +231,7 @@ void StageListView::initiateBatchAnimationFrameRendering() {
   }
 
   m_model->updateBatchProcessingAnimation(selectedRow, m_batchAnimationPixmaps[m_curBatchAnimationFrame]);
-  if (++m_curBatchAnimationFrame == (int) m_batchAnimationPixmaps.size()) {
+  if (std::cmp_equal(++m_curBatchAnimationFrame, m_batchAnimationPixmaps.size())) {
     m_curBatchAnimationFrame = 0;
   }
 }
@@ -298,7 +321,7 @@ int StageListView::selectedRow() const {
 /*========================= StageListView::Model ======================*/
 
 StageListView::Model::Model(QObject* parent, std::shared_ptr<StageSequence> stages)
-    : QAbstractTableModel(parent), m_stages(std::move(stages)), m_curSelectedRow(0) {
+    : QAbstractTableModel(parent), m_stages(std::move(stages)) {
   assert(m_stages);
 }
 
@@ -335,7 +358,7 @@ QVariant StageListView::Model::data(const QModelIndex& index, const int role) co
       }
     }
   }
-  return QVariant();
+  return {};
 }
 
 /*================= StageListView::LeftColDelegate ===================*/
@@ -366,7 +389,7 @@ void StageListView::RightColDelegate::paint(QPainter* painter,
 
   const QVariant var(index.data(Qt::UserRole));
   if (!var.isNull()) {
-    const QPixmap pixmap(var.value<QPixmap>());
+    const auto pixmap(var.value<QPixmap>());
     if (!pixmap.isNull()) {
       QRect r(pixmap.rect());
       r.moveCenter(option.rect.center());

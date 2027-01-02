@@ -4,10 +4,15 @@
 #include "Params.h"
 
 #include <QDomDocument>
+#include <utility>
+
+#include "AutoManualMode.h"
+#include "Dependencies.h"
+#include "PageLayout.h"
 
 namespace page_split {
-Params::Params(const PageLayout& layout, const Dependencies& deps, const AutoManualMode splitLineMode)
-    : m_layout(layout), m_deps(deps), m_splitLineMode(splitLineMode) {}
+Params::Params(PageLayout layout, const Dependencies& deps, const AutoManualMode splitLineMode)
+    : m_layout(std::move(layout)), m_deps(deps), m_splitLineMode(splitLineMode) {}
 
 Params::Params(const QDomElement& el)
     : m_layout(el.namedItem("pages").toElement()),

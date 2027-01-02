@@ -18,6 +18,11 @@ class ImageViewInfoProvider : private NonCopyable {
  public:
   explicit ImageViewInfoProvider(const Dpi& dpi);
 
+  ImageViewInfoProvider(const ImageViewInfoProvider&) = delete;
+  ImageViewInfoProvider& operator=(const ImageViewInfoProvider&) = delete;
+  ImageViewInfoProvider(ImageViewInfoProvider&&) = delete;
+  ImageViewInfoProvider& operator=(ImageViewInfoProvider&&) = delete;
+
   ~ImageViewInfoProvider();
 
   void addListener(ImageViewInfoListener* listener);

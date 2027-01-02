@@ -3,14 +3,19 @@
 
 #include "PageInfo.h"
 
+#include <utility>
+
+#include "ImageMetadata.h"
+#include "PageId.h"
+
 PageInfo::PageInfo() : m_imageSubPages(0), m_leftHalfRemoved(false), m_rightHalfRemoved(false) {}
 
-PageInfo::PageInfo(const PageId& pageId,
+PageInfo::PageInfo(PageId pageId,
                    const ImageMetadata& metadata,
                    int imageSubPages,
                    bool leftHalfRemoved,
                    bool rightHalfRemoved)
-    : m_pageId(pageId),
+    : m_pageId(std::move(pageId)),
       m_metadata(metadata),
       m_imageSubPages(imageSubPages),
       m_leftHalfRemoved(leftHalfRemoved),

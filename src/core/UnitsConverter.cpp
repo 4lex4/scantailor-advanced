@@ -3,7 +3,16 @@
 
 #include "UnitsConverter.h"
 
+#include <QTransform>
+
 #include "Dpm.h"
+#include "Units.h"
+
+namespace {
+constexpr double kMillimetresPerMeter{ 1000.0 };
+constexpr double kCentimetresPerMeter{ 100.0 };
+constexpr double kMillimetresPerCentimetre{ 10.0 };
+}  // namespace
 
 UnitsConverter::UnitsConverter(const Dpi& dpi) : m_dpi(dpi) {}
 
@@ -12,17 +21,17 @@ void UnitsConverter::convert(double& horizontalValue, double& verticalValue, Uni
     return;
   }
 
-  auto dpm = Dpm(m_dpi);
+  const auto dpm = Dpm(m_dpi);
   switch (fromUnits) {
     case Units::PIXELS:
       switch (toUnits) {
         case Units::MILLIMETRES:
-          horizontalValue = horizontalValue / dpm.horizontal() * 1000.;
-          verticalValue = verticalValue / dpm.vertical() * 1000.;
+          horizontalValue = horizontalValue / dpm.horizontal() * kMillimetresPerMeter;
+          verticalValue = verticalValue / dpm.vertical() * kMillimetresPerMeter;
           break;
         case Units::CENTIMETRES:
-          horizontalValue = horizontalValue / dpm.horizontal() * 100.;
-          verticalValue = verticalValue / dpm.vertical() * 100.;
+          horizontalValue = horizontalValue / dpm.horizontal() * kCentimetresPerMeter;
+          verticalValue = verticalValue / dpm.vertical() * kCentimetresPerMeter;
           break;
         case Units::INCHES:
           horizontalValue /= m_dpi.horizontal();
@@ -35,16 +44,16 @@ void UnitsConverter::convert(double& horizontalValue, double& verticalValue, Uni
     case Units::MILLIMETRES:
       switch (toUnits) {
         case Units::PIXELS:
-          horizontalValue = horizontalValue / 1000. * dpm.horizontal();
-          verticalValue = verticalValue / 1000. * dpm.vertical();
+          horizontalValue = horizontalValue / kMillimetresPerMeter * dpm.horizontal();
+          verticalValue = verticalValue / kMillimetresPerMeter * dpm.vertical();
           break;
         case Units::CENTIMETRES:
-          horizontalValue = horizontalValue / 10.;
-          verticalValue = verticalValue / 10.;
+          horizontalValue = horizontalValue / kMillimetresPerCentimetre;
+          verticalValue = verticalValue / kMillimetresPerCentimetre;
           break;
         case Units::INCHES:
-          horizontalValue = horizontalValue / 1000. * dpm.horizontal() / m_dpi.horizontal();
-          verticalValue = verticalValue / 1000. * dpm.vertical() / m_dpi.vertical();
+          horizontalValue = horizontalValue / kMillimetresPerMeter * dpm.horizontal() / m_dpi.horizontal();
+          verticalValue = verticalValue / kMillimetresPerMeter * dpm.vertical() / m_dpi.vertical();
           break;
         default:
           break;
@@ -53,16 +62,16 @@ void UnitsConverter::convert(double& horizontalValue, double& verticalValue, Uni
     case Units::CENTIMETRES:
       switch (toUnits) {
         case Units::PIXELS:
-          horizontalValue = horizontalValue / 100. * dpm.horizontal();
-          verticalValue = verticalValue / 100. * dpm.vertical();
+          horizontalValue = horizontalValue / kCentimetresPerMeter * dpm.horizontal();
+          verticalValue = verticalValue / kCentimetresPerMeter * dpm.vertical();
           break;
         case Units::MILLIMETRES:
-          horizontalValue = horizontalValue * 10.;
-          verticalValue = verticalValue * 10.;
+          horizontalValue = horizontalValue * kMillimetresPerCentimetre;
+          verticalValue = verticalValue * kMillimetresPerCentimetre;
           break;
         case Units::INCHES:
-          horizontalValue = horizontalValue / 100. * dpm.horizontal() / m_dpi.horizontal();
-          verticalValue = verticalValue / 100. * dpm.vertical() / m_dpi.vertical();
+          horizontalValue = horizontalValue / kCentimetresPerMeter * dpm.horizontal() / m_dpi.horizontal();
+          verticalValue = verticalValue / kCentimetresPerMeter * dpm.vertical() / m_dpi.vertical();
           break;
         default:
           break;
@@ -75,12 +84,12 @@ void UnitsConverter::convert(double& horizontalValue, double& verticalValue, Uni
           verticalValue *= m_dpi.vertical();
           break;
         case Units::MILLIMETRES:
-          horizontalValue = horizontalValue * m_dpi.horizontal() / dpm.horizontal() * 1000.;
-          verticalValue = verticalValue * m_dpi.vertical() / dpm.vertical() * 1000.;
+          horizontalValue = horizontalValue * m_dpi.horizontal() / dpm.horizontal() * kMillimetresPerMeter;
+          verticalValue = verticalValue * m_dpi.vertical() / dpm.vertical() * kMillimetresPerMeter;
           break;
         case Units::CENTIMETRES:
-          horizontalValue = horizontalValue * m_dpi.horizontal() / dpm.horizontal() * 100.;
-          verticalValue = verticalValue * m_dpi.vertical() / dpm.vertical() * 100.;
+          horizontalValue = horizontalValue * m_dpi.horizontal() / dpm.horizontal() * kCentimetresPerMeter;
+          verticalValue = verticalValue * m_dpi.vertical() / dpm.vertical() * kCentimetresPerMeter;
           break;
         default:
           break;

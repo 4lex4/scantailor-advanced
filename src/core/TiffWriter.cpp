@@ -5,20 +5,101 @@
 
 #include <Constants.h>
 #include <Grayscale.h>
+#include <imageproc/ImageBits.h>
+#include <tiff.h>
 #include <tiffio.h>
 
 #include <QDebug>
+#include <QImage>
+#include <QList>
+#include <QRgb>
 #include <QtCore/QFile>
+#include <array>
 #include <cassert>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <utility>
+#include <vector>
 
 #include "ApplicationSettings.h"
 #include "Dpm.h"
 
+namespace {
+constexpr double kMetersToCm{0.01};
+constexpr double kDpiRoundTolerance{0.02};
+constexpr uint16_t kBitsPerByte{8};
+constexpr uint32_t kOpaqueWhite{0xffffffffU};
+constexpr uint32_t kOpaqueBlack{0xff000000U};
+constexpr int kTiffColorMax{0xFFFF};
+constexpr int kColorRoundBias{128};
+constexpr int kMaxByteValue{255};
+constexpr unsigned kAlphaShift{24U};
+constexpr unsigned kRedShift{16U};
+constexpr unsigned kGreenShift{8U};
+
+template <typename... Args>
+int tiffSetField(TIFF* handle, uint32_t tag, Args&&... args) {
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
+  return TIFFSetField(handle, tag, std::forward<Args>(args)...);
+}
+
+tsize_t deviceRead([[maybe_unused]] thandle_t context, [[maybe_unused]] tdata_t data, [[maybe_unused]] tsize_t size) {
+  // Not implemented.
+  return 0;
+}
+
+tsize_t deviceWrite(thandle_t context, tdata_t data, tsize_t size) {
+  auto* dev = static_cast<QIODevice*>(context);
+  return static_cast<tsize_t>(dev->write(static_cast<char*>(data), size));
+}
+
+toff_t deviceSeek(thandle_t context, toff_t offset, int whence) {
+  auto* dev = static_cast<QIODevice*>(context);
+
+  switch (whence) {
+    case SEEK_SET:
+      dev->seek(offset);
+      break;
+    case SEEK_CUR:
+      dev->seek(dev->pos() + offset);
+      break;
+    case SEEK_END:
+      dev->seek(dev->size() + offset);
+      break;
+    default:
+      break;
+  }
+  return dev->pos();
+}
+
+int deviceClose(thandle_t context) {
+  auto* dev = static_cast<QIODevice*>(context);
+  dev->close();
+  return 0;
+}
+
+toff_t deviceSize(thandle_t context) {
+  const auto* dev = static_cast<const QIODevice*>(context);
+  return dev->size();
+}
+
+int deviceMap(thandle_t, tdata_t*, toff_t*) {
+  // Not implemented.
+  return 0;
+}
+
+void deviceUnmap(thandle_t, tdata_t, toff_t) {
+  // Not implemented.
+}
+}  // namespace
+
 /**
  * m_reverseBitsLUT[byte] gives the same byte, but with bit order reversed.
  */
-const uint8_t TiffWriter::m_reverseBitsLUT[256]
+const std::array<uint8_t, 256> TiffWriter::m_reverseBitsLUT
     = {0x00, 0x80, 0x40, 0xc0, 0x20, 0xa0, 0x60, 0xe0, 0x10, 0x90, 0x50, 0xd0, 0x30, 0xb0, 0x70, 0xf0, 0x08, 0x88, 0x48,
        0xc8, 0x28, 0xa8, 0x68, 0xe8, 0x18, 0x98, 0x58, 0xd8, 0x38, 0xb8, 0x78, 0xf8, 0x04, 0x84, 0x44, 0xc4, 0x24, 0xa4,
        0x64, 0xe4, 0x14, 0x94, 0x54, 0xd4, 0x34, 0xb4, 0x74, 0xf4, 0x0c, 0x8c, 0x4c, 0xcc, 0x2c, 0xac, 0x6c, 0xec, 0x1c,
@@ -39,67 +120,23 @@ class TiffWriter::TiffHandle {
  public:
   explicit TiffHandle(TIFF* handle) : m_handle(handle) {}
 
+  TiffHandle(const TiffHandle&) = delete;
+  TiffHandle& operator=(const TiffHandle&) = delete;
+  TiffHandle(TiffHandle&&) = delete;
+  TiffHandle& operator=(TiffHandle&&) = delete;
+
   ~TiffHandle() {
     if (m_handle) {
       TIFFClose(m_handle);
     }
   }
 
-  TIFF* handle() const { return m_handle; }
+  [[nodiscard]] TIFF* handle() const { return m_handle; }
 
  private:
   TIFF* m_handle;
 };
 
-
-static tsize_t deviceRead([[maybe_unused]] thandle_t context, [[maybe_unused]] tdata_t data, [[maybe_unused]] tsize_t size) {
-  // Not implemented.
-  return 0;
-}
-
-static tsize_t deviceWrite(thandle_t context, tdata_t data, tsize_t size) {
-  auto* dev = (QIODevice*) context;
-  return (tsize_t) dev->write(static_cast<char*>(data), size);
-}
-
-static toff_t deviceSeek(thandle_t context, toff_t offset, int whence) {
-  auto* dev = (QIODevice*) context;
-
-  switch (whence) {
-    case SEEK_SET:
-      dev->seek(offset);
-      break;
-    case SEEK_CUR:
-      dev->seek(dev->pos() + offset);
-      break;
-    case SEEK_END:
-      dev->seek(dev->size() + offset);
-      break;
-    default:
-      break;
-  }
-  return dev->pos();
-}
-
-static int deviceClose(thandle_t context) {
-  auto* dev = (QIODevice*) context;
-  dev->close();
-  return 0;
-}
-
-static toff_t deviceSize(thandle_t context) {
-  auto* dev = (QIODevice*) context;
-  return dev->size();
-}
-
-static int deviceMap(thandle_t, tdata_t*, toff_t*) {
-  // Not implemented.
-  return 0;
-}
-
-static void deviceUnmap(thandle_t, tdata_t, toff_t) {
-  // Not implemented.
-}
 
 bool TiffWriter::writeImage(const QString& filePath, const QImage& image) {
   if (image.isNull()) {
@@ -130,7 +167,7 @@ bool TiffWriter::writeImage(QIODevice& device, const QImage& image) {
     return false;
   }
 
-  TiffHandle tif(TIFFClientOpen(
+  const TiffHandle tif(TIFFClientOpen(
       // Libtiff seems to be buggy with L or H flags,
       // so we use B.
       "file", "wBm", &device, &deviceRead, &deviceWrite, &deviceSeek, &deviceClose, &deviceSize, &deviceMap,
@@ -139,10 +176,10 @@ bool TiffWriter::writeImage(QIODevice& device, const QImage& image) {
     return false;
   }
 
-  TIFFSetField(tif.handle(), TIFFTAG_IMAGEWIDTH, uint32_t(image.width()));
-  TIFFSetField(tif.handle(), TIFFTAG_IMAGELENGTH, uint32_t(image.height()));
-  TIFFSetField(tif.handle(), TIFFTAG_SAMPLEFORMAT, SAMPLEFORMAT_UINT);
-  TIFFSetField(tif.handle(), TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
+  tiffSetField(tif.handle(), TIFFTAG_IMAGEWIDTH, static_cast<uint32_t>(image.width()));
+  tiffSetField(tif.handle(), TIFFTAG_IMAGELENGTH, static_cast<uint32_t>(image.height()));
+  tiffSetField(tif.handle(), TIFFTAG_SAMPLEFORMAT, SAMPLEFORMAT_UINT);
+  tiffSetField(tif.handle(), TIFFTAG_PLANARCONFIG, PLANARCONFIG_CONTIG);
   setDpm(tif, Dpm(image));
 
   switch (image.format()) {
@@ -169,8 +206,8 @@ void TiffWriter::setDpm(const TiffHandle& tif, const Dpm& dpm) {
     return;
   }
 
-  auto xres = static_cast<float>(0.01 * dpm.horizontal());  // cm
-  auto yres = static_cast<float>(0.01 * dpm.vertical());    // cm
+  auto xres = static_cast<float>(kMetersToCm * dpm.horizontal());  // cm
+  auto yres = static_cast<float>(kMetersToCm * dpm.vertical());    // cm
   uint16_t unit = RESUNIT_CENTIMETER;
 
   // If we have a round (or almost round) DPI, then
@@ -179,21 +216,21 @@ void TiffWriter::setDpm(const TiffHandle& tif, const Dpm& dpm) {
   const double ydpi = dpm.vertical() * DPM2DPI;
   const double roundedXdpi = std::floor(xdpi + 0.5);
   const double roundedYdpi = std::floor(ydpi + 0.5);
-  if ((std::fabs(xdpi - roundedXdpi) < 0.02) && (std::fabs(ydpi - roundedYdpi) < 0.02)) {
-    xres = (float) roundedXdpi;
-    yres = (float) roundedYdpi;
+  if ((std::fabs(xdpi - roundedXdpi) < kDpiRoundTolerance) && (std::fabs(ydpi - roundedYdpi) < kDpiRoundTolerance)) {
+    xres = static_cast<float>(roundedXdpi);
+    yres = static_cast<float>(roundedYdpi);
     unit = RESUNIT_INCH;
   }
 
-  TIFFSetField(tif.handle(), TIFFTAG_XRESOLUTION, xres);
-  TIFFSetField(tif.handle(), TIFFTAG_YRESOLUTION, yres);
-  TIFFSetField(tif.handle(), TIFFTAG_RESOLUTIONUNIT, unit);
+  tiffSetField(tif.handle(), TIFFTAG_XRESOLUTION, xres);
+  tiffSetField(tif.handle(), TIFFTAG_YRESOLUTION, yres);
+  tiffSetField(tif.handle(), TIFFTAG_RESOLUTIONUNIT, unit);
 }
 
 bool TiffWriter::writeBitonalOrIndexed8Image(const TiffHandle& tif, const QImage& image) {
-  TIFFSetField(tif.handle(), TIFFTAG_SAMPLESPERPIXEL, uint16_t(1));
+  tiffSetField(tif.handle(), TIFFTAG_SAMPLESPERPIXEL, static_cast<uint16_t>(1));
 
-  uint16_t bitsPerSample = 8;
+  uint16_t bitsPerSample = kBitsPerByte;
   uint16_t photometric = PHOTOMETRIC_PALETTE;
   if (image.isGrayscale()) {
     photometric = PHOTOMETRIC_MINISBLACK;
@@ -211,9 +248,9 @@ bool TiffWriter::writeBitonalOrIndexed8Image(const TiffHandle& tif, const QImage
         // use a palette for black and white images.
         const uint32_t c0 = image.color(0);
         const uint32_t c1 = image.color(1);
-        if ((c0 == 0xffffffff) && (c1 == 0xff000000)) {
+        if ((c0 == kOpaqueWhite) && (c1 == kOpaqueBlack)) {
           photometric = PHOTOMETRIC_MINISWHITE;
-        } else if ((c0 == 0xff000000) && (c1 == 0xffffffff)) {
+        } else if ((c0 == kOpaqueBlack) && (c1 == kOpaqueWhite)) {
           photometric = PHOTOMETRIC_MINISBLACK;
         }
       }
@@ -222,18 +259,19 @@ bool TiffWriter::writeBitonalOrIndexed8Image(const TiffHandle& tif, const QImage
   }
 
   if (image.format() == QImage::Format_Indexed8) {
-    TIFFSetField(tif.handle(), TIFFTAG_COMPRESSION,
-                 uint16_t(ApplicationSettings::getInstance().getTiffColorCompression()));
+    tiffSetField(tif.handle(), TIFFTAG_COMPRESSION,
+                 static_cast<uint16_t>(ApplicationSettings::getInstance().getTiffColorCompression()));
   } else {
-    TIFFSetField(tif.handle(), TIFFTAG_COMPRESSION, uint16_t(ApplicationSettings::getInstance().getTiffBwCompression()));
+    tiffSetField(tif.handle(), TIFFTAG_COMPRESSION,
+                 static_cast<uint16_t>(ApplicationSettings::getInstance().getTiffBwCompression()));
   }
 
-  TIFFSetField(tif.handle(), TIFFTAG_BITSPERSAMPLE, bitsPerSample);
-  TIFFSetField(tif.handle(), TIFFTAG_PHOTOMETRIC, photometric);
+  tiffSetField(tif.handle(), TIFFTAG_BITSPERSAMPLE, bitsPerSample);
+  tiffSetField(tif.handle(), TIFFTAG_PHOTOMETRIC, photometric);
 
   if (photometric == PHOTOMETRIC_PALETTE) {
-    const int numColors = 1 << bitsPerSample;
-    QVector<QRgb> colorTable(image.colorTable());
+    const int numColors = static_cast<int>(1U << bitsPerSample);
+    QList<QRgb> colorTable(image.colorTable());
     if (colorTable.size() > numColors) {
       colorTable.resize(numColors);
     }
@@ -242,11 +280,11 @@ bool TiffWriter::writeBitonalOrIndexed8Image(const TiffHandle& tif, const QImage
     std::vector<uint16_t> pb(numColors, 0);
     for (int i = 0; i < colorTable.size(); ++i) {
       const QRgb rgb = colorTable[i];
-      pr[i] = static_cast<unsigned short>((0xFFFF * qRed(rgb) + 128) / 255);
-      pg[i] = static_cast<unsigned short>((0xFFFF * qGreen(rgb) + 128) / 255);
-      pb[i] = static_cast<unsigned short>((0xFFFF * qBlue(rgb) + 128) / 255);
+      pr[i] = static_cast<unsigned short>((kTiffColorMax * qRed(rgb) + kColorRoundBias) / kMaxByteValue);
+      pg[i] = static_cast<unsigned short>((kTiffColorMax * qGreen(rgb) + kColorRoundBias) / kMaxByteValue);
+      pb[i] = static_cast<unsigned short>((kTiffColorMax * qBlue(rgb) + kColorRoundBias) / kMaxByteValue);
     }
-    TIFFSetField(tif.handle(), TIFFTAG_COLORMAP, &pr[0], &pg[0], &pb[0]);
+    tiffSetField(tif.handle(), TIFFTAG_COLORMAP, pr.data(), pg.data(), pb.data());
   }
 
   if (image.format() == QImage::Format_Indexed8) {
@@ -263,30 +301,33 @@ bool TiffWriter::writeBitonalOrIndexed8Image(const TiffHandle& tif, const QImage
 bool TiffWriter::writeRGB32Image(const TiffHandle& tif, const QImage& image) {
   assert(image.format() == QImage::Format_RGB32);
 
-  TIFFSetField(tif.handle(), TIFFTAG_SAMPLESPERPIXEL, uint16_t(3));
-  TIFFSetField(tif.handle(), TIFFTAG_COMPRESSION, uint16_t(ApplicationSettings::getInstance().getTiffColorCompression()));
-  TIFFSetField(tif.handle(), TIFFTAG_BITSPERSAMPLE, uint16_t(8));
-  TIFFSetField(tif.handle(), TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
+  tiffSetField(tif.handle(), TIFFTAG_SAMPLESPERPIXEL, static_cast<uint16_t>(3));
+  tiffSetField(tif.handle(), TIFFTAG_COMPRESSION,
+               static_cast<uint16_t>(ApplicationSettings::getInstance().getTiffColorCompression()));
+  tiffSetField(tif.handle(), TIFFTAG_BITSPERSAMPLE, kBitsPerByte);
+  tiffSetField(tif.handle(), TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
 
   const int width = image.width();
   const int height = image.height();
 
-  std::vector<uint8_t> tmpLine(width * 3);
+  std::vector<uint8_t> tmpLine(static_cast<std::size_t>(width) * 3);
+  const auto* srcPixels = imageproc::pixelData<uint32_t>(image);
+  const int srcStride = image.bytesPerLine() / static_cast<int>(sizeof(uint32_t));
 
   // Libtiff expects "RR GG BB" sequences regardless of CPU byte order.
 
   for (int y = 0; y < height; ++y) {
-    const auto* pSrc = (const uint32_t*) image.scanLine(y);
-    uint8_t* pDst = &tmpLine[0];
+    const uint32_t* pSrc = srcPixels + (static_cast<std::ptrdiff_t>(y) * srcStride);
+    uint8_t* pDst = tmpLine.data();
     for (int x = 0; x < width; ++x) {
       const uint32_t ARGB = *pSrc;
-      pDst[0] = static_cast<uint8_t>(ARGB >> 16);
-      pDst[1] = static_cast<uint8_t>(ARGB >> 8);
+      pDst[0] = static_cast<uint8_t>(ARGB >> kRedShift);
+      pDst[1] = static_cast<uint8_t>(ARGB >> kGreenShift);
       pDst[2] = static_cast<uint8_t>(ARGB);
       ++pSrc;
       pDst += 3;
     }
-    if (TIFFWriteScanline(tif.handle(), &tmpLine[0], y) == -1) {
+    if (TIFFWriteScanline(tif.handle(), tmpLine.data(), y) == -1) {
       return false;
     }
   }
@@ -296,31 +337,34 @@ bool TiffWriter::writeRGB32Image(const TiffHandle& tif, const QImage& image) {
 bool TiffWriter::writeARGB32Image(const TiffHandle& tif, const QImage& image) {
   assert(image.format() == QImage::Format_ARGB32);
 
-  TIFFSetField(tif.handle(), TIFFTAG_SAMPLESPERPIXEL, uint16_t(4));
-  TIFFSetField(tif.handle(), TIFFTAG_COMPRESSION, uint16_t(ApplicationSettings::getInstance().getTiffColorCompression()));
-  TIFFSetField(tif.handle(), TIFFTAG_BITSPERSAMPLE, uint16_t(8));
-  TIFFSetField(tif.handle(), TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
+  tiffSetField(tif.handle(), TIFFTAG_SAMPLESPERPIXEL, static_cast<uint16_t>(4));
+  tiffSetField(tif.handle(), TIFFTAG_COMPRESSION,
+               static_cast<uint16_t>(ApplicationSettings::getInstance().getTiffColorCompression()));
+  tiffSetField(tif.handle(), TIFFTAG_BITSPERSAMPLE, kBitsPerByte);
+  tiffSetField(tif.handle(), TIFFTAG_PHOTOMETRIC, PHOTOMETRIC_RGB);
 
   const int width = image.width();
   const int height = image.height();
 
-  std::vector<uint8_t> tmpLine(width * 4);
+  std::vector<uint8_t> tmpLine(static_cast<std::size_t>(width) * 4);
+  const auto* srcPixels = imageproc::pixelData<uint32_t>(image);
+  const int srcStride = image.bytesPerLine() / static_cast<int>(sizeof(uint32_t));
 
   // Libtiff expects "RR GG BB AA" sequences regardless of CPU byte order.
 
   for (int y = 0; y < height; ++y) {
-    const auto* pSrc = (const uint32_t*) image.scanLine(y);
-    uint8_t* pDst = &tmpLine[0];
+    const uint32_t* pSrc = srcPixels + (static_cast<std::ptrdiff_t>(y) * srcStride);
+    uint8_t* pDst = tmpLine.data();
     for (int x = 0; x < width; ++x) {
       const uint32_t ARGB = *pSrc;
-      pDst[0] = static_cast<uint8_t>(ARGB >> 16);
-      pDst[1] = static_cast<uint8_t>(ARGB >> 8);
+      pDst[0] = static_cast<uint8_t>(ARGB >> kRedShift);
+      pDst[1] = static_cast<uint8_t>(ARGB >> kGreenShift);
       pDst[2] = static_cast<uint8_t>(ARGB);
-      pDst[3] = static_cast<uint8_t>(ARGB >> 24);
+      pDst[3] = static_cast<uint8_t>(ARGB >> kAlphaShift);
       ++pSrc;
       pDst += 4;
     }
-    if (TIFFWriteScanline(tif.handle(), &tmpLine[0], y) == -1) {
+    if (TIFFWriteScanline(tif.handle(), tmpLine.data(), y) == -1) {
       return false;
     }
   }
@@ -338,8 +382,8 @@ bool TiffWriter::write8bitLines(const TiffHandle& tif, const QImage& image) {
 
   for (int y = 0; y < height; ++y) {
     const uint8_t* srcLine = image.scanLine(y);
-    memcpy(&tmpLine[0], srcLine, tmpLine.size());
-    if (TIFFWriteScanline(tif.handle(), &tmpLine[0], y) == -1) {
+    std::memcpy(tmpLine.data(), srcLine, tmpLine.size());
+    if (TIFFWriteScanline(tif.handle(), tmpLine.data(), y) == -1) {
       return false;
     }
   }
@@ -357,8 +401,8 @@ bool TiffWriter::writeBinaryLinesAsIs(const TiffHandle& tif, const QImage& image
 
   for (int y = 0; y < height; ++y) {
     const uint8_t* srcLine = image.scanLine(y);
-    memcpy(&tmpLine[0], srcLine, bpl);
-    if (TIFFWriteScanline(tif.handle(), &tmpLine[0], y) == -1) {
+    std::memcpy(tmpLine.data(), srcLine, bpl);
+    if (TIFFWriteScanline(tif.handle(), tmpLine.data(), y) == -1) {
       return false;
     }
   }
@@ -377,7 +421,7 @@ bool TiffWriter::writeBinaryLinesReversed(const TiffHandle& tif, const QImage& i
     for (int i = 0; i < bpl; ++i) {
       tmpLine[i] = m_reverseBitsLUT[srcLine[i]];
     }
-    if (TIFFWriteScanline(tif.handle(), &tmpLine[0], y) == -1) {
+    if (TIFFWriteScanline(tif.handle(), tmpLine.data(), y) == -1) {
       return false;
     }
   }

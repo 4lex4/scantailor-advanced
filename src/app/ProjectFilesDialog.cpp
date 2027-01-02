@@ -583,7 +583,7 @@ ProjectFilesDialog::FileList::LoadStatus ProjectFilesDialog::FileList::loadNextF
 
   LoadStatus status;
 
-  if (st == ImageMetadataLoader::LOADED) {
+  if (st == ImageMetadataLoader::Status::LOADED) {
     status = LOAD_OK;
     item.perPageMetadata().swap(perPageMetadata);
     item.setStatus(Item::STATUS_LOAD_OK);

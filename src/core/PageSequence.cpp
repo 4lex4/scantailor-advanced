@@ -3,6 +3,13 @@
 
 #include "PageSequence.h"
 
+#include <cstddef>
+#include <set>
+#include <vector>
+
+#include "PageId.h"
+#include "PageInfo.h"
+
 void PageSequence::append(const PageInfo& pageInfo) {
   m_pages.push_back(pageInfo);
 }
@@ -15,7 +22,7 @@ const PageInfo& PageSequence::pageAt(const size_t idx) const {
   return m_pages.at(idx);  // may throw
 }
 
-const PageInfo& PageSequence::pageAt(const PageId page) const {
+const PageInfo& PageSequence::pageAt(const PageId& page) const {
   auto it(m_pages.begin());
   const auto end(m_pages.end());
   for (; it != end && it->id() != page; ++it) {
@@ -70,7 +77,7 @@ std::set<PageId> PageSequence::selectEveryOther(const PageId& base) const {
   const int baseIdx = static_cast<int>(it - m_pages.begin());
   int idx = 0;
   for (const PageInfo& pageInfo : m_pages) {
-    if (((idx - baseIdx) & 1) == 0) {
+    if (((idx - baseIdx) % 2) == 0) {
       selection.insert(pageInfo.id());
     }
     ++idx;

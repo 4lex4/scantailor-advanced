@@ -4,12 +4,22 @@
 #include "Despeckle.h"
 
 #include <BinaryImage.h>
+#include <Connectivity.h>
 #include <ConnectivityMap.h>
 
 #include <QDebug>
 #include <QImage>
+#include <QtNumeric>
+#include <algorithm>
+#include <array>
+#include <cassert>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 #include "DebugImages.h"
 #include "Dpi.h"
@@ -43,8 +53,33 @@ namespace {
  * Keep in mind that we actually operate on squared distances,
  * so we don't need to take that square root.
  */
-const int VERTICAL_SCALE = 2;
-const int VERTICAL_SCALE_SQ = VERTICAL_SCALE * VERTICAL_SCALE;
+constexpr int kVerticalScale{ 2 };
+constexpr int kVerticalScaleSq{ kVerticalScale * kVerticalScale };
+
+constexpr double kReferenceDpi{ 300.0 };
+
+constexpr double kCautiousParentWeight{ 0.125 };
+constexpr double kCautiousDistFactor{ 10.0 };
+constexpr int kCautiousBigObjectThreshold{ 7 };
+
+constexpr double kNormalParentWeight{ 0.175 };
+constexpr double kNormalDistFactor{ 6.5 };
+constexpr int kNormalBigObjectThreshold{ 12 };
+
+constexpr double kAggressiveParentWeight{ 0.225 };
+constexpr double kAggressiveDistFactor{ 3.5 };
+constexpr int kAggressiveBigObjectThreshold{ 17 };
+
+constexpr double kLevelParentWeightSlope{ 0.05 };
+constexpr double kLevelParentWeightOffset{ 0.075 };
+constexpr double kLevelDistQuadraticCoef{ 0.25 };
+constexpr double kLevelDistLinearCoef{ 4.25 };
+constexpr double kLevelDistConstCoef{ 14.0 };
+constexpr double kLevelBigObjectSlope{ 5.0 };
+constexpr double kLevelBigObjectOffset{ 2.0 };
+
+constexpr unsigned int kBitsPerWordShift{ 5U };
+constexpr unsigned int kBitsPerWordMask{ 31U };
 
 struct Settings {
   /**
@@ -76,27 +111,27 @@ Settings Settings::get(const Despeckle::Level level, const Dpi& dpi) {
   Settings settings{};
 
   const int minDpi = std::min(dpi.horizontal(), dpi.vertical());
-  const double dpiFactor = minDpi / 300.0;
+  const double dpiFactor = minDpi / kReferenceDpi;
   // To silence compiler's warnings.
   settings.minRelativeParentWeight = 0;
   settings.pixelsToSqDist = 0;
   settings.bigObjectThreshold = 0;
 
   switch (level) {
-    case Despeckle::CAUTIOUS:
-      settings.minRelativeParentWeight = 0.125 * dpiFactor;
-      settings.pixelsToSqDist = static_cast<uint32_t>(std::pow(10.0, 2));
-      settings.bigObjectThreshold = qRound(7 * dpiFactor);
+    case Despeckle::Level::CAUTIOUS:
+      settings.minRelativeParentWeight = kCautiousParentWeight * dpiFactor;
+      settings.pixelsToSqDist = static_cast<uint32_t>(std::pow(kCautiousDistFactor, 2));
+      settings.bigObjectThreshold = qRound(kCautiousBigObjectThreshold * dpiFactor);
       break;
-    case Despeckle::NORMAL:
-      settings.minRelativeParentWeight = 0.175 * dpiFactor;
-      settings.pixelsToSqDist = static_cast<uint32_t>(std::pow(6.5, 2));
-      settings.bigObjectThreshold = qRound(12 * dpiFactor);
+    case Despeckle::Level::NORMAL:
+      settings.minRelativeParentWeight = kNormalParentWeight * dpiFactor;
+      settings.pixelsToSqDist = static_cast<uint32_t>(std::pow(kNormalDistFactor, 2));
+      settings.bigObjectThreshold = qRound(kNormalBigObjectThreshold * dpiFactor);
       break;
-    case Despeckle::AGGRESSIVE:
-      settings.minRelativeParentWeight = 0.225 * dpiFactor;
-      settings.pixelsToSqDist = static_cast<uint32_t>(std::pow(3.5, 2));
-      settings.bigObjectThreshold = qRound(17 * dpiFactor);
+    case Despeckle::Level::AGGRESSIVE:
+      settings.minRelativeParentWeight = kAggressiveParentWeight * dpiFactor;
+      settings.pixelsToSqDist = static_cast<uint32_t>(std::pow(kAggressiveDistFactor, 2));
+      settings.bigObjectThreshold = qRound(kAggressiveBigObjectThreshold * dpiFactor);
       break;
   }
   return settings;
@@ -106,168 +141,168 @@ Settings Settings::get(const double level, const Dpi& dpi) {
   Settings settings{};
 
   const int minDpi = std::min(dpi.horizontal(), dpi.vertical());
-  const double dpiFactor = minDpi / 300.0;
+  const double dpiFactor = minDpi / kReferenceDpi;
 
-  settings.minRelativeParentWeight = (0.05 * level + 0.075) * dpiFactor;
-  settings.pixelsToSqDist = static_cast<uint32_t>(std::pow(0.25 * std::pow(level, 2) - 4.25 * level + 14, 2));
-  settings.bigObjectThreshold = qRound((5 * level + 2) * dpiFactor);
+  settings.minRelativeParentWeight = (kLevelParentWeightSlope * level + kLevelParentWeightOffset) * dpiFactor;
+  settings.pixelsToSqDist = static_cast<uint32_t>(
+      std::pow(kLevelDistQuadraticCoef * std::pow(level, 2) - kLevelDistLinearCoef * level + kLevelDistConstCoef, 2));
+  settings.bigObjectThreshold = qRound((kLevelBigObjectSlope * level + kLevelBigObjectOffset) * dpiFactor);
   return settings;
 }
 
-struct Component {
-  static const uint32_t ANCHORED_TO_BIG = uint32_t{1} << 31;
-  static const uint32_t ANCHORED_TO_SMALL = uint32_t{1} << 30;
-  static const uint32_t TAG_MASK = ANCHORED_TO_BIG | ANCHORED_TO_SMALL;
+class Component {
+ public:
+  static constexpr uint32_t kAnchoredToBig{ uint32_t{ 1 } << 31U };
+  static constexpr uint32_t kAnchoredToSmall{ uint32_t{ 1 } << 30U };
+  static constexpr uint32_t kTagMask{ kAnchoredToBig | kAnchoredToSmall };
 
+  [[nodiscard]] uint32_t numPixels() const { return m_numPixels; }
+
+  void incrementPixels() { ++m_numPixels; }
+
+  void setNumPixels(uint32_t count) { m_numPixels = count; }
+
+  [[nodiscard]] uint32_t anchoredToBig() const { return m_numPixels & kAnchoredToBig; }
+
+  void setAnchoredToBig() { m_numPixels |= kAnchoredToBig; }
+
+  [[nodiscard]] uint32_t anchoredToSmall() const { return m_numPixels & kAnchoredToSmall; }
+
+  void setAnchoredToSmall() { m_numPixels |= kAnchoredToSmall; }
+
+  [[nodiscard]] bool anchoredToSmallButNotBig() const { return (m_numPixels & kTagMask) == kAnchoredToSmall; }
+
+  void clearTags() { m_numPixels &= ~kTagMask; }
+
+ private:
   /**
    * Lower 30 bits: the number of pixels in the connected component.
    * Higher 2 bits: tags.
    */
-  uint32_t numPixels;
-
-  Component() : numPixels(0) {}
-
-  uint32_t anchoredToBig() const { return numPixels & ANCHORED_TO_BIG; }
-
-  void setAnchoredToBig() { numPixels |= ANCHORED_TO_BIG; }
-
-  uint32_t anchoredToSmall() const { return numPixels & ANCHORED_TO_SMALL; }
-
-  void setAnchoredToSmall() { numPixels |= ANCHORED_TO_SMALL; }
-
-  bool anchoredToSmallButNotBig() const { return (numPixels & TAG_MASK) == ANCHORED_TO_SMALL; }
-
-  void clearTags() { numPixels &= ~TAG_MASK; }
+  uint32_t m_numPixels{ 0 };
 };
 
-const uint32_t Component::ANCHORED_TO_BIG;
-const uint32_t Component::ANCHORED_TO_SMALL;
-const uint32_t Component::TAG_MASK;
+class BoundingBox {
+ public:
+  [[nodiscard]] int width() const { return m_right - m_left + 1; }
 
-struct BoundingBox {
-  int top;
-  int left;
-  int bottom;
-  int right;
-
-  BoundingBox() {
-    top = left = std::numeric_limits<int>::max();
-    bottom = right = std::numeric_limits<int>::min();
-  }
-
-  int width() const { return right - left + 1; }
-
-  int height() const { return bottom - top + 1; }
+  [[nodiscard]] int height() const { return m_bottom - m_top + 1; }
 
   void extend(int x, int y) {
-    top = std::min(top, y);
-    left = std::min(left, x);
-    bottom = std::max(bottom, y);
-    right = std::max(right, x);
+    m_top = std::min(m_top, y);
+    m_left = std::min(m_left, x);
+    m_bottom = std::max(m_bottom, y);
+    m_right = std::max(m_right, x);
   }
+
+ private:
+  int m_top{ std::numeric_limits<int>::max() };
+  int m_left{ std::numeric_limits<int>::max() };
+  int m_bottom{ std::numeric_limits<int>::min() };
+  int m_right{ std::numeric_limits<int>::min() };
 };
 
-struct Vector {
-  int16_t x;
-  int16_t y;
-};
+class Distance {
+ public:
+  constexpr Distance() = default;
+  constexpr Distance(int16_t xCoord, int16_t yCoord) : m_x(xCoord), m_y(yCoord) {}
 
-union Distance {
-  Vector vec;
-  uint32_t raw;
+  static constexpr Distance zero() { return { 0, 0 }; }
 
-  static Distance zero() {
-    Distance dist{};
-    dist.raw = 0;
-    return dist;
+  static constexpr Distance special() {
+    constexpr int16_t kMaxCoord{ std::numeric_limits<int16_t>::max() };
+    return { kMaxCoord, kMaxCoord };
   }
 
-  static Distance special() {
-    Distance dist{};
-    dist.vec.x = dist.vec.y = std::numeric_limits<int16_t>::max();
-    return dist;
+  bool operator==(const Distance& other) const = default;
+
+  [[nodiscard]] int16_t x() const { return m_x; }
+
+  [[nodiscard]] int16_t y() const { return m_y; }
+
+  void setX(int16_t xCoord) { m_x = xCoord; }
+
+  void decX() { --m_x; }
+
+  void incX() { ++m_x; }
+
+  void decY() { --m_y; }
+
+  void incY() { ++m_y; }
+
+  void reset(int xCoord) {
+    m_x = static_cast<int16_t>(std::numeric_limits<int16_t>::max() - xCoord);
+    m_y = 0;
   }
 
-  bool operator==(const Distance& other) const { return raw == other.raw; }
-
-  bool operator!=(const Distance& other) const { return raw != other.raw; }
-
-  void reset(int x) {
-    vec.x = static_cast<int16_t>(std::numeric_limits<int16_t>::max() - x);
-    vec.y = 0;
+  [[nodiscard]] uint32_t sqdist() const {
+    const int xVal = m_x;
+    const int yVal = m_y;
+    return static_cast<uint32_t>(xVal * xVal + kVerticalScaleSq * yVal * yVal);
   }
 
-  uint32_t sqdist() const {
-    const int x = vec.x;
-    const int y = vec.y;
-    return static_cast<uint32_t>(x * x + VERTICAL_SCALE_SQ * y * y);
-  }
+ private:
+  int16_t m_x{ 0 };
+  int16_t m_y{ 0 };
 };
 
 /**
  * \brief A bidirectional association between two connected components.
  */
-struct Connection {
-  uint32_t lesserLabel;
-  uint32_t greaterLabel;
+class Connection {
+ public:
+  Connection(uint32_t lbl1, uint32_t lbl2)
+      : m_lesserLabel(lbl1 < lbl2 ? lbl1 : lbl2), m_greaterLabel(lbl1 < lbl2 ? lbl2 : lbl1) {}
 
-  Connection(uint32_t lbl1, uint32_t lbl2) {
-    if (lbl1 < lbl2) {
-      lesserLabel = lbl1;
-      greaterLabel = lbl2;
-    } else {
-      lesserLabel = lbl2;
-      greaterLabel = lbl1;
-    }
-  }
+  [[nodiscard]] uint32_t lesserLabel() const { return m_lesserLabel; }
+
+  [[nodiscard]] uint32_t greaterLabel() const { return m_greaterLabel; }
 
   bool operator<(const Connection& rhs) const {
-    if (lesserLabel < rhs.lesserLabel) {
+    if (m_lesserLabel < rhs.m_lesserLabel) {
       return true;
-    } else if (lesserLabel > rhs.lesserLabel) {
+    } else if (m_lesserLabel > rhs.m_lesserLabel) {
       return false;
     } else {
-      return greaterLabel < rhs.greaterLabel;
+      return m_greaterLabel < rhs.m_greaterLabel;
     }
   }
 
   bool operator==(const Connection& other) const {
-    return (lesserLabel == other.lesserLabel) && (greaterLabel == other.greaterLabel);
+    return (m_lesserLabel == other.m_lesserLabel) && (m_greaterLabel == other.m_greaterLabel);
   }
 
   struct hash {
     std::size_t operator()(const Connection& connection) const noexcept {
-      return std::hash<int>()(connection.lesserLabel) ^ std::hash<int>()(connection.greaterLabel << 1);
+      return std::hash<uint32_t>()(connection.lesserLabel()) ^ (std::hash<uint32_t>()(connection.greaterLabel()) << 1U);
     }
   };
+
+ private:
+  uint32_t m_lesserLabel;
+  uint32_t m_greaterLabel;
 };
 
 /**
- * \brief A directional assiciation between two connected components.
+ * \brief A directional association between two connected components.
  */
-struct TargetSourceConn {
-  uint32_t target;
+class TargetSourceConn {
+ public:
+  TargetSourceConn(uint32_t tgt, uint32_t src) : m_target(tgt), m_source(src) {}
 
-  /**< The label of the target connected component. */
-  uint32_t source;
+  [[nodiscard]] uint32_t target() const { return m_target; }
 
-  /**< The label of the source connected component. */
-
-  TargetSourceConn(uint32_t tgt, uint32_t src) : target(tgt), source(src) {}
+  [[nodiscard]] uint32_t source() const { return m_source; }
 
   /**
    * The ordering is by target then source.  It's designed to be able
    * to quickly locate all associations involving a specific target.
    */
-  bool operator<(const TargetSourceConn& rhs) const {
-    if (target < rhs.target) {
-      return true;
-    } else if (target > rhs.target) {
-      return false;
-    } else {
-      return source < rhs.source;
-    }
-  }
+  auto operator<=>(const TargetSourceConn& rhs) const = default;
+
+ private:
+  uint32_t m_target; /**< The label of the target connected component. */
+  uint32_t m_source; /**< The label of the source connected component. */
 };
 
 /**
@@ -281,7 +316,7 @@ void updateDistance(std::unordered_map<Connection, uint32_t, Connection::hash>& 
   using Connections = std::unordered_map<Connection, uint32_t, Connection::hash>;
 
   const Connection conn(label1, label2);
-  auto it(conns.find(conn));
+  const auto it(conns.find(conn));
   if (it == conns.end()) {
     conns.insert(Connections::value_type(conn, sqdist));
   } else if (sqdist < it->second) {
@@ -299,12 +334,12 @@ void tagSourceComponent(Component& source, const Component& target, uint32_t sqd
     return;
   }
 
-  if (sqdist > source.numPixels * settings.pixelsToSqDist) {
+  if (sqdist > source.numPixels() * settings.pixelsToSqDist) {
     // Too far.
     return;
   }
 
-  if (target.numPixels >= settings.minRelativeParentWeight * source.numPixels) {
+  if (target.numPixels() >= settings.minRelativeParentWeight * source.numPixels()) {
     source.setAnchoredToBig();
   } else {
     source.setAnchoredToSmall();
@@ -317,8 +352,8 @@ void tagSourceComponent(Component& source, const Component& target, uint32_t sqd
  * being attached, provided that the one it's attached to is also preserved.
  */
 bool canBeAttachedTo(const Component& comp, const Component& target, uint32_t sqdist, const Settings& settings) {
-  if (sqdist <= comp.numPixels * settings.pixelsToSqDist) {
-    if (target.numPixels >= comp.numPixels * settings.minRelativeParentWeight) {
+  if (sqdist <= comp.numPixels() * settings.pixelsToSqDist) {
+    if (target.numPixels() >= comp.numPixels() * settings.minRelativeParentWeight) {
       return true;
     }
   }
@@ -330,22 +365,22 @@ void voronoi(ConnectivityMap& cmap, std::vector<Distance>& dist) {
   const int height = cmap.size().height() + 2;
 
   assert(dist.empty());
-  dist.resize(width * height, Distance::zero());
+  dist.resize(static_cast<size_t>(width) * static_cast<size_t>(height), Distance::zero());
 
-  std::vector<uint32_t> sqdists(width * 2, 0);
+  std::vector<uint32_t> sqdists(static_cast<size_t>(width) * 2, 0);
   uint32_t* prevSqdistLine = &sqdists[0];
   uint32_t* thisSqdistLine = &sqdists[width];
 
   Distance* distLine = &dist[0];
   uint32_t* cmapLine = cmap.paddedData();
-  if(!cmapLine){
+  if (!cmapLine) {
     return;
   }
   distLine[0].reset(0);
   prevSqdistLine[0] = distLine[0].sqdist();
   for (int x = 1; x < width; ++x) {
-    distLine[x].vec.x = static_cast<int16_t>(distLine[x - 1].vec.x - 1);
-    prevSqdistLine[x] = prevSqdistLine[x - 1] - (int(distLine[x - 1].vec.x) << 1) + 1;
+    distLine[x].setX(static_cast<int16_t>(distLine[x - 1].x() - 1));
+    prevSqdistLine[x] = prevSqdistLine[x - 1] - (2 * static_cast<int>(distLine[x - 1].x())) + 1;
   }
 
   // Top to bottom scan.
@@ -367,20 +402,20 @@ void voronoi(ConnectivityMap& cmap, std::vector<Distance>& dist) {
       // Propagate from left.
       Distance leftDist = distLine[x - 1];
       uint32_t sqdistLeft = thisSqdistLine[x - 1];
-      sqdistLeft += 1 - (int(leftDist.vec.x) << 1);
+      sqdistLeft += 1 - (2 * static_cast<int>(leftDist.x()));
       // Propagate from top.
       Distance topDist = distLine[x - width];
       uint32_t sqdistTop = prevSqdistLine[x];
-      sqdistTop += VERTICAL_SCALE_SQ - 2 * VERTICAL_SCALE_SQ * int(topDist.vec.y);
+      sqdistTop += kVerticalScaleSq - 2 * kVerticalScaleSq * static_cast<int>(topDist.y());
 
       if (sqdistLeft < sqdistTop) {
         thisSqdistLine[x] = sqdistLeft;
-        --leftDist.vec.x;
+        leftDist.decX();
         distLine[x] = leftDist;
         cmapLine[x] = cmapLine[x - 1];
       } else {
         thisSqdistLine[x] = sqdistTop;
-        --topDist.vec.y;
+        topDist.decY();
         distLine[x] = topDist;
         cmapLine[x] = cmapLine[x - width];
       }
@@ -391,11 +426,11 @@ void voronoi(ConnectivityMap& cmap, std::vector<Distance>& dist) {
       // Propagate from right.
       Distance rightDist = distLine[x + 1];
       uint32_t sqdistRight = thisSqdistLine[x + 1];
-      sqdistRight += 1 + (int(rightDist.vec.x) << 1);
+      sqdistRight += 1 + (2 * static_cast<int>(rightDist.x()));
 
       if (sqdistRight < thisSqdistLine[x]) {
         thisSqdistLine[x] = sqdistRight;
-        ++rightDist.vec.x;
+        rightDist.incX();
         distLine[x] = rightDist;
         cmapLine[x] = cmapLine[x + 1];
       }
@@ -417,24 +452,24 @@ void voronoi(ConnectivityMap& cmap, std::vector<Distance>& dist) {
       // Propagate from right.
       Distance rightDist = distLine[x + 1];
       uint32_t sqdistRight = thisSqdistLine[x + 1];
-      sqdistRight += 1 + (int(rightDist.vec.x) << 1);
+      sqdistRight += 1 + (2 * static_cast<int>(rightDist.x()));
       // Propagate from bottom.
       Distance bottomDist = distLine[x + width];
       uint32_t sqdistBottom = prevSqdistLine[x];
-      sqdistBottom += VERTICAL_SCALE_SQ + 2 * VERTICAL_SCALE_SQ * int(bottomDist.vec.y);
+      sqdistBottom += kVerticalScaleSq + 2 * kVerticalScaleSq * static_cast<int>(bottomDist.y());
 
       thisSqdistLine[x] = distLine[x].sqdist();
 
       if (sqdistRight < thisSqdistLine[x]) {
         thisSqdistLine[x] = sqdistRight;
-        ++rightDist.vec.x;
+        rightDist.incX();
         distLine[x] = rightDist;
         assert(cmapLine[x] == 0 || cmapLine[x + 1] != 0);
         cmapLine[x] = cmapLine[x + 1];
       }
       if (sqdistBottom < thisSqdistLine[x]) {
         thisSqdistLine[x] = sqdistBottom;
-        ++bottomDist.vec.y;
+        bottomDist.incY();
         distLine[x] = bottomDist;
         assert(cmapLine[x] == 0 || cmapLine[x + width] != 0);
         cmapLine[x] = cmapLine[x + width];
@@ -445,11 +480,11 @@ void voronoi(ConnectivityMap& cmap, std::vector<Distance>& dist) {
       // Propagate from left.
       Distance leftDist = distLine[x - 1];
       uint32_t sqdistLeft = thisSqdistLine[x - 1];
-      sqdistLeft += 1 - (int(leftDist.vec.x) << 1);
+      sqdistLeft += 1 - (2 * static_cast<int>(leftDist.x()));
 
       if (sqdistLeft < thisSqdistLine[x]) {
         thisSqdistLine[x] = sqdistLeft;
-        --leftDist.vec.x;
+        leftDist.decX();
         distLine[x] = leftDist;
         assert(cmapLine[x] == 0 || cmapLine[x - 1] != 0);
         cmapLine[x] = cmapLine[x - 1];
@@ -464,7 +499,7 @@ void voronoiSpecial(ConnectivityMap& cmap, std::vector<Distance>& dist, const Di
   const int width = cmap.size().width() + 2;
   const int height = cmap.size().height() + 2;
 
-  std::vector<uint32_t> sqdists(width * 2, 0);
+  std::vector<uint32_t> sqdists(static_cast<size_t>(width) * 2, 0);
   uint32_t* prevSqdistLine = &sqdists[0];
   uint32_t* thisSqdistLine = &sqdists[width];
 
@@ -474,8 +509,8 @@ void voronoiSpecial(ConnectivityMap& cmap, std::vector<Distance>& dist, const Di
   distLine[0].reset(0);
   prevSqdistLine[0] = distLine[0].sqdist();
   for (int x = 1; x < width; ++x) {
-    distLine[x].vec.x = static_cast<int16_t>(distLine[x - 1].vec.x - 1);
-    prevSqdistLine[x] = prevSqdistLine[x - 1] - (int(distLine[x - 1].vec.x) << 1) + 1;
+    distLine[x].setX(static_cast<int16_t>(distLine[x - 1].x() - 1));
+    prevSqdistLine[x] = prevSqdistLine[x - 1] - (2 * static_cast<int>(distLine[x - 1].x())) + 1;
   }
 
   // Top to bottom scan.
@@ -497,10 +532,10 @@ void voronoiSpecial(ConnectivityMap& cmap, std::vector<Distance>& dist, const Di
       Distance leftDist = distLine[x - 1];
       if (leftDist != specialDistance) {
         uint32_t sqdistLeft = thisSqdistLine[x - 1];
-        sqdistLeft += 1 - (int(leftDist.vec.x) << 1);
+        sqdistLeft += 1 - (2 * static_cast<int>(leftDist.x()));
         if (sqdistLeft < thisSqdistLine[x]) {
           thisSqdistLine[x] = sqdistLeft;
-          --leftDist.vec.x;
+          leftDist.decX();
           distLine[x] = leftDist;
           assert(cmapLine[x] == 0 || cmapLine[x - 1] != 0);
           cmapLine[x] = cmapLine[x - 1];
@@ -510,10 +545,10 @@ void voronoiSpecial(ConnectivityMap& cmap, std::vector<Distance>& dist, const Di
       Distance topDist = distLine[x - width];
       if (topDist != specialDistance) {
         uint32_t sqdistTop = prevSqdistLine[x];
-        sqdistTop += VERTICAL_SCALE_SQ - 2 * VERTICAL_SCALE_SQ * int(topDist.vec.y);
+        sqdistTop += kVerticalScaleSq - 2 * kVerticalScaleSq * static_cast<int>(topDist.y());
         if (sqdistTop < thisSqdistLine[x]) {
           thisSqdistLine[x] = sqdistTop;
-          --topDist.vec.y;
+          topDist.decY();
           distLine[x] = topDist;
           assert(cmapLine[x] == 0 || cmapLine[x - width] != 0);
           cmapLine[x] = cmapLine[x - width];
@@ -530,10 +565,10 @@ void voronoiSpecial(ConnectivityMap& cmap, std::vector<Distance>& dist, const Di
       Distance rightDist = distLine[x + 1];
       if (rightDist != specialDistance) {
         uint32_t sqdistRight = thisSqdistLine[x + 1];
-        sqdistRight += 1 + (int(rightDist.vec.x) << 1);
+        sqdistRight += 1 + (2 * static_cast<int>(rightDist.x()));
         if (sqdistRight < thisSqdistLine[x]) {
           thisSqdistLine[x] = sqdistRight;
-          ++rightDist.vec.x;
+          rightDist.incX();
           distLine[x] = rightDist;
           assert(cmapLine[x] == 0 || cmapLine[x + 1] != 0);
           cmapLine[x] = cmapLine[x + 1];
@@ -563,10 +598,10 @@ void voronoiSpecial(ConnectivityMap& cmap, std::vector<Distance>& dist, const Di
       Distance rightDist = distLine[x + 1];
       if (rightDist != specialDistance) {
         uint32_t sqdistRight = thisSqdistLine[x + 1];
-        sqdistRight += 1 + (int(rightDist.vec.x) << 1);
+        sqdistRight += 1 + (2 * static_cast<int>(rightDist.x()));
         if (sqdistRight < thisSqdistLine[x]) {
           thisSqdistLine[x] = sqdistRight;
-          ++rightDist.vec.x;
+          rightDist.incX();
           distLine[x] = rightDist;
           assert(cmapLine[x] == 0 || cmapLine[x + 1] != 0);
           cmapLine[x] = cmapLine[x + 1];
@@ -576,10 +611,10 @@ void voronoiSpecial(ConnectivityMap& cmap, std::vector<Distance>& dist, const Di
       Distance bottomDist = distLine[x + width];
       if (bottomDist != specialDistance) {
         uint32_t sqdistBottom = prevSqdistLine[x];
-        sqdistBottom += VERTICAL_SCALE_SQ + 2 * VERTICAL_SCALE_SQ * int(bottomDist.vec.y);
+        sqdistBottom += kVerticalScaleSq + 2 * kVerticalScaleSq * static_cast<int>(bottomDist.y());
         if (sqdistBottom < thisSqdistLine[x]) {
           thisSqdistLine[x] = sqdistBottom;
-          ++bottomDist.vec.y;
+          bottomDist.incY();
           distLine[x] = bottomDist;
           assert(cmapLine[x] == 0 || cmapLine[x + width] != 0);
           cmapLine[x] = cmapLine[x + width];
@@ -596,10 +631,10 @@ void voronoiSpecial(ConnectivityMap& cmap, std::vector<Distance>& dist, const Di
       Distance leftDist = distLine[x - 1];
       if (leftDist != specialDistance) {
         uint32_t sqdistLeft = thisSqdistLine[x - 1];
-        sqdistLeft += 1 - (int(leftDist.vec.x) << 1);
+        sqdistLeft += 1 - (2 * static_cast<int>(leftDist.x()));
         if (sqdistLeft < thisSqdistLine[x]) {
           thisSqdistLine[x] = sqdistLeft;
-          --leftDist.vec.x;
+          leftDist.decX();
           distLine[x] = leftDist;
           assert(cmapLine[x] == 0 || cmapLine[x - 1] != 0);
           cmapLine[x] = cmapLine[x - 1];
@@ -621,7 +656,7 @@ void voronoiDistances(const ConnectivityMap& cmap,
   const int width = cmap.size().width();
   const int height = cmap.size().height();
 
-  const int offsets[] = {-cmap.stride(), -1, 1, cmap.stride()};
+  const std::array<int, 4> offsets{ -cmap.stride(), -1, 1, cmap.stride() };
 
   const uint32_t* const cmapData = cmap.data();
   const Distance* const distanceData = &distanceMatrix[0] + width + 3;
@@ -630,10 +665,10 @@ void voronoiDistances(const ConnectivityMap& cmap,
       const uint32_t label = cmapData[offset];
       assert(label != 0);
 
-      const int x1 = x + distanceData[offset].vec.x;
-      const int y1 = y + distanceData[offset].vec.y;
+      const int x1 = x + distanceData[offset].x();
+      const int y1 = y + distanceData[offset].y();
 
-      for (int i : offsets) {
+      for (const int i : offsets) {
         const int nbhOffset = offset + i;
         const uint32_t nbhLabel = cmapData[nbhOffset];
         if ((nbhLabel == 0) || (nbhLabel == label)) {
@@ -642,8 +677,8 @@ void voronoiDistances(const ConnectivityMap& cmap,
           continue;
         }
 
-        const int x2 = x + distanceData[nbhOffset].vec.x;
-        const int y2 = y + distanceData[nbhOffset].vec.y;
+        const int x2 = x + distanceData[nbhOffset].x();
+        const int y2 = y + distanceData[nbhOffset].y();
         const int dx = x1 - x2;
         const int dy = y1 - y2;
         const uint32_t sqdist = dx * dx + dy * dy;
@@ -681,7 +716,7 @@ void despeckleImpl(BinaryImage& image,
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
       const uint32_t label = cmapLine[x];
-      ++components[label].numPixels;
+      components[label].incrementPixels();
       boundingBoxes[label].extend(x, y);
     }
     cmapLine += cmapStride;
@@ -706,7 +741,7 @@ void despeckleImpl(BinaryImage& image,
         components[unifiedBigComponent] = components[label];
         // Set numPixels to a large value so that canBeAttachedTo()
         // always allows attaching to any such component.
-        components[unifiedBigComponent].numPixels = width * height;
+        components[unifiedBigComponent].setNumPixels(static_cast<uint32_t>(width) * static_cast<uint32_t>(height));
       }
       remappingTable[label] = unifiedBigComponent;
     }
@@ -754,8 +789,8 @@ void despeckleImpl(BinaryImage& image,
   for (const Connections::value_type& pair : conns) {
     const Connection conn(pair.first);
     const uint32_t sqdist = pair.second;
-    Component& comp1 = components[conn.lesserLabel];
-    Component& comp2 = components[conn.greaterLabel];
+    Component& comp1 = components[conn.lesserLabel()];
+    Component& comp2 = components[conn.greaterLabel()];
     tagSourceComponent(comp1, comp2, sqdist, settings);
     tagSourceComponent(comp2, comp1, sqdist, settings);
   }
@@ -836,8 +871,8 @@ void despeckleImpl(BinaryImage& image,
   std::vector<TargetSourceConn> targetSource;
   while (!conns.empty()) {
     const auto it(conns.begin());
-    const uint32_t label1 = it->first.lesserLabel;
-    const uint32_t label2 = it->first.greaterLabel;
+    const uint32_t label1 = it->first.lesserLabel();
+    const uint32_t label2 = it->first.greaterLabel();
     const uint32_t sqdist = it->second;
     const Component& comp1 = components[label1];
     const Component& comp2 = components[label2];
@@ -850,7 +885,7 @@ void despeckleImpl(BinaryImage& image,
     conns.erase(it);
   }
 
-  std::sort(targetSource.begin(), targetSource.end());
+  std::ranges::sort(targetSource);
 
   status.throwIfCancelled();
 
@@ -858,14 +893,14 @@ void despeckleImpl(BinaryImage& image,
   // with a specified target.
   std::vector<size_t> targetSourceIdx;
   const size_t numTargetSources = targetSource.size();
-  uint32_t prevLabel = uint32_t{0} - 1;
+  uint32_t prevLabel = uint32_t{ 0 } - 1;
   for (size_t i = 0; i < numTargetSources; ++i) {
     const TargetSourceConn& conn = targetSource[i];
-    assert(conn.target != 0);
-    for (; prevLabel != conn.target; ++prevLabel) {
+    assert(conn.target() != 0);
+    for (; prevLabel != conn.target(); ++prevLabel) {
       targetSourceIdx.push_back(i);
     }
-    assert(targetSourceIdx.size() - 1 == conn.target);
+    assert(targetSourceIdx.size() - 1 == conn.target());
   }
   for (auto label = static_cast<uint32_t>(targetSourceIdx.size()); label <= maxLabel; ++label) {
     targetSourceIdx.push_back(numTargetSources);
@@ -886,22 +921,23 @@ void despeckleImpl(BinaryImage& image,
     comp.setAnchoredToBig();
 
     size_t idx = targetSourceIdx[label];
-    while (idx < numTargetSources && targetSource[idx].target == label) {
-      okLabels.push(targetSource[idx].source);
+    while (idx < numTargetSources && targetSource[idx].target() == label) {
+      okLabels.push(targetSource[idx].source());
       ++idx;
     }
   }
 
   status.throwIfCancelled();
   // Remove unmarked components from the binary image.
-  const uint32_t msb = uint32_t{1} << 31;
+  const uint32_t msb = uint32_t{ 1 } << kBitsPerWordMask;
   uint32_t* imageLine = image.data();
   const int imageStride = image.wordsPerLine();
   cmapLine = cmapData;
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
       if (!components[cmapLine[x]].anchoredToBig()) {
-        imageLine[x >> 5] &= ~(msb >> (x & 31));
+        const auto ux = static_cast<unsigned int>(x);
+        imageLine[ux >> kBitsPerWordShift] &= ~(msb >> (ux & kBitsPerWordMask));
       }
     }
     imageLine += imageStride;

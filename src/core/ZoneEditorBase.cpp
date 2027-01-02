@@ -3,17 +3,31 @@
 
 #include "ZoneEditorBase.h"
 
+#include <QImage>
 #include <QKeyEvent>
-#include <QtWidgets/QMainWindow>
+#include <Qt>
 #include <QtGui/QShortcut>
+#include <QtWidgets/QMainWindow>
 #include <QtWidgets/QStatusBar>
+#include <list>
+#include <memory>
 
+#include "ImagePixmapUnion.h"
+#include "ImagePresentation.h"
+#include "ImageViewBase.h"
+#include "Margins.h"
 #include "Utils.h"
+#include "ZoneCreationMode.h"
 #include "ZoneModeListener.h"
 
 class ZoneEditorBase::ZoneModeProvider {
  public:
   explicit ZoneModeProvider(const ZoneEditorBase& parent);
+
+  ZoneModeProvider(const ZoneModeProvider&) = delete;
+  ZoneModeProvider& operator=(const ZoneModeProvider&) = delete;
+  ZoneModeProvider(ZoneModeProvider&&) = delete;
+  ZoneModeProvider& operator=(ZoneModeProvider&&) = delete;
 
   ~ZoneModeProvider();
 
@@ -27,7 +41,7 @@ class ZoneEditorBase::ZoneModeProvider {
   void notifyProviderStopped() const;
 
   std::list<ZoneModeListener*> m_listeners;
-  const ZoneEditorBase& m_parent;
+  const ZoneEditorBase* m_parent;
 };
 
 ZoneEditorBase::ZoneEditorBase(const QImage& image,
@@ -37,11 +51,11 @@ ZoneEditorBase::ZoneEditorBase(const QImage& image,
     : ImageViewBase(image, downscaledVersion, presentation, margins),
       m_context(*this, m_zones),
       m_zoneModeProvider(std::make_unique<ZoneModeProvider>(*this)) {
-  m_shortcutPolygonal = new QShortcut(Qt::Key_Z, this);
+  m_shortcutPolygonal = std::make_unique<QShortcut>(Qt::Key_Z, this).release();
   m_shortcutPolygonal->setAutoRepeat(false);
-  m_shortcutLasso = new QShortcut(Qt::Key_X, this);
+  m_shortcutLasso = std::make_unique<QShortcut>(Qt::Key_X, this).release();
   m_shortcutLasso->setAutoRepeat(false);
-  m_shortcutRectangular = new QShortcut(Qt::Key_C, this);
+  m_shortcutRectangular = std::make_unique<QShortcut>(Qt::Key_C, this).release();
   m_shortcutRectangular->setAutoRepeat(false);
   connect(m_shortcutPolygonal, &QShortcut::activated, [this]() {
     m_context.setZoneCreationMode(ZoneCreationMode::POLYGONAL);
@@ -61,7 +75,7 @@ ZoneEditorBase::~ZoneEditorBase() = default;
 
 void ZoneEditorBase::showEvent(QShowEvent* event) {
   ImageViewBase::showEvent(event);
-  if (auto* mainWindow = dynamic_cast<QMainWindow*>(window())) {
+  if (const auto* mainWindow = dynamic_cast<QMainWindow*>(window())) {
     if (auto* zoneModeListener = core::Utils::castOrFindChild<ZoneModeListener*>(mainWindow->statusBar())) {
       m_zoneModeProvider->addListener(zoneModeListener);
     }
@@ -73,14 +87,14 @@ void ZoneEditorBase::hideEvent(QHideEvent* event) {
   ImageViewBase::hideEvent(event);
 }
 
-ZoneEditorBase::ZoneModeProvider::ZoneModeProvider(const ZoneEditorBase& parent) : m_parent(parent) {}
+ZoneEditorBase::ZoneModeProvider::ZoneModeProvider(const ZoneEditorBase& parent) : m_parent(&parent) {}
 
 ZoneEditorBase::ZoneModeProvider::~ZoneModeProvider() {
   notifyProviderStopped();
 }
 
 void ZoneEditorBase::ZoneModeProvider::addListener(ZoneModeListener* listener) {
-  listener->onZoneModeChanged(m_parent.context().getZoneCreationMode());
+  listener->onZoneModeChanged(m_parent->context().getZoneCreationMode());
   m_listeners.push_back(listener);
 }
 
@@ -90,7 +104,7 @@ void ZoneEditorBase::ZoneModeProvider::removeAllListeners() {
 }
 
 void ZoneEditorBase::ZoneModeProvider::updateZoneMode() {
-  ZoneCreationMode mode = m_parent.context().getZoneCreationMode();
+  const ZoneCreationMode mode = m_parent->context().getZoneCreationMode();
   for (ZoneModeListener* listener : m_listeners) {
     listener->onZoneModeChanged(mode);
   }

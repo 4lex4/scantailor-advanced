@@ -3,6 +3,13 @@
 
 #include "AbstractIconPack.h"
 
+#include <QIcon>
+#include <QString>
+#include <memory>
+#include <utility>
+
+#include "IconPack.h"
+
 void AbstractIconPack::mergeWith(std::unique_ptr<IconPack> pack) {
   m_parentIconPack = std::move(pack);
 }
@@ -11,7 +18,7 @@ QIcon AbstractIconPack::getIcon(const QString& iconKey) const {
   if (m_parentIconPack) {
     return m_parentIconPack->getIcon(iconKey);
   }
-  return QIcon();
+  return {};
 }
 
 QIcon::Mode AbstractIconPack::iconModeFromString(const QString& mode) {

@@ -3,6 +3,9 @@
 
 #include "OrderByDeviationProvider.h"
 
+#include "DeviationProvider.h"
+#include "PageId.h"
+
 OrderByDeviationProvider::OrderByDeviationProvider(const DeviationProvider<PageId>& deviationProvider)
     : m_deviationProvider(&deviationProvider) {}
 

@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_CORE_SKINNEDBUTTON_H_
-#define SCANTAILOR_CORE_SKINNEDBUTTON_H_
+#pragma once
 
 #include <QIcon>
 #include <QToolButton>
@@ -25,7 +24,7 @@ class SkinnedButton : public QToolButton {
    *        image representing the normal state of the button.
    * \param parent An optional parent widget.
    */
-  explicit SkinnedButton(const QIcon& icon, QWidget* parent = nullptr);
+  explicit SkinnedButton(QIcon icon, QWidget* parent = nullptr);
 
   /**
    * \brief Construct a skinned button from a set of 3 images.
@@ -40,10 +39,7 @@ class SkinnedButton : public QToolButton {
    *
    * Note that the sizes of all 3 images should be the same.
    */
-  SkinnedButton(const QIcon& normalStateIcon,
-                const QIcon& hoverStateIcon,
-                const QIcon& pressedStateIcon,
-                QWidget* parent = nullptr);
+  SkinnedButton(QIcon normalStateIcon, QIcon hoverStateIcon, QIcon pressedStateIcon, QWidget* parent = nullptr);
 
   /**
    * \brief Set the hover state image.
@@ -82,6 +78,3 @@ class SkinnedButton : public QToolButton {
   bool m_hovered = false;
   bool m_pressed = false;
 };
-
-
-#endif  // ifndef SCANTAILOR_CORE_SKINNEDBUTTON_H_

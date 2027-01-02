@@ -169,7 +169,7 @@ QRectF ContentBoxFinder::findContentBox(const TaskStatus& status,
 
   status.throwIfCancelled();
 
-  Despeckle::Level despeckleLevel = Despeckle::NORMAL;
+  Despeckle::Level despeckleLevel = Despeckle::Level::NORMAL;
 
   BinaryImage despeckled(Despeckle::despeckle(content, Dpi(150, 150), despeckleLevel, status, dbg));
   if (dbg) {

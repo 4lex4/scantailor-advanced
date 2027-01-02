@@ -3,6 +3,8 @@
 
 #include "OrderByCompletenessProvider.h"
 
+#include "PageId.h"
+
 bool OrderByCompletenessProvider::precedes(const PageId&, bool lhsIncomplete, const PageId&, bool rhsIncomplete) const {
   if (lhsIncomplete != rhsIncomplete) {
     // Incomplete pages go to the back.

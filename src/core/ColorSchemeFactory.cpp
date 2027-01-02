@@ -3,6 +3,8 @@
 
 #include "ColorSchemeFactory.h"
 
+#include <memory>
+
 #include "ColorScheme.h"
 #include "DarkColorScheme.h"
 #include "LightColorScheme.h"

@@ -5,11 +5,25 @@
 
 #include <foundation/ScopedIncDec.h>
 
+#include <QAbstractButton>
+#include <QGroupBox>
 #include <QSettings>
+#include <QString>
+#include <QToolButton>
+#include <QVariant>
+#include <QWidget>
+#include <Qt>
 #include <QtCore/QEvent>
 #include <QtGui/QShowEvent>
+#include <qtmetamacros.h>
+#include <memory>
 
 #include "IconProvider.h"
+
+namespace {
+constexpr int kCollapseButtonSize{14};
+constexpr int kCollapseIconSize{10};
+}  // namespace
 
 CollapsibleGroupBox::CollapsibleGroupBox(QWidget* parent) : QGroupBox(parent) {
   initialize();
@@ -22,11 +36,11 @@ CollapsibleGroupBox::CollapsibleGroupBox(const QString& title, QWidget* parent) 
 void CollapsibleGroupBox::initialize() {
   m_collapseIcon = IconProvider::getInstance().getIcon("collapse");
   m_expandIcon = IconProvider::getInstance().getIcon("expand");
-  m_collapseButton = new QToolButton(this);
+  m_collapseButton = std::make_unique<QToolButton>(this).release();
   m_collapseButton->setObjectName("collapseButton");
   m_collapseButton->setAutoRaise(true);
-  m_collapseButton->setFixedSize(14, 14);
-  m_collapseButton->setIconSize({10, 10});
+  m_collapseButton->setFixedSize(kCollapseButtonSize, kCollapseButtonSize);
+  m_collapseButton->setIconSize({kCollapseIconSize, kCollapseIconSize});
   m_collapseButton->setIcon(m_collapseIcon);
   setFocusProxy(m_collapseButton);
   setFocusPolicy(Qt::StrongFocus);
@@ -69,7 +83,7 @@ void CollapsibleGroupBox::checkClicked(bool checked) {
 
 void CollapsibleGroupBox::toggleCollapsed() {
   // verify if sender is this group box's collapse button
-  auto* sender = dynamic_cast<QToolButton*>(QObject::sender());
+  const auto* sender = dynamic_cast<QToolButton*>(QObject::sender());
   const bool isSenderCollapseButton = (sender && (sender == m_collapseButton));
 
   if (isSenderCollapseButton) {
@@ -169,17 +183,17 @@ void CollapsibleGroupBox::loadState() {
 
   setUpdatesEnabled(false);
 
-  QSettings settings;
+  const QSettings settings;
 
   if (isCheckable()) {
-    QVariant val = settings.value(key + "/checked");
+    const QVariant val = settings.value(key + "/checked");
     if (!val.isNull()) {
       setChecked(val.toBool());
     }
   }
 
   {
-    QVariant val = settings.value(key + "/collapsed");
+    const QVariant val = settings.value(key + "/collapsed");
     if (!val.isNull()) {
       setCollapsed(val.toBool());
     }
@@ -208,7 +222,7 @@ void CollapsibleGroupBox::saveState() {
 
 QString CollapsibleGroupBox::getSettingsKey() const {
   if (objectName().isEmpty()) {
-    return QString();
+    return {};
   }
 
   QString saveKey = '/' + objectName();

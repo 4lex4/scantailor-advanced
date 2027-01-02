@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_CORE_DEBUGIMAGEVIEW_H_
-#define SCANTAILOR_CORE_DEBUGIMAGEVIEW_H_
+#pragma once
 
 #include <QStackedWidget>
 #include <QWidget>
@@ -12,6 +11,7 @@
 
 class QImage;
 
+// NOLINTNEXTLINE(misc-multiple-inheritance)
 class DebugImageView
     : public QStackedWidget,
       public boost::intrusive::list_base_hook<boost::intrusive::link_mode<boost::intrusive::auto_unlink>> {
@@ -36,8 +36,5 @@ class DebugImageView
   AutoRemovingFile m_file;
   std::function<QWidget*(const QImage&)> m_imageViewFactory;
   QWidget* m_placeholderWidget;
-  bool m_isLive;
+  bool m_isLive{ false };
 };
-
-
-#endif  // ifndef SCANTAILOR_CORE_DEBUGIMAGEVIEW_H_

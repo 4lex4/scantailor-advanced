@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_SELECT_CONTENT_PARAMS_H_
-#define SCANTAILOR_SELECT_CONTENT_PARAMS_H_
+#pragma once
 
 #include <AutoManualMode.h>
 
@@ -38,19 +37,19 @@ class Params {
 
   ~Params();
 
-  const QRectF& contentRect() const;
+  [[nodiscard]] const QRectF& contentRect() const;
 
-  const QRectF& pageRect() const;
+  [[nodiscard]] const QRectF& pageRect() const;
 
-  const QSizeF& contentSizeMM() const;
+  [[nodiscard]] const QSizeF& contentSizeMM() const;
 
-  const Dependencies& dependencies() const;
+  [[nodiscard]] const Dependencies& dependencies() const;
 
-  AutoManualMode contentDetectionMode() const;
+  [[nodiscard]] AutoManualMode contentDetectionMode() const;
 
-  AutoManualMode pageDetectionMode() const;
+  [[nodiscard]] AutoManualMode pageDetectionMode() const;
 
-  bool isFineTuningEnabled() const;
+  [[nodiscard]] bool isFineTuningEnabled() const;
 
   void setContentDetectionMode(AutoManualMode mode);
 
@@ -133,4 +132,3 @@ inline void Params::setFineTuneCornersEnabled(bool fineTuneCorners) {
   m_fineTuneCorners = fineTuneCorners;
 }
 }  // namespace select_content
-#endif  // ifndef SCANTAILOR_SELECT_CONTENT_PARAMS_H_

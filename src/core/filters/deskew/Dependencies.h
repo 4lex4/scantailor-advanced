@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_DESKEW_DEPENDENCIES_H_
-#define SCANTAILOR_DESKEW_DEPENDENCIES_H_
+#pragma once
 
 #include <QPolygonF>
 
@@ -30,7 +29,7 @@ class Dependencies {
 
   ~Dependencies();
 
-  bool matches(const Dependencies& other) const;
+  [[nodiscard]] bool matches(const Dependencies& other) const;
 
   QDomElement toXml(QDomDocument& doc, const QString& name) const;
 
@@ -39,4 +38,3 @@ class Dependencies {
   OrthogonalRotation m_rotation;
 };
 }  // namespace deskew
-#endif  // ifndef SCANTAILOR_DESKEW_DEPENDENCIES_H_

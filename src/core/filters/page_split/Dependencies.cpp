@@ -3,6 +3,8 @@
 
 #include "Dependencies.h"
 
+#include "AutoManualMode.h"
+#include "LayoutType.h"
 #include "Params.h"
 #include "XmlMarshaller.h"
 #include "XmlUnmarshaller.h"
@@ -44,7 +46,7 @@ bool Dependencies::compatibleWith(const Params& params) const {
 
 QDomElement Dependencies::toXml(QDomDocument& doc, const QString& tagName) const {
   if (isNull()) {
-    return QDomElement();
+    return {};
   }
 
   XmlMarshaller marshaller(doc);

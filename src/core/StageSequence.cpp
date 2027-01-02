@@ -3,10 +3,19 @@
 
 #include "StageSequence.h"
 
-#include <ranges>
+#include <algorithm>
+#include <cstddef>
+#include <iterator>
+#include <memory>
 #include <optional>
 
 #include "ProjectPages.h"
+#include "filters/deskew/Filter.h"
+#include "filters/fix_orientation/Filter.h"
+#include "filters/output/Filter.h"
+#include "filters/page_layout/Filter.h"
+#include "filters/page_split/Filter.h"
+#include "filters/select_content/Filter.h"
 
 StageSequence::StageSequence(const std::shared_ptr<ProjectPages>& pages,
                              const PageSelectionAccessor& pageSelectionAccessor)
@@ -15,38 +24,22 @@ StageSequence::StageSequence(const std::shared_ptr<ProjectPages>& pages,
       m_deskewFilter(std::make_shared<deskew::Filter>(pageSelectionAccessor)),
       m_selectContentFilter(std::make_shared<select_content::Filter>(pageSelectionAccessor)),
       m_pageLayoutFilter(std::make_shared<page_layout::Filter>(pages, pageSelectionAccessor)),
-      m_outputFilter(std::make_shared<output::Filter>(pageSelectionAccessor)) {
-  m_fixOrientationFilterIdx = m_filters.size();
-  m_filters.emplace_back(m_fixOrientationFilter);
-
-  m_pageSplitFilterIdx = m_filters.size();
-  m_filters.emplace_back(m_pageSplitFilter);
-
-  m_deskewFilterIdx = m_filters.size();
-  m_filters.emplace_back(m_deskewFilter);
-
-  m_selectContentFilterIdx = m_filters.size();
-  m_filters.emplace_back(m_selectContentFilter);
-
-  m_pageLayoutFilterIdx = m_filters.size();
-  m_filters.emplace_back(m_pageLayoutFilter);
-
-  m_outputFilterIdx = m_filters.size();
-  m_filters.emplace_back(m_outputFilter);
-}
+      m_outputFilter(std::make_shared<output::Filter>(pageSelectionAccessor)),
+      m_filters{m_fixOrientationFilter, m_pageSplitFilter,  m_deskewFilter,
+                m_selectContentFilter,  m_pageLayoutFilter, m_outputFilter} {}
 
 void StageSequence::performRelinking(const AbstractRelinker& relinker) {
-  for (FilterPtr& filter : m_filters) {
+  for (const FilterPtr& filter : m_filters) {
     filter->performRelinking(relinker);
   }
 }
 
-std::optional<std::size_t> StageSequence::findFilter(const FilterPtr& filter) const
-{
-  auto it = std::ranges::find(m_filters, filter);
+std::optional<std::size_t> StageSequence::findFilter(const FilterPtr& filter) const {
+  const auto it = std::ranges::find(m_filters, filter);
 
-  if (it == m_filters.end())
+  if (it == m_filters.end()) {
     return std::nullopt;
+  }
 
   return static_cast<std::size_t>(std::distance(m_filters.begin(), it));
 }

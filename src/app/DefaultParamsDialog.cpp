@@ -893,14 +893,14 @@ void DefaultParamsDialog::profileChanged(const int index) {
     DefaultParamsProfileManager::LoadStatus loadStatus;
 
     std::unique_ptr<DefaultParams> profile = m_profileManager.readProfile(profileName, &loadStatus);
-    if (loadStatus == DefaultParamsProfileManager::SUCCESS) {
+    if (loadStatus == DefaultParamsProfileManager::LoadStatus::SUCCESS) {
       profileSaveButton->setEnabled(true);
       profileDeleteButton->setEnabled(true);
       setTabWidgetsEnabled(true);
 
       loadParams(*profile);
     } else {
-      if (loadStatus == DefaultParamsProfileManager::INCOMPATIBLE_VERSION_ERROR) {
+      if (loadStatus == DefaultParamsProfileManager::LoadStatus::INCOMPATIBLE_VERSION_ERROR) {
         const int result = QMessageBox::warning(
             this, tr("Error"), tr("The profile file is not compatible with the current application version. Remove?"),
             QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes);

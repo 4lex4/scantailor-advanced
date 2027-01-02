@@ -16,7 +16,7 @@ class ImageInfo {
  public:
   ImageInfo();
 
-  ImageInfo(const ImageId& id,
+  ImageInfo(ImageId id,
             const ImageMetadata& metadata,
             int numSubPages,
             bool leftPageRemoved,

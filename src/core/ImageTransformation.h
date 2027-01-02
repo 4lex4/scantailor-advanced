@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_CORE_IMAGETRANSFORMATION_H_
-#define SCANTAILOR_CORE_IMAGETRANSFORMATION_H_
+#pragma once
 
 #include <QPolygonF>
 #include <QRectF>
@@ -218,7 +217,7 @@ class ImageTransformation {
   QTransform m_postScaleXform;
   QTransform m_transform;
   QTransform m_invTransform;
-  double m_postRotation;
+  double m_postRotation{ 0.0 };
   QRectF m_origRect;
   QRectF m_resultingRect;  // Managed by update().
   QPolygonF m_preCropArea;
@@ -230,6 +229,3 @@ class ImageTransformation {
   Dpi m_postScaledDpi;  // Default constructed object if no post-scaling.
   OrthogonalRotation m_preRotation;
 };
-
-
-#endif  // ifndef SCANTAILOR_CORE_IMAGETRANSFORMATION_H_

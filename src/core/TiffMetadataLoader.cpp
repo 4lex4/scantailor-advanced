@@ -3,7 +3,9 @@
 
 #include "TiffMetadataLoader.h"
 
+#include "ImageMetadataLoader.h"
 #include "TiffReader.h"
+#include "VirtualFunction.h"
 
 ImageMetadataLoader::Status TiffMetadataLoader::loadMetadata(QIODevice& ioDevice,
                                                              const VirtualFunction<void, const ImageMetadata&>& out) {

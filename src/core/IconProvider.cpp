@@ -3,6 +3,10 @@
 
 #include "IconProvider.h"
 
+#include <QIcon>
+#include <memory>
+#include <utility>
+
 #include "IconPack.h"
 
 IconProvider::IconProvider() = default;

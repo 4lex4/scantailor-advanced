@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_SELECT_CONTENT_DEPENDENCIES_H_
-#define SCANTAILOR_SELECT_CONTENT_DEPENDENCIES_H_
+#pragma once
 
 #include <AutoManualMode.h>
 
@@ -34,9 +33,9 @@ class Dependencies {
 
   ~Dependencies() = default;
 
-  const QPolygonF& rotatedPageOutline() const;
+  [[nodiscard]] const QPolygonF& rotatedPageOutline() const;
 
-  bool compatibleWith(const Dependencies& other) const;
+  [[nodiscard]] bool compatibleWith(const Dependencies& other) const;
 
   bool compatibleWith(const Dependencies& other, bool* updateContentBox, bool* updatePageBox) const;
 
@@ -57,11 +56,11 @@ class Dependencies {
 
     QDomElement toXml(QDomDocument& doc, const QString& name) const;
 
-    bool compatibleWith(const Params& other) const;
+    [[nodiscard]] bool compatibleWith(const Params& other) const;
 
-    bool needUpdateContentBox(const Params& other) const;
+    [[nodiscard]] bool needUpdateContentBox(const Params& other) const;
 
-    bool needUpdatePageBox(const Params& other) const;
+    [[nodiscard]] bool needUpdatePageBox(const Params& other) const;
 
     void setContentDetectionMode(AutoManualMode contentDetectionMode);
 
@@ -77,4 +76,3 @@ class Dependencies {
   Params m_params;
 };
 }  // namespace select_content
-#endif  // ifndef SCANTAILOR_SELECT_CONTENT_DEPENDENCIES_H_

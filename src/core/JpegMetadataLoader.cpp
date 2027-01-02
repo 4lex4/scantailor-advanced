@@ -5,24 +5,39 @@
 
 #include <QDebug>
 #include <QIODevice>
+#include <QSize>
+#include <QtTypes>
+#include <algorithm>
+#include <array>
 #include <cassert>
 #include <csetjmp>
+#include <cstddef>
 
 #include "Dpm.h"
 #include "ImageMetadata.h"
+#include "ImageMetadataLoader.h"
 #include "NonCopyable.h"
+#include "VirtualFunction.h"
 
 extern "C" {
 #include <jpeglib.h>
 }
 
 namespace {
+constexpr std::size_t kInputBufferSize{ 4096 };
+constexpr JOCTET kJpegMarkerPrefix{ 0xFFU };
+constexpr int kCentimetersPerMeter{ 100 };
+
 /*======================== JpegDecompressionHandle =======================*/
 
 class JpegDecompressHandle : private NonCopyable {
-
  public:
   JpegDecompressHandle(jpeg_error_mgr* errMgr, jpeg_source_mgr* srcMgr);
+
+  JpegDecompressHandle(const JpegDecompressHandle&) = delete;
+  JpegDecompressHandle& operator=(const JpegDecompressHandle&) = delete;
+  JpegDecompressHandle(JpegDecompressHandle&&) = delete;
+  JpegDecompressHandle& operator=(JpegDecompressHandle&&) = delete;
 
   ~JpegDecompressHandle();
 
@@ -48,7 +63,6 @@ JpegDecompressHandle::~JpegDecompressHandle() {
 /*============================ JpegSourceManager =========================*/
 
 class JpegSourceManager : public jpeg_source_mgr, private NonCopyable {
-
  public:
   explicit JpegSourceManager(QIODevice& ioDevice);
 
@@ -68,7 +82,7 @@ class JpegSourceManager : public jpeg_source_mgr, private NonCopyable {
   static JpegSourceManager* object(j_decompress_ptr cinfo);
 
   QIODevice& m_device;
-  JOCTET m_buf[4096]{};
+  std::array<JOCTET, kInputBufferSize> m_buffer{};
 };
 
 
@@ -79,7 +93,7 @@ JpegSourceManager::JpegSourceManager(QIODevice& ioDevice) : jpeg_source_mgr(), m
   resync_to_restart = &jpeg_resync_to_restart;
   term_source = &JpegSourceManager::termSource;
   bytes_in_buffer = 0;
-  next_input_byte = m_buf;
+  next_input_byte = m_buffer.data();
 }
 
 void JpegSourceManager::initSource([[maybe_unused]] j_decompress_ptr cinfo) {
@@ -91,16 +105,17 @@ boolean JpegSourceManager::fillInputBuffer(j_decompress_ptr cinfo) {
 }
 
 boolean JpegSourceManager::fillInputBufferImpl() {
-  const qint64 bytesRead = m_device.read((char*) m_buf, sizeof(m_buf));
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
+  const qint64 bytesRead = m_device.read(reinterpret_cast<char*>(m_buffer.data()), static_cast<qint64>(m_buffer.size()));
   if (bytesRead > 0) {
-    bytes_in_buffer = bytesRead;
+    bytes_in_buffer = static_cast<std::size_t>(bytesRead);
   } else {
     // Insert a fake EOI marker.
-    m_buf[0] = 0xFF;
-    m_buf[1] = JPEG_EOI;
+    m_buffer[0] = kJpegMarkerPrefix;
+    m_buffer[1] = JPEG_EOI;
     bytes_in_buffer = 2;
   }
-  next_input_byte = m_buf;
+  next_input_byte = m_buffer.data();
   return 1;
 }
 
@@ -113,12 +128,13 @@ void JpegSourceManager::skipInputDataImpl(long numBytes) {
     return;
   }
 
-  while (numBytes > (long) bytes_in_buffer) {
-    numBytes -= (long) bytes_in_buffer;
+  auto remainingBytes = static_cast<std::size_t>(numBytes);
+  while (remainingBytes > bytes_in_buffer) {
+    remainingBytes -= bytes_in_buffer;
     fillInputBufferImpl();
   }
-  next_input_byte += numBytes;
-  bytes_in_buffer -= numBytes;
+  next_input_byte += remainingBytes;
+  bytes_in_buffer -= remainingBytes;
 }
 
 void JpegSourceManager::termSource([[maybe_unused]] j_decompress_ptr cinfo) {
@@ -126,13 +142,13 @@ void JpegSourceManager::termSource([[maybe_unused]] j_decompress_ptr cinfo) {
 }
 
 JpegSourceManager* JpegSourceManager::object(j_decompress_ptr cinfo) {
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast)
   return static_cast<JpegSourceManager*>(cinfo->src);
 }
 
 /*============================= JpegErrorManager ===========================*/
 
 class JpegErrorManager : public jpeg_error_mgr, private NonCopyable {
-
  public:
   JpegErrorManager();
 
@@ -153,10 +169,12 @@ JpegErrorManager::JpegErrorManager() : jpeg_error_mgr() {
 }
 
 void JpegErrorManager::errorExit(j_common_ptr cinfo) {
+  // NOLINTNEXTLINE(modernize-avoid-setjmp-longjmp,cppcoreguidelines-pro-bounds-array-to-pointer-decay)
   longjmp(object(cinfo)->jmpBuf(), 1);
 }
 
 JpegErrorManager* JpegErrorManager::object(j_common_ptr cinfo) {
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast)
   return static_cast<JpegErrorManager*>(cinfo->err);
 }
 }  // namespace
@@ -166,24 +184,25 @@ JpegErrorManager* JpegErrorManager::object(j_common_ptr cinfo) {
 ImageMetadataLoader::Status JpegMetadataLoader::loadMetadata(QIODevice& ioDevice,
                                                              const VirtualFunction<void, const ImageMetadata&>& out) {
   if (!ioDevice.isReadable()) {
-    return GENERIC_ERROR;
+    return Status::GENERIC_ERROR;
   }
 
-  static const unsigned char jpeg_signature[] = {0xff, 0xd8, 0xff};
-  static const int sigSize = sizeof(jpeg_signature);
+  static constexpr std::array<char, 3> kJpegSignature{ static_cast<char>(0xff), static_cast<char>(0xd8),
+                                                       static_cast<char>(0xff) };
 
-  unsigned char signature[sigSize];
-  if (ioDevice.peek((char*) signature, sigSize) != sigSize) {
-    return FORMAT_NOT_RECOGNIZED;
+  std::array<char, kJpegSignature.size()> signature{};
+  if (ioDevice.peek(signature.data(), static_cast<qint64>(signature.size())) != static_cast<qint64>(signature.size())) {
+    return Status::FORMAT_NOT_RECOGNIZED;
   }
-  if (memcmp(jpeg_signature, signature, sigSize) != 0) {
-    return FORMAT_NOT_RECOGNIZED;
+  if (!std::ranges::equal(kJpegSignature, signature)) {
+    return Status::FORMAT_NOT_RECOGNIZED;
   }
 
   JpegErrorManager errMgr;
+  // NOLINTNEXTLINE(modernize-avoid-setjmp-longjmp,cppcoreguidelines-pro-bounds-array-to-pointer-decay)
   if (setjmp(errMgr.jmpBuf())) {
     // Returning from longjmp().
-    return GENERIC_ERROR;
+    return Status::GENERIC_ERROR;
   }
 
   JpegSourceManager srcMgr(ioDevice);
@@ -191,7 +210,7 @@ ImageMetadataLoader::Status JpegMetadataLoader::loadMetadata(QIODevice& ioDevice
 
   const int headerStatus = jpeg_read_header(cinfo.ptr(), 0);
   if (headerStatus == JPEG_HEADER_TABLES_ONLY) {
-    return NO_IMAGES;
+    return Status::NO_IMAGES;
   }
 
   // The other possible value is JPEG_SUSPENDED, but we never suspend it.
@@ -199,7 +218,7 @@ ImageMetadataLoader::Status JpegMetadataLoader::loadMetadata(QIODevice& ioDevice
 
   if (!jpeg_start_decompress(cinfo.ptr())) {
     // libjpeg doesn't support all compression types.
-    return GENERIC_ERROR;
+    return Status::GENERIC_ERROR;
   }
 
   const QSize size(cinfo->image_width, cinfo->image_height);
@@ -209,9 +228,9 @@ ImageMetadataLoader::Status JpegMetadataLoader::loadMetadata(QIODevice& ioDevice
     dpi = Dpi(cinfo->X_density, cinfo->Y_density);
   } else if (cinfo->density_unit == 2) {
     // Dots per centimeter.
-    dpi = static_cast<Dpi>(Dpm(cinfo->X_density * 100, cinfo->Y_density * 100));
+    dpi = static_cast<Dpi>(Dpm(cinfo->X_density * kCentimetersPerMeter, cinfo->Y_density * kCentimetersPerMeter));
   }
 
   out(ImageMetadata(size, dpi));
-  return LOADED;
+  return Status::LOADED;
 }  // JpegMetadataLoader::loadMetadata

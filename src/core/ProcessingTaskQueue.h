@@ -34,9 +34,9 @@ class ProcessingTaskQueue : private NonCopyable {
    * It may return a null PageInfo, meaning not to change whatever
    * selection we currently have.
    */
-  PageInfo selectedPage() const;
+  [[nodiscard]] PageInfo selectedPage() const;
 
-  bool allProcessed() const;
+  [[nodiscard]] bool allProcessed() const;
 
   void cancelAndRemove(const std::set<PageId>& pages);
 
@@ -46,9 +46,7 @@ class ProcessingTaskQueue : private NonCopyable {
   struct Entry {
     PageInfo pageInfo;
     BackgroundTaskPtr task;
-    bool takenForProcessing;
-
-    Entry(const PageInfo& pageInfo, const BackgroundTaskPtr& task);
+    bool takenForProcessing{ false };
   };
 
   std::list<Entry> m_queue;

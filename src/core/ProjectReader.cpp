@@ -4,16 +4,24 @@
 #include "ProjectReader.h"
 
 #include <QDir>
+#include <Qt>
+#include <memory>
+#include <vector>
 
 #include "AbstractFilter.h"
+#include "Dpi.h"
 #include "FileNameDisambiguator.h"
+#include "ImageId.h"
+#include "ImageMetadata.h"
+#include "PageId.h"
+#include "PageView.h"
 #include "ProjectPages.h"
 #include "XmlUnmarshaller.h"
 #include "version.h"
 
 ProjectReader::ProjectReader(const QDomDocument& doc)
     : m_doc(doc), m_disambiguator(std::make_shared<FileNameDisambiguator>()) {
-  QDomElement projectEl(m_doc.documentElement());
+  const QDomElement projectEl(m_doc.documentElement());
 
   m_version = projectEl.attribute("version");
   if (m_version.isNull() || (m_version.toInt() != PROJECT_VERSION)) {
@@ -59,8 +67,8 @@ ProjectReader::ProjectReader(const QDomDocument& doc)
 ProjectReader::~ProjectReader() = default;
 
 void ProjectReader::readFilterSettings(const std::vector<FilterPtr>& filters) const {
-  QDomElement projectEl(m_doc.documentElement());
-  QDomElement filtersEl(projectEl.namedItem("filters").toElement());
+  const QDomElement projectEl(m_doc.documentElement());
+  const QDomElement filtersEl(projectEl.namedItem("filters").toElement());
 
   auto it(filters.begin());
   const auto end(filters.end());
@@ -80,7 +88,7 @@ void ProjectReader::processDirectories(const QDomElement& dirsEl) {
     if (node.nodeName() != dirTagName) {
       continue;
     }
-    QDomElement el(node.toElement());
+    const QDomElement el(node.toElement());
 
     bool ok = true;
     const int id = el.attribute("id").toInt(&ok);
@@ -108,7 +116,7 @@ void ProjectReader::processFiles(const QDomElement& filesEl) {
     if (node.nodeName() != fileTagName) {
       continue;
     }
-    QDomElement el(node.toElement());
+    const QDomElement el(node.toElement());
 
     bool ok = true;
     const int id = el.attribute("id").toInt(&ok);
@@ -152,7 +160,7 @@ void ProjectReader::processImages(const QDomElement& imagesEl, const Qt::LayoutD
     if (node.nodeName() != imageTagName) {
       continue;
     }
-    QDomElement el(node.toElement());
+    const QDomElement el(node.toElement());
 
     bool ok = true;
     const int id = el.attribute("id").toInt(&ok);
@@ -180,7 +188,7 @@ void ProjectReader::processImages(const QDomElement& imagesEl, const Qt::LayoutD
     if (fileRecord.filePath.isEmpty()) {
       continue;
     }
-    const ImageId imageId(fileRecord.filePath, fileImage + int(fileRecord.compatMultiPage));
+    const ImageId imageId(fileRecord.filePath, fileImage + static_cast<int>(fileRecord.compatMultiPage));
     const ImageMetadata metadata(processImageMetadata(el));
     const ImageInfo imageInfo(imageId, metadata, subPages, leftHalfRemoved, rightHalfRemoved);
 
@@ -205,7 +213,7 @@ ImageMetadata ProjectReader::processImageMetadata(const QDomElement& imageEl) {
   if (!dpiEl.isNull()) {
     dpi = Dpi(dpiEl);
   }
-  return ImageMetadata(size, dpi);
+  return {size, dpi};
 }
 
 void ProjectReader::processPages(const QDomElement& pagesEl) {
@@ -219,7 +227,7 @@ void ProjectReader::processPages(const QDomElement& pagesEl) {
     if (node.nodeName() != pageTagName) {
       continue;
     }
-    QDomElement el(node.toElement());
+    const QDomElement el(node.toElement());
 
     bool ok = true;
 
@@ -257,7 +265,7 @@ QString ProjectReader::getDirPath(const int id) const {
   if (it != m_dirMap.end()) {
     return it->second;
   }
-  return QString();
+  return {};
 }
 
 ProjectReader::FileRecord ProjectReader::getFileRecord(int id) const {
@@ -265,38 +273,38 @@ ProjectReader::FileRecord ProjectReader::getFileRecord(int id) const {
   if (it != m_fileMap.end()) {
     return it->second;
   }
-  return FileRecord();
+  return {};
 }
 
 QString ProjectReader::expandFilePath(const QString& pathShorthand) const {
   bool ok = false;
   const int fileId = pathShorthand.toInt(&ok);
   if (!ok) {
-    return QString();
+    return {};
   }
   return getFileRecord(fileId).filePath;
 }
 
 ImageInfo ProjectReader::getImageInfo(int id) const {
-  auto it(m_imageMap.find(id));
+  const auto it(m_imageMap.find(id));
   if (it != m_imageMap.end()) {
     return it->second;
   }
-  return ImageInfo();
+  return {};
 }
 
 ImageId ProjectReader::imageId(const int numericId) const {
-  auto it(m_imageMap.find(numericId));
+  const auto it(m_imageMap.find(numericId));
   if (it != m_imageMap.end()) {
     return it->second.id();
   }
-  return ImageId();
+  return {};
 }
 
 PageId ProjectReader::pageId(int numericId) const {
-  auto it(m_pageMap.find(numericId));
+  const auto it(m_pageMap.find(numericId));
   if (it != m_pageMap.end()) {
     return it->second;
   }
-  return PageId();
+  return {};
 }

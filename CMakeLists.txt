@@ -96,16 +96,16 @@ if (CMAKE_BUILD_TYPE STREQUAL "Debug")
 endif()
 option(DEVELOPER_VERSION "Whether to enable the internal debug features." ${enable_developer_version_default})
 if (NOT DEVELOPER_VERSION)
-  string(REGEX REPLACE "(#define[ \\t]+ENABLE_DEBUG_FEATURES[^\n]*)" "//\\1" config_h_contents ${config_h_contents})
+  string(REGEX REPLACE "(#define[ \\t]+ENABLE_DEBUG_FEATURES[^\n]*)" "//\\1" config_h_contents "${config_h_contents}")
 endif()
-file(WRITE "${CMAKE_BINARY_DIR}/config.h" ${config_h_contents})
+file(WRITE "${CMAKE_BINARY_DIR}/config.h" "${config_h_contents}")
 include_directories(BEFORE "${CMAKE_BINARY_DIR}")
 
 # Extract VERSION and VERSION_QUAD from version.h
 file(READ "${PROJECT_SOURCE_DIR}/version.h.in" version_h_contents)
 string(
     REGEX REPLACE
-    ".*#define[ \\t]+VERSION[ \\t]+\"([^\"]*)\".*"
+    ".*VERSION\\{[ \\t]*\"([^\"]*)\"[ \\t]*\\};.*"
     "\\1" VERSION "${version_h_contents}")
 if ("${VERSION}" STREQUAL "${version_h_contents}")
   message(FATAL_ERROR "Failed to extract VERSION from version.h")
@@ -113,7 +113,7 @@ endif()
 # VERSION_QUAD must be either empty or be in the form of X.Y.Z.Y
 string(
     REGEX REPLACE
-    ".*#define[ \\t]+VERSION_QUAD[ \\t]+\"(([0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+)?)\".*"
+    ".*VERSION_QUAD\\{[ \\t]*\"(([0-9]+\\.[0-9]+\\.[0-9]+\\.[0-9]+)?)\"[ \\t]*\\};.*"
     "\\1" VERSION_QUAD "${version_h_contents}")
 if ("${VERSION_QUAD}" STREQUAL "${version_h_contents}")
   message(FATAL_ERROR "Failed to extract VERSION_QUAD from version.h")

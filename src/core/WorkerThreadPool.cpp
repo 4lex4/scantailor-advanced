@@ -4,9 +4,19 @@
 #include "WorkerThreadPool.h"
 
 #include <QCoreApplication>
+#include <QEvent>
+#include <QObject>
+#include <QRunnable>
+#include <QThread>
 #include <QThreadPool>
+#include <qtmetamacros.h>
+#include <algorithm>
+#include <memory>
+#include <new>
 #include <utility>
 
+#include "BackgroundTask.h"
+#include "FilterResult.h"
 #include "OutOfMemoryHandler.h"
 
 class WorkerThreadPool::TaskResultEvent : public QEvent {
@@ -14,9 +24,9 @@ class WorkerThreadPool::TaskResultEvent : public QEvent {
   TaskResultEvent(BackgroundTaskPtr task, FilterResultPtr result)
       : QEvent(User), m_task(std::move(task)), m_result(std::move(result)) {}
 
-  const BackgroundTaskPtr& task() const { return m_task; }
+  [[nodiscard]] const BackgroundTaskPtr& task() const { return m_task; }
 
-  const FilterResultPtr& result() const { return m_result; }
+  [[nodiscard]] const FilterResultPtr& result() const { return m_result; }
 
  private:
   BackgroundTaskPtr m_task;
@@ -53,7 +63,7 @@ void WorkerThreadPool::submitTask(const BackgroundTaskPtr& task) {
       try {
         const FilterResultPtr result((*m_task)());
         if (result) {
-          QCoreApplication::postEvent(&m_owner, new TaskResultEvent(m_task, result));
+          QCoreApplication::postEvent(&m_owner, std::make_unique<TaskResultEvent>(m_task, result).release());
         }
       } catch (const std::bad_alloc&) {
         OutOfMemoryHandler::instance().handleOutOfMemorySituation();
@@ -67,11 +77,11 @@ void WorkerThreadPool::submitTask(const BackgroundTaskPtr& task) {
 
 
   updateNumberOfThreads();
-  m_pool->start(new Runnable(*this, task));
+  m_pool->start(std::make_unique<Runnable>(*this, task).release());
 }  // WorkerThreadPool::submitTask
 
 void WorkerThreadPool::customEvent(QEvent* event) {
-  if (auto* evt = dynamic_cast<TaskResultEvent*>(event)) {
+  if (const auto* evt = dynamic_cast<const TaskResultEvent*>(event)) {
     emit taskResult(evt->task(), evt->result());
   }
 }

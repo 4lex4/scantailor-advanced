@@ -355,7 +355,7 @@ class ImageViewBase : public QAbstractScrollArea {
    * to build m_hqPixmap.  It's used to detect if m_hqPixmap
    * needs to be rebuilt.
    */
-  qint64 m_hqSourceId;
+  qint64 m_hqSourceId{0};
 
   /**
    * The pending (if any) high quality transformation task.
@@ -437,7 +437,7 @@ class ImageViewBase : public QAbstractScrollArea {
   /**
    * The zoom factor.  A value of 1.0 corresponds to fit-to-widget zoom.
    */
-  double m_zoom;
+  double m_zoom{1.0};
 
   /**
    * This timer is used for tracking the cursor position.
@@ -449,13 +449,13 @@ class ImageViewBase : public QAbstractScrollArea {
    */
   QPointF m_cursorPos;
 
-  int m_transformChangeWatchersActive;
+  int m_transformChangeWatchersActive{0};
 
-  int m_ignoreScrollEvents;
+  int m_ignoreScrollEvents{0};
 
-  int m_ignoreResizeEvents;
+  int m_ignoreResizeEvents{0};
 
-  bool m_hqTransformEnabled;
+  bool m_hqTransformEnabled{true};
 
   ImageViewInfoProvider m_infoProvider;
 };

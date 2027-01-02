@@ -7,8 +7,11 @@
 
 #include <QTransform>
 #include <cassert>
+#include <utility>
 
+#include "LayoutType.h"
 #include "NumericTraits.h"
+#include "PageId.h"
 #include "ToLineProjector.h"
 #include "XmlMarshaller.h"
 #include "XmlUnmarshaller.h"
@@ -19,8 +22,7 @@ namespace page_split {
 PageLayout::PageLayout(const QRectF& fullRect)
     : m_uncutOutline(fullRect),
       m_cutter1(fullRect.topLeft(), fullRect.bottomLeft()),
-      m_cutter2(fullRect.topRight(), fullRect.bottomRight()),
-      m_type(Type::SINGLE_PAGE_UNCUT) {}
+      m_cutter2(fullRect.topRight(), fullRect.bottomRight()) {}
 
 PageLayout::PageLayout(const QRectF& fullRect, const QLineF& cutter1, const QLineF& cutter2)
     : m_uncutOutline(fullRect), m_cutter1(cutter1), m_cutter2(cutter2), m_type(Type::SINGLE_PAGE_CUT) {}
@@ -28,8 +30,8 @@ PageLayout::PageLayout(const QRectF& fullRect, const QLineF& cutter1, const QLin
 PageLayout::PageLayout(const QRectF fullRect, const QLineF& splitLine)
     : m_uncutOutline(fullRect), m_cutter1(splitLine), m_type(Type::TWO_PAGES) {}
 
-PageLayout::PageLayout(const QPolygonF& outline, const QLineF& cutter1, const QLineF& cutter2, Type type)
-    : m_uncutOutline(outline), m_cutter1(cutter1), m_cutter2(cutter2), m_type(type) {}
+PageLayout::PageLayout(QPolygonF outline, const QLineF& cutter1, const QLineF& cutter2, Type type)
+    : m_uncutOutline(std::move(outline)), m_cutter1(cutter1), m_cutter2(cutter2), m_type(type) {}
 
 PageLayout::PageLayout(const QDomElement& layoutEl)
     : m_uncutOutline(XmlUnmarshaller::polygonF(layoutEl.namedItem("outline").toElement())),
@@ -94,7 +96,7 @@ QLineF PageLayout::inscribedCutterLine(int idx) const {
   assert(idx >= 0 && idx < numCutters());
 
   if (m_uncutOutline.size() < 4) {
-    return QLineF();
+    return {};
   }
 
   const QLineF rawLine(cutterLine(idx));
@@ -106,11 +108,12 @@ QLineF PageLayout::inscribedCutterLine(int idx) const {
   QPointF minPt;
   QPointF maxPt;
 
-  QPointF p1, p2;
-  double projection;
+  QPointF p1;
+  QPointF p2;
+  double projection = 0.0;
 
   for (int i = 0; i < 4; ++i) {
-    const QLineF polySegment(m_uncutOutline[i], m_uncutOutline[(i + 1) & 3]);
+    const QLineF polySegment(m_uncutOutline[i], m_uncutOutline[(i + 1) % 4]);
     QPointF intersection;
     if (polySegment.intersects(rawLine, &intersection) == QLineF::NoIntersection) {
       continue;
@@ -244,7 +247,7 @@ QPolygonF PageLayout::pageOutline(const PageId::SubPage page) const {
 }
 
 PageLayout PageLayout::transformed(const QTransform& xform) const {
-  return PageLayout(xform.map(m_uncutOutline), xform.map(m_cutter1), xform.map(m_cutter2), m_type);
+  return {xform.map(m_uncutOutline), xform.map(m_cutter1), xform.map(m_cutter2), m_type};
 }
 
 QDomElement PageLayout::toXml(QDomDocument& doc, const QString& name) const {
@@ -316,7 +319,7 @@ QLineF PageLayout::extendToCover(const QLineF& line, const QPolygonF& poly) {
       max = scalar;
     }
   }
-  return QLineF(line.pointAt(min), line.pointAt(max));
+  return {line.pointAt(min), line.pointAt(max)};
 }
 
 /**

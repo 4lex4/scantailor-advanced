@@ -3,26 +3,46 @@
 
 #include "Task.h"
 
-#include <UnitsProvider.h>
-
+#include <QObject>
+#include <cassert>
+#include <memory>
 #include <utility>
 
+#include "AbstractFilter.h"
+#include "AutoManualMode.h"
 #include "DebugImagesImpl.h"
+#include "Dependencies.h"
 #include "Dpm.h"
 #include "Filter.h"
 #include "FilterData.h"
+#include "FilterResult.h"
 #include "FilterUiInterface.h"
 #include "ImageView.h"
+#include "LayoutType.h"
 #include "OptionsWidget.h"
 #include "PageLayoutAdapter.h"
 #include "PageLayoutEstimator.h"
+#include "Params.h"
 #include "ProjectPages.h"
 #include "Settings.h"
 #include "TaskStatus.h"
 #include "filters/deskew/Task.h"
 
 namespace page_split {
-using imageproc::BinaryThreshold;
+namespace {
+ProjectPages::LayoutType toPageLayoutType(const PageLayout& layout) {
+  switch (layout.type()) {
+    case PageLayout::Type::SINGLE_PAGE_UNCUT:
+    case PageLayout::Type::SINGLE_PAGE_CUT:
+      return ProjectPages::LayoutType::ONE_PAGE_LAYOUT;
+    case PageLayout::Type::TWO_PAGES:
+      return ProjectPages::LayoutType::TWO_PAGE_LAYOUT;
+  }
+
+  assert(!"Unreachable");
+  return ProjectPages::LayoutType::ONE_PAGE_LAYOUT;
+}
+}  // namespace
 
 class Task::UiUpdater : public FilterResult {
  public:
@@ -30,7 +50,7 @@ class Task::UiUpdater : public FilterResult {
             std::shared_ptr<ProjectPages> pages,
             std::unique_ptr<DebugImages> dbgImg,
             const QImage& image,
-            const PageInfo& pageInfo,
+            PageInfo pageInfo,
             const ImageTransformation& xform,
             const OptionsWidget::UiData& uiData,
             bool batchProcessing);
@@ -52,31 +72,18 @@ class Task::UiUpdater : public FilterResult {
 };
 
 
-static ProjectPages::LayoutType toPageLayoutType(const PageLayout& layout) {
-  switch (layout.type()) {
-    case PageLayout::Type::SINGLE_PAGE_UNCUT:
-    case PageLayout::Type::SINGLE_PAGE_CUT:
-      return ProjectPages::LayoutType::ONE_PAGE_LAYOUT;
-    case PageLayout::Type::TWO_PAGES:
-      return ProjectPages::LayoutType::TWO_PAGE_LAYOUT;
-  }
-
-  assert(!"Unreachable");
-  return ProjectPages::LayoutType::ONE_PAGE_LAYOUT;
-}
-
 Task::Task(std::shared_ptr<Filter> filter,
            std::shared_ptr<Settings> settings,
            std::shared_ptr<ProjectPages> pages,
            std::shared_ptr<deskew::Task> nextTask,
-           const PageInfo& pageInfo,
+           PageInfo pageInfo,
            const bool batchProcessing,
            const bool debug)
     : m_filter(std::move(filter)),
       m_settings(std::move(settings)),
       m_pages(std::move(pages)),
       m_nextTask(std::move(nextTask)),
-      m_pageInfo(pageInfo),
+      m_pageInfo(std::move(pageInfo)),
       m_batchProcessing(batchProcessing) {
   if (debug) {
     m_dbg = std::make_unique<DebugImagesImpl>();
@@ -180,7 +187,7 @@ Task::UiUpdater::UiUpdater(std::shared_ptr<Filter> filter,
                            std::shared_ptr<ProjectPages> pages,
                            std::unique_ptr<DebugImages> dbgImg,
                            const QImage& image,
-                           const PageInfo& pageInfo,
+                           PageInfo pageInfo,
                            const ImageTransformation& xform,
                            const OptionsWidget::UiData& uiData,
                            const bool batchProcessing)
@@ -189,7 +196,7 @@ Task::UiUpdater::UiUpdater(std::shared_ptr<Filter> filter,
       m_dbg(std::move(dbgImg)),
       m_image(image),
       m_downscaledImage(ImageView::createDownscaledImage(image)),
-      m_pageInfo(pageInfo),
+      m_pageInfo(std::move(pageInfo)),
       m_xform(xform),
       m_uiData(uiData),
       m_batchProcessing(batchProcessing) {}
@@ -204,17 +211,17 @@ void Task::UiUpdater::updateUI(FilterUiInterface* ui) {
 
   OptionsWidget* const optWidget = m_filter->optionsWidget();
   optWidget->postUpdateUI(m_uiData);
-  ui->setOptionsWidget(optWidget, ui->Ownership::KEEP);
+  ui->setOptionsWidget(optWidget, FilterUiInterface::Ownership::KEEP);
 
-  auto view = new ImageView(m_image, m_downscaledImage, m_xform, m_uiData.pageLayout(), m_pages, m_pageInfo.imageId(),
-                            m_pageInfo.leftHalfRemoved(), m_pageInfo.rightHalfRemoved());
-  ui->setImageWidget(view, ui->Ownership::TRANSFER, m_dbg.get());
+  auto view = std::make_unique<ImageView>(m_image, m_downscaledImage, m_xform, m_uiData.pageLayout(), m_pages,
+                                          m_pageInfo.imageId(), m_pageInfo.leftHalfRemoved(),
+                                          m_pageInfo.rightHalfRemoved());
+  const auto* const viewPtr = view.get();
+  ui->setImageWidget(view.release(), FilterUiInterface::Ownership::TRANSFER, m_dbg.get());
 
-  QObject::connect(view, SIGNAL(invalidateThumbnail(const PageInfo&)), optWidget,
-                   SIGNAL(invalidateThumbnail(const PageInfo&)));
-  QObject::connect(view, SIGNAL(pageLayoutSetLocally(const PageLayout&)), optWidget,
-                   SLOT(pageLayoutSetExternally(const PageLayout&)));
-  QObject::connect(optWidget, SIGNAL(pageLayoutSetLocally(const PageLayout&)), view,
-                   SLOT(pageLayoutSetExternally(const PageLayout&)));
+  QObject::connect(viewPtr, &ImageView::invalidateThumbnail, optWidget,
+                   static_cast<void (FilterOptionsWidget::*)(const PageInfo&)>(&FilterOptionsWidget::invalidateThumbnail));
+  QObject::connect(viewPtr, &ImageView::pageLayoutSetLocally, optWidget, &OptionsWidget::pageLayoutSetExternally);
+  QObject::connect(optWidget, &OptionsWidget::pageLayoutSetLocally, viewPtr, &ImageView::pageLayoutSetExternally);
 }  // Task::UiUpdater::updateUI
 }  // namespace page_split

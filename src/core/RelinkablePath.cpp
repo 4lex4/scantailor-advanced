@@ -3,7 +3,10 @@
 
 #include "RelinkablePath.h"
 
-#include <QStringList>
+#include <QLatin1String>
+#include <QList>
+#include <QString>
+#include <Qt>
 
 RelinkablePath::RelinkablePath(const QString& path, RelinkablePathType type) : m_normalizedPath(normalize(path)), m_type(type) {}
 
@@ -11,7 +14,7 @@ QString RelinkablePath::normalize(const QString& path) {
   QString frontSlashes(path);
   frontSlashes.replace(QChar('\\'), QLatin1String("/"));
 
-  QStringList newComponents;
+  QList<QString> newComponents;
   for (const QString& comp : frontSlashes.split(QChar('/'), Qt::KeepEmptyParts)) {
     if (comp.isEmpty()) {
       if (newComponents.isEmpty()) {
@@ -24,11 +27,11 @@ QString RelinkablePath::normalize(const QString& path) {
       continue;
     } else if (comp == "..") {
       if (newComponents.isEmpty()) {
-        return QString();  // Error.
+        return {};  // Error.
       }
       const QString& lastComp = newComponents.back();
       if (lastComp.isEmpty() || lastComp.endsWith(QChar(':'))) {
-        return QString();  // Error.
+        return {};  // Error.
       }
       newComponents.pop_back();
     } else {

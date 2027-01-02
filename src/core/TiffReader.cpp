@@ -3,156 +3,69 @@
 
 #include "TiffReader.h"
 
+#include <imageproc/ImageBits.h>
 #include <tiff.h>
 #include <tiffio.h>
 
 #include <QDebug>
 #include <QIODevice>
 #include <QImage>
+#include <QRgb>
+#include <QSysInfo>
+#include <array>
 #include <cassert>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <new>
+#include <utility>
 
 #include "Dpm.h"
 #include "ImageMetadata.h"
+#include "ImageMetadataLoader.h"
 #include "NonCopyable.h"
+#include "VirtualFunction.h"
 
-class TiffReader::TiffHeader {
- public:
-  enum Signature { INVALID_SIGNATURE, TIFF_BIG_ENDIAN, TIFF_LITTLE_ENDIAN };
+namespace {
+constexpr int kMaxIndexedBitsPerSample{8};
+constexpr uint32_t kAlphaMask{0xFF000000U};
+constexpr uint32_t kRedMask{0x00FF0000U};
+constexpr uint32_t kGreenMask{0x0000FF00U};
+constexpr uint32_t kBlueMask{0x000000FFU};
+constexpr unsigned kRedShift{16U};
+constexpr unsigned kGreenShift{8U};
+constexpr unsigned kByteShift{8U};
+constexpr unsigned char kBigEndianMagic{0x4d};
+constexpr unsigned char kLittleEndianMagic{0x49};
+constexpr int kTiffVersionClassic{42};
+constexpr int kTiffVersionBig{43};
+constexpr float kCmPerMeter{100.0F};
 
-  TiffHeader() : m_signature(INVALID_SIGNATURE), m_version(0) {}
-
-  TiffHeader(Signature signature, int version) : m_signature(signature), m_version(version) {}
-
-  Signature signature() const { return m_signature; }
-
-  int version() const { return m_version; }
-
- private:
-  Signature m_signature;
-  int m_version;
-};
-
-
-class TiffReader::TiffHandle {
- public:
-  explicit TiffHandle(TIFF* handle) : m_handle(handle) {}
-
-  ~TiffHandle() {
-    if (m_handle) {
-      TIFFClose(m_handle);
-    }
-  }
-
-  TIFF* handle() const { return m_handle; }
-
- private:
-  TIFF* m_handle;
-};
-
-
-template <typename T>
-class TiffReader::TiffBuffer : private NonCopyable {
-
- public:
-  TiffBuffer() : m_data(nullptr) {}
-
-  explicit TiffBuffer(tsize_t numItems) {
-    m_data = (T*) _TIFFmalloc(numItems * sizeof(T));
-    if (!m_data) {
-      throw std::bad_alloc();
-    }
-  }
-
-  ~TiffBuffer() {
-    if (m_data) {
-      _TIFFfree(m_data);
-    }
-  }
-
-  T* data() { return m_data; }
-
-  void swap(TiffBuffer& other) { std::swap(m_data, other.m_data); }
-
- private:
-  T* m_data;
-};
-
-
-struct TiffReader::TiffInfo {
-  int width;
-  int height;
-  uint16_t bitsPerSample;
-  uint16_t samplesPerPixel;
-  uint16_t sampleFormat;
-  uint16_t photometric;
-  bool hostBigEndian;
-  bool fileBigEndian;
-
-  TiffInfo(const TiffHandle& tif, const TiffHeader& header);
-
-  bool mapsToBinaryOrIndexed8() const;
-};
-
-
-TiffReader::TiffInfo::TiffInfo(const TiffHandle& tif, const TiffHeader& header)
-    : width(0),
-      height(0),
-      bitsPerSample(1),
-      samplesPerPixel(1),
-      sampleFormat(SAMPLEFORMAT_UINT),
-      photometric(PHOTOMETRIC_MINISBLACK),
-      hostBigEndian(QSysInfo::ByteOrder == QSysInfo::BigEndian),
-      fileBigEndian(header.signature() == TiffHeader::TIFF_BIG_ENDIAN) {
-  uint16_t compression = 1;
-  TIFFGetField(tif.handle(), TIFFTAG_COMPRESSION, &compression);
-  switch (compression) {
-    case COMPRESSION_CCITTFAX3:
-    case COMPRESSION_CCITTFAX4:
-    case COMPRESSION_CCITTRLE:
-    case COMPRESSION_CCITTRLEW:
-      photometric = PHOTOMETRIC_MINISWHITE;
-      break;
-    default:
-      break;
-  }
-
-  TIFFGetField(tif.handle(), TIFFTAG_IMAGEWIDTH, &width);
-  TIFFGetField(tif.handle(), TIFFTAG_IMAGELENGTH, &height);
-  TIFFGetField(tif.handle(), TIFFTAG_BITSPERSAMPLE, &bitsPerSample);
-  TIFFGetField(tif.handle(), TIFFTAG_SAMPLESPERPIXEL, &samplesPerPixel);
-  TIFFGetField(tif.handle(), TIFFTAG_SAMPLEFORMAT, &sampleFormat);
-  TIFFGetField(tif.handle(), TIFFTAG_PHOTOMETRIC, &photometric);
+template <typename... Args>
+int tiffGetField(TIFF* handle, uint32_t tag, Args&&... args) {
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
+  return TIFFGetField(handle, tag, std::forward<Args>(args)...);
 }
 
-bool TiffReader::TiffInfo::mapsToBinaryOrIndexed8() const {
-  if ((samplesPerPixel != 1) || (sampleFormat != SAMPLEFORMAT_UINT) || (bitsPerSample > 8)) {
-    return false;
-  }
-
-  switch (photometric) {
-    case PHOTOMETRIC_PALETTE:
-    case PHOTOMETRIC_MINISBLACK:
-    case PHOTOMETRIC_MINISWHITE:
-      return true;
-    default:
-      break;
-  }
-  return false;
+template <typename... Args>
+int tiffGetFieldDefaulted(TIFF* handle, uint32_t tag, Args&&... args) {
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
+  return TIFFGetFieldDefaulted(handle, tag, std::forward<Args>(args)...);
 }
 
-static tsize_t deviceRead(thandle_t context, tdata_t data, tsize_t size) {
-  auto* dev = (QIODevice*) context;
-  return (tsize_t) dev->read(static_cast<char*>(data), size);
+tsize_t deviceRead(thandle_t context, tdata_t data, tsize_t size) {
+  auto* dev = static_cast<QIODevice*>(context);
+  return static_cast<tsize_t>(dev->read(static_cast<char*>(data), size));
 }
 
-static tsize_t deviceWrite([[maybe_unused]] thandle_t context, [[maybe_unused]] tdata_t data, [[maybe_unused]] tsize_t size) {
+tsize_t deviceWrite([[maybe_unused]] thandle_t context, [[maybe_unused]] tdata_t data, [[maybe_unused]] tsize_t size) {
   // Not implemented.
   return 0;
 }
 
-static toff_t deviceSeek(thandle_t context, toff_t offset, int whence) {
-  auto* dev = (QIODevice*) context;
+toff_t deviceSeek(thandle_t context, toff_t offset, int whence) {
+  auto* dev = static_cast<QIODevice*>(context);
 
   switch (whence) {
     case SEEK_SET:
@@ -170,25 +83,167 @@ static toff_t deviceSeek(thandle_t context, toff_t offset, int whence) {
   return dev->pos();
 }
 
-static int deviceClose(thandle_t context) {
-  auto* dev = (QIODevice*) context;
+int deviceClose(thandle_t context) {
+  auto* dev = static_cast<QIODevice*>(context);
   dev->close();
   return 0;
 }
 
-static toff_t deviceSize(thandle_t context) {
-  auto* dev = (QIODevice*) context;
+toff_t deviceSize(thandle_t context) {
+  const auto* dev = static_cast<const QIODevice*>(context);
   return dev->size();
 }
 
-static int deviceMap(thandle_t, tdata_t*, toff_t*) {
+int deviceMap(thandle_t, tdata_t*, toff_t*) {
   // Not implemented.
   return 0;
 }
 
-static void deviceUnmap(thandle_t, tdata_t, toff_t) {
+void deviceUnmap(thandle_t, tdata_t, toff_t) {
   // Not implemented.
 }
+
+void convertAbgrToArgb(const uint32_t* src, uint32_t* dst, int count) {
+  for (int i = 0; i < count; ++i) {
+    const uint32_t srcWord = src[i];
+    uint32_t dstWord = srcWord & kAlphaMask;                 // A
+    dstWord |= (srcWord & kRedMask) >> kRedShift;            // B
+    dstWord |= srcWord & kGreenMask;                         // G
+    dstWord |= (srcWord & kBlueMask) << kRedShift;           // R
+    dst[i] = dstWord;
+  }
+}
+}  // namespace
+
+class TiffReader::TiffHeader {
+ public:
+  enum class Signature : std::uint8_t { INVALID_SIGNATURE, TIFF_BIG_ENDIAN, TIFF_LITTLE_ENDIAN };
+
+  TiffHeader() = default;
+
+  TiffHeader(Signature signature, int version) : m_signature(signature), m_version(version) {}
+
+  [[nodiscard]] Signature signature() const { return m_signature; }
+
+  [[nodiscard]] int version() const { return m_version; }
+
+ private:
+  Signature m_signature{Signature::INVALID_SIGNATURE};
+  int m_version{0};
+};
+
+
+class TiffReader::TiffHandle {
+ public:
+  explicit TiffHandle(TIFF* handle) : m_handle(handle) {}
+
+  TiffHandle(const TiffHandle&) = delete;
+  TiffHandle& operator=(const TiffHandle&) = delete;
+  TiffHandle(TiffHandle&&) = delete;
+  TiffHandle& operator=(TiffHandle&&) = delete;
+
+  ~TiffHandle() {
+    if (m_handle) {
+      TIFFClose(m_handle);
+    }
+  }
+
+  [[nodiscard]] TIFF* handle() const { return m_handle; }
+
+ private:
+  TIFF* m_handle;
+};
+
+
+template <typename T>
+class TiffReader::TiffBuffer : private NonCopyable {
+
+ public:
+  TiffBuffer() = default;
+
+  explicit TiffBuffer(tsize_t numItems) : m_data(static_cast<T*>(_TIFFmalloc(numItems * sizeof(T)))) {
+    if (!m_data) {
+      throw std::bad_alloc();
+    }
+  }
+
+  TiffBuffer(const TiffBuffer&) = delete;
+  TiffBuffer& operator=(const TiffBuffer&) = delete;
+  TiffBuffer(TiffBuffer&&) = delete;
+  TiffBuffer& operator=(TiffBuffer&&) = delete;
+
+  ~TiffBuffer() {
+    if (m_data) {
+      _TIFFfree(m_data);
+    }
+  }
+
+  T* data() { return m_data; }
+
+  void swap(TiffBuffer& other) { std::swap(m_data, other.m_data); }
+
+ private:
+  T* m_data{nullptr};
+};
+
+
+struct TiffReader::TiffInfo {
+  int width{0};
+  int height{0};
+  uint16_t bitsPerSample{1};
+  uint16_t samplesPerPixel{1};
+  uint16_t sampleFormat{SAMPLEFORMAT_UINT};
+  uint16_t photometric{PHOTOMETRIC_MINISBLACK};
+  bool hostBigEndian{QSysInfo::ByteOrder == QSysInfo::BigEndian};
+  bool fileBigEndian{false};
+};
+
+namespace {
+template <typename InfoT, typename HandleT, typename HeaderT>
+InfoT readTiffInfo(const HandleT& tif, const HeaderT& header) {
+  InfoT info;
+  info.fileBigEndian = (header.signature() == HeaderT::Signature::TIFF_BIG_ENDIAN);
+
+  uint16_t compression = 1;
+  tiffGetField(tif.handle(), TIFFTAG_COMPRESSION, &compression);
+  switch (compression) {
+    case COMPRESSION_CCITTFAX3:
+    case COMPRESSION_CCITTFAX4:
+    case COMPRESSION_CCITTRLE:
+    case COMPRESSION_CCITTRLEW:
+      info.photometric = PHOTOMETRIC_MINISWHITE;
+      break;
+    default:
+      break;
+  }
+
+  tiffGetField(tif.handle(), TIFFTAG_IMAGEWIDTH, &info.width);
+  tiffGetField(tif.handle(), TIFFTAG_IMAGELENGTH, &info.height);
+  tiffGetField(tif.handle(), TIFFTAG_BITSPERSAMPLE, &info.bitsPerSample);
+  tiffGetField(tif.handle(), TIFFTAG_SAMPLESPERPIXEL, &info.samplesPerPixel);
+  tiffGetField(tif.handle(), TIFFTAG_SAMPLEFORMAT, &info.sampleFormat);
+  tiffGetField(tif.handle(), TIFFTAG_PHOTOMETRIC, &info.photometric);
+  return info;
+}
+
+template <typename InfoT>
+[[nodiscard]] bool mapsToBinaryOrIndexed8(const InfoT& info) {
+  if ((info.samplesPerPixel != 1) || (info.sampleFormat != SAMPLEFORMAT_UINT)
+      || (info.bitsPerSample > kMaxIndexedBitsPerSample)) {
+    return false;
+  }
+
+  switch (info.photometric) {
+    case PHOTOMETRIC_PALETTE:
+    case PHOTOMETRIC_MINISBLACK:
+    case PHOTOMETRIC_MINISWHITE:
+      return true;
+    default:
+      break;
+  }
+  return false;
+}
+}  // namespace
 
 bool TiffReader::canRead(QIODevice& device) {
   if (!device.isReadable()) {
@@ -199,78 +254,70 @@ bool TiffReader::canRead(QIODevice& device) {
     return false;
   }
 
-  TiffHeader header(readHeader(device));
+  const TiffHeader header(readHeader(device));
   return checkHeader(header);
 }
 
 ImageMetadataLoader::Status TiffReader::readMetadata(QIODevice& device,
                                                      const VirtualFunction<void, const ImageMetadata&>& out) {
   if (!device.isReadable()) {
-    return ImageMetadataLoader::GENERIC_ERROR;
+    return ImageMetadataLoader::Status::GENERIC_ERROR;
   }
   if (device.isSequential()) {
     // libtiff needs to be able to seek.
-    return ImageMetadataLoader::GENERIC_ERROR;
+    return ImageMetadataLoader::Status::GENERIC_ERROR;
   }
 
   if (!checkHeader(TiffHeader(readHeader(device)))) {
-    return ImageMetadataLoader::FORMAT_NOT_RECOGNIZED;
+    return ImageMetadataLoader::Status::FORMAT_NOT_RECOGNIZED;
   }
 
-  TiffHandle tif(TIFFClientOpen("file", "rBm", &device, &deviceRead, &deviceWrite, &deviceSeek, &deviceClose,
-                                &deviceSize, &deviceMap, &deviceUnmap));
+  const TiffHandle tif(TIFFClientOpen("file", "rBm", &device, &deviceRead, &deviceWrite, &deviceSeek, &deviceClose,
+                                      &deviceSize, &deviceMap, &deviceUnmap));
   if (!tif.handle()) {
-    return ImageMetadataLoader::GENERIC_ERROR;
+    return ImageMetadataLoader::Status::GENERIC_ERROR;
   }
 
-  do {
+  while (true) {
     out(currentPageMetadata(tif));
-  } while (TIFFReadDirectory(tif.handle()));
-  return ImageMetadataLoader::LOADED;
-}
-
-static void convertAbgrToArgb(const uint32_t* src, uint32_t* dst, int count) {
-  for (int i = 0; i < count; ++i) {
-    const uint32_t srcWord = src[i];
-    uint32_t dstWord = srcWord & 0xFF000000;    // A
-    dstWord |= (srcWord & 0x00FF0000) >> 16;  // B
-    dstWord |= srcWord & 0x0000FF00;          // G
-    dstWord |= (srcWord & 0x000000FF) << 16;  // R
-    dst[i] = dstWord;
+    if (TIFFReadDirectory(tif.handle()) == 0) {
+      break;
+    }
   }
+  return ImageMetadataLoader::Status::LOADED;
 }
 
 QImage TiffReader::readImage(QIODevice& device, const int pageNum) {
   if (!device.isReadable()) {
-    return QImage();
+    return {};
   }
   if (device.isSequential()) {
     // libtiff needs to be able to seek.
-    return QImage();
+    return {};
   }
 
-  TiffHeader header(readHeader(device));
+  const TiffHeader header(readHeader(device));
   if (!checkHeader(header)) {
-    return QImage();
+    return {};
   }
 
-  TiffHandle tif(TIFFClientOpen("file", "rBm", &device, &deviceRead, &deviceWrite, &deviceSeek, &deviceClose,
-                                &deviceSize, &deviceMap, &deviceUnmap));
+  const TiffHandle tif(TIFFClientOpen("file", "rBm", &device, &deviceRead, &deviceWrite, &deviceSeek, &deviceClose,
+                                      &deviceSize, &deviceMap, &deviceUnmap));
   if (!tif.handle()) {
-    return QImage();
+    return {};
   }
 
   if (!TIFFSetDirectory(tif.handle(), static_cast<uint16_t>(pageNum))) {
-    return QImage();
+    return {};
   }
 
-  const TiffInfo info(tif, header);
+  const auto info(readTiffInfo<TiffInfo>(tif, header));
 
   const ImageMetadata metadata(currentPageMetadata(tif));
 
   QImage image;
 
-  if (info.mapsToBinaryOrIndexed8()) {
+  if (mapsToBinaryOrIndexed8(info)) {
     // Common case optimization.
     image = extractBinaryOrIndexed8Image(tif, info);
   } else {
@@ -283,23 +330,22 @@ QImage TiffReader::readImage(QIODevice& device, const int pageNum) {
     // For ABGR -> ARGB conversion.
     TiffBuffer<uint32_t> tmpBuffer;
     const uint32_t* srcLine = nullptr;
+    auto* dstLine = imageproc::pixelData<uint32_t>(image);
 
-    if (image.bytesPerLine() == 4 * info.width) {
+    if (image.bytesPerLine() == static_cast<std::ptrdiff_t>(4) * info.width) {
       // We can avoid creating a temporary buffer in this case.
-      if (!TIFFReadRGBAImageOriented(tif.handle(), info.width, info.height, (uint32_t*) image.bits(), ORIENTATION_TOPLEFT,
-                                     0)) {
-        return QImage();
+      if (!TIFFReadRGBAImageOriented(tif.handle(), info.width, info.height, dstLine, ORIENTATION_TOPLEFT, 0)) {
+        return {};
       }
-      srcLine = (const uint32_t*) image.bits();
+      srcLine = dstLine;
     } else {
-      TiffBuffer<uint32_t>(info.width * info.height).swap(tmpBuffer);
+      TiffBuffer<uint32_t>(static_cast<tsize_t>(info.width) * info.height).swap(tmpBuffer);
       if (!TIFFReadRGBAImageOriented(tif.handle(), info.width, info.height, tmpBuffer.data(), ORIENTATION_TOPLEFT, 0)) {
-        return QImage();
+        return {};
       }
       srcLine = tmpBuffer.data();
     }
 
-    auto* dstLine = (uint32_t*) image.bits();
     assert(image.bytesPerLine() % 4 == 0);
     const int dstStride = image.bytesPerLine() / 4;
     for (int y = 0; y < info.height; ++y) {
@@ -318,30 +364,32 @@ QImage TiffReader::readImage(QIODevice& device, const int pageNum) {
 }  // TiffReader::readImage
 
 TiffReader::TiffHeader TiffReader::readHeader(QIODevice& device) {
-  unsigned char data[4];
-  if (device.peek((char*) data, sizeof(data)) != sizeof(data)) {
-    return TiffHeader();
+  std::array<char, 4> data{};
+  if (device.peek(data.data(), static_cast<std::int64_t>(data.size())) != static_cast<std::int64_t>(data.size())) {
+    return {};
   }
 
-  const uint16_t versionByte0 = data[2];
-  const uint16_t versionByte1 = data[3];
+  const auto byte0 = static_cast<unsigned char>(data[0]);
+  const auto byte1 = static_cast<unsigned char>(data[1]);
+  const auto versionByte0 = static_cast<unsigned>(static_cast<unsigned char>(data[2]));
+  const auto versionByte1 = static_cast<unsigned>(static_cast<unsigned char>(data[3]));
 
-  if ((data[0] == 0x4d) && (data[1] == 0x4d)) {
-    const uint16_t version = (versionByte0 << 8) + versionByte1;
-    return TiffHeader(TiffHeader::TIFF_BIG_ENDIAN, version);
-  } else if ((data[0] == 0x49) && (data[1] == 0x49)) {
-    const uint16_t version = (versionByte1 << 8) + versionByte0;
-    return TiffHeader(TiffHeader::TIFF_LITTLE_ENDIAN, version);
+  if ((byte0 == kBigEndianMagic) && (byte1 == kBigEndianMagic)) {
+    const auto version = static_cast<int>((versionByte0 << kByteShift) + versionByte1);
+    return {TiffHeader::Signature::TIFF_BIG_ENDIAN, version};
+  } else if ((byte0 == kLittleEndianMagic) && (byte1 == kLittleEndianMagic)) {
+    const auto version = static_cast<int>((versionByte1 << kByteShift) + versionByte0);
+    return {TiffHeader::Signature::TIFF_LITTLE_ENDIAN, version};
   } else {
-    return TiffHeader();
+    return {};
   }
 }
 
 bool TiffReader::checkHeader(const TiffHeader& header) {
-  if (header.signature() == TiffHeader::INVALID_SIGNATURE) {
+  if (header.signature() == TiffHeader::Signature::INVALID_SIGNATURE) {
     return false;
   }
-  if ((header.version() != 42) && (header.version() != 43)) {
+  if ((header.version() != kTiffVersionClassic) && (header.version() != kTiffVersionBig)) {
     return false;
   }
   return true;
@@ -350,26 +398,28 @@ bool TiffReader::checkHeader(const TiffHeader& header) {
 ImageMetadata TiffReader::currentPageMetadata(const TiffHandle& tif) {
   uint32_t width = 0;
   uint32_t height = 0;
-  float xres = 0, yres = 0;
+  float xres = 0;
+  float yres = 0;
   uint16_t resUnit = 0;
-  TIFFGetField(tif.handle(), TIFFTAG_IMAGEWIDTH, &width);
-  TIFFGetField(tif.handle(), TIFFTAG_IMAGELENGTH, &height);
-  TIFFGetField(tif.handle(), TIFFTAG_XRESOLUTION, &xres);
-  TIFFGetField(tif.handle(), TIFFTAG_YRESOLUTION, &yres);
-  TIFFGetFieldDefaulted(tif.handle(), TIFFTAG_RESOLUTIONUNIT, &resUnit);
-  return ImageMetadata(QSize(width, height), getDpi(xres, yres, resUnit));
+  tiffGetField(tif.handle(), TIFFTAG_IMAGEWIDTH, &width);
+  tiffGetField(tif.handle(), TIFFTAG_IMAGELENGTH, &height);
+  tiffGetField(tif.handle(), TIFFTAG_XRESOLUTION, &xres);
+  tiffGetField(tif.handle(), TIFFTAG_YRESOLUTION, &yres);
+  tiffGetFieldDefaulted(tif.handle(), TIFFTAG_RESOLUTIONUNIT, &resUnit);
+  return {QSize(static_cast<int>(width), static_cast<int>(height)), getDpi(xres, yres, resUnit)};
 }
 
 Dpi TiffReader::getDpi(float xres, float yres, unsigned resUnit) {
   switch (resUnit) {
     case RESUNIT_INCH:  // inch
-      return Dpi(qRound(xres), qRound(yres));
+      return {static_cast<int>(std::lround(xres)), static_cast<int>(std::lround(yres))};
     case RESUNIT_CENTIMETER:  // cm
-      return Dpi(Dpm(qRound(xres * 100), qRound(yres * 100)));
+      return Dpi(Dpm(static_cast<int>(std::lround(xres * kCmPerMeter)),
+                     static_cast<int>(std::lround(yres * kCmPerMeter))));
     default:
       break;
   }
-  return Dpi();
+  return {};
 }
 
 QImage TiffReader::extractBinaryOrIndexed8Image(const TiffHandle& tif, const TiffInfo& info) {
@@ -385,16 +435,16 @@ QImage TiffReader::extractBinaryOrIndexed8Image(const TiffHandle& tif, const Tif
     throw std::bad_alloc();
   }
 
-  const int numColors = 1 << info.bitsPerSample;
+  const int numColors = static_cast<int>(1U << info.bitsPerSample);
   image.setColorCount(numColors);
 
   if (info.photometric == PHOTOMETRIC_PALETTE) {
     uint16_t* pr = nullptr;
     uint16_t* pg = nullptr;
     uint16_t* pb = nullptr;
-    TIFFGetField(tif.handle(), TIFFTAG_COLORMAP, &pr, &pg, &pb);
+    tiffGetField(tif.handle(), TIFFTAG_COLORMAP, &pr, &pg, &pb);
     if (!pr || !pg || !pb) {
-      return QImage();
+      return {};
     }
     if (info.hostBigEndian != info.fileBigEndian) {
       TIFFSwabArrayOfShort(pr, numColors);
@@ -403,30 +453,29 @@ QImage TiffReader::extractBinaryOrIndexed8Image(const TiffHandle& tif, const Tif
     }
     const double f = 255.0 / 65535.0;
     for (int i = 0; i < numColors; ++i) {
-      const auto r = (uint32_t) std::lround(pr[i] * f);
-      const auto g = (uint32_t) std::lround(pg[i] * f);
-      const auto b = (uint32_t) std::lround(pb[i] * f);
-      const uint32_t a = 0xFF000000;
-      image.setColor(i, a | (r << 16) | (g << 8) | b);
+      const auto r = static_cast<uint32_t>(std::lround(pr[i] * f));
+      const auto g = static_cast<uint32_t>(std::lround(pg[i] * f));
+      const auto b = static_cast<uint32_t>(std::lround(pb[i] * f));
+      image.setColor(i, kAlphaMask | (r << kRedShift) | (g << kGreenShift) | b);
     }
   } else if (info.photometric == PHOTOMETRIC_MINISBLACK) {
     const double f = 255.0 / (numColors - 1);
     for (int i = 0; i < numColors; ++i) {
-      const auto gray = (int) std::lround(i * f);
+      const auto gray = static_cast<int>(std::lround(i * f));
       image.setColor(i, qRgb(gray, gray, gray));
     }
   } else if (info.photometric == PHOTOMETRIC_MINISWHITE) {
     const double f = 255.0 / (numColors - 1);
     int c = numColors - 1;
     for (int i = 0; i < numColors; ++i, --c) {
-      const auto gray = (int) std::lround(c * f);
+      const auto gray = static_cast<int>(std::lround(c * f));
       image.setColor(i, qRgb(gray, gray, gray));
     }
   } else {
-    return QImage();
+    return {};
   }
 
-  if ((info.bitsPerSample == 1) || (info.bitsPerSample == 8)) {
+  if ((info.bitsPerSample == 1) || (info.bitsPerSample == kMaxIndexedBitsPerSample)) {
     readLines(tif, image);
   } else {
     readAndUnpackLines(tif, info, image);
@@ -446,23 +495,23 @@ void TiffReader::readAndUnpackLines(const TiffHandle& tif, const TiffInfo& info,
 
   const int width = image.width();
   const int height = image.height();
-  const int bitsPerSample = info.bitsPerSample;
-  const unsigned dstMask = (1 << bitsPerSample) - 1;
+  const unsigned bitsPerSample = info.bitsPerSample;
+  const unsigned dstMask = (1U << bitsPerSample) - 1U;
 
   for (int y = 0; y < height; ++y) {
     TIFFReadScanline(tif.handle(), buf.data(), y);
 
     unsigned accum = 0;
-    int bitsInAccum = 0;
+    unsigned bitsInAccum = 0;
 
     const uint8_t* src = buf.data();
     auto* dst = image.scanLine(y);
 
     for (int i = width; i > 0; --i, ++dst) {
       while (bitsInAccum < bitsPerSample) {
-        accum <<= 8;
+        accum <<= kByteShift;
         accum |= *src;
-        bitsInAccum += 8;
+        bitsInAccum += kByteShift;
         ++src;
       }
       bitsInAccum -= bitsPerSample;

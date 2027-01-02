@@ -4,9 +4,20 @@
 #include "OrderBySplitTypeProvider.h"
 
 #include <cassert>
+#include <cstdint>
+#include <memory>
 #include <utility>
 
+#include "LayoutType.h"
+#include "PageId.h"
+#include "Params.h"
+#include "Settings.h"
+
 namespace page_split {
+namespace {
+constexpr std::uint8_t kAutoLayoutOrderWeight{100};
+}  // namespace
+
 OrderBySplitTypeProvider::OrderBySplitTypeProvider(std::shared_ptr<Settings> settings)
     : m_settings(std::move(settings)) {}
 
@@ -32,20 +43,20 @@ bool OrderBySplitTypeProvider::precedes(const PageId& lhsPage,
   const Params* lhsParams = lhsRecord.params();
   const Params* rhsParams = rhsRecord.params();
 
-  int lhsLayoutType = static_cast<int>(lhsRecord.combinedLayoutType());
+  auto lhsLayoutType = std::to_underlying(lhsRecord.combinedLayoutType());
   if (lhsParams) {
-    lhsLayoutType = static_cast<int>(lhsParams->pageLayout().toLayoutType());
+    lhsLayoutType = std::to_underlying(lhsParams->pageLayout().toLayoutType());
   }
-  if (lhsLayoutType == static_cast<int>(LayoutType::AUTO_LAYOUT_TYPE)) {
-    lhsLayoutType = 100;  // To force it below pages with known layout.
+  if (lhsLayoutType == std::to_underlying(LayoutType::AUTO_LAYOUT_TYPE)) {
+    lhsLayoutType = kAutoLayoutOrderWeight;  // To force it below pages with known layout.
   }
 
-  int rhsLayoutType = static_cast<int>(rhsRecord.combinedLayoutType());
+  auto rhsLayoutType = std::to_underlying(rhsRecord.combinedLayoutType());
   if (rhsParams) {
-    rhsLayoutType = static_cast<int>(rhsParams->pageLayout().toLayoutType());
+    rhsLayoutType = std::to_underlying(rhsParams->pageLayout().toLayoutType());
   }
-  if (rhsLayoutType == static_cast<int>(LayoutType::AUTO_LAYOUT_TYPE)) {
-    rhsLayoutType = 100;  // To force it below pages with known layout.
+  if (rhsLayoutType == std::to_underlying(LayoutType::AUTO_LAYOUT_TYPE)) {
+    rhsLayoutType = kAutoLayoutOrderWeight;  // To force it below pages with known layout.
   }
 
   if (lhsLayoutType == rhsLayoutType) {

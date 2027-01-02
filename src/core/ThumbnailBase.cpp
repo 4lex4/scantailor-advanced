@@ -6,16 +6,34 @@
 #include <PolygonUtils.h>
 
 #include <QApplication>
+#include <QFont>
 #include <QPainter>
 #include <QPixmapCache>
+#include <QSizeF>
+#include <QString>
 #include <QStyleOptionGraphicsItem>
-#include <cmath>
+#include <QWidget>
+#include <Qt>
+#include <memory>
 #include <utility>
 
+#include "AbstractCommand.h"
 #include "ApplicationSettings.h"
+#include "ImageId.h"
+#include "ImageTransformation.h"
+#include "NonCopyable.h"
 #include "PixmapRenderer.h"
+#include "ThumbnailPixmapCache.h"
 
 using namespace imageproc;
+
+namespace {
+constexpr int kWhiteChannel{0xff};
+constexpr int kTempPixmapExtraDivisor{10};
+constexpr int kDeviantRed{0xdd};
+constexpr int kDeviantAlpha{0xcc};
+constexpr int kDeviantPenWidth{5};
+}  // namespace
 
 class ThumbnailBase::LoadCompletionHandler : public AbstractCommand<void, const ThumbnailLoadResult&>, private NonCopyable {
 
@@ -37,12 +55,12 @@ ThumbnailBase::ThumbnailBase(std::shared_ptr<ThumbnailPixmapCache> thumbnailCach
 
 ThumbnailBase::ThumbnailBase(std::shared_ptr<ThumbnailPixmapCache> thumbnailCache,
                              const QSizeF& maxSize,
-                             const ImageId& imageId,
+                             ImageId imageId,
                              const ImageTransformation& imageXform,
                              QRectF displayArea)
     : m_thumbnailCache(std::move(thumbnailCache)),
       m_maxSize(maxSize),
-      m_imageId(imageId),
+      m_imageId(std::move(imageId)),
       m_imageXform(imageXform),
       m_displayArea(displayArea) {
   setImageXform(m_imageXform);
@@ -75,7 +93,7 @@ void ThumbnailBase::paint(QPainter* painter, [[maybe_unused]] const QStyleOption
     rect.adjust(border, border, -(border + shadow), -(border + shadow));
 
     painter->fillRect(m_boundingRect, QColor(0x00, 0x00, 0x00));
-    painter->fillRect(rect, QColor(0xff, 0xff, 0xff));
+    painter->fillRect(rect, QColor(kWhiteChannel, kWhiteChannel, kWhiteChannel));
 
     paintOverImage(*painter, imageToDisplay, thumbToDisplay);
     return;
@@ -90,22 +108,22 @@ void ThumbnailBase::paint(QPainter* painter, [[maybe_unused]] const QStyleOption
   const QTransform pixmapToThumb(preScaleXform * m_imageXform.transform() * m_postScaleXform);
 
   // The polygon to draw into in original image coordinates.
-  QPolygonF imagePoly
+  const QPolygonF imagePoly
       = PolygonUtils::round(m_imageXform.resultingPreCropArea().intersected(m_imageXform.resultingRect()));
   // The polygon to draw into in display coordinates.
-  QPolygonF displayPoly(imageToDisplay.map(imagePoly));
+  const QPolygonF displayPoly(imageToDisplay.map(imagePoly));
 
-  QRectF displayRect(imageToDisplay.map(PolygonUtils::round(m_displayArea)).boundingRect().toAlignedRect());
+  const QRectF displayRect(imageToDisplay.map(PolygonUtils::round(m_displayArea)).boundingRect().toAlignedRect());
 
   QPixmap tempPixmap;
   const QString cacheKey(QString::fromLatin1("ThumbnailBase::tempPixmap"));
   if (!QPixmapCache::find(cacheKey, &tempPixmap) || (tempPixmap.width() < displayRect.width())
       || (tempPixmap.height() < displayRect.height())) {
-    auto w = (int) displayRect.width();
-    auto h = (int) displayRect.height();
+    auto w = static_cast<int>(displayRect.width());
+    auto h = static_cast<int>(displayRect.height());
     // Add some extra, to avoid rectreating the pixmap too often.
-    w += w / 10;
-    h += h / 10;
+    w += w / kTempPixmapExtraDivisor;
+    h += h / kTempPixmapExtraDivisor;
 
     tempPixmap = QPixmap(w, h);
 
@@ -174,8 +192,8 @@ void ThumbnailBase::paintDeviant(QPainter& painter) {
     return;
   }
 
-  QPen pen(QColor(0xdd, 0x00, 0x00, 0xcc));
-  pen.setWidth(5);
+  QPen pen(QColor(kDeviantRed, 0x00, 0x00, kDeviantAlpha));
+  pen.setWidth(kDeviantPenWidth);
   pen.setCosmetic(true);
   painter.setPen(pen);
 

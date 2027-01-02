@@ -6,6 +6,8 @@
 #include <core/DefaultParams.h>
 #include <core/DefaultParamsProvider.h>
 
+#include "Settings.h"
+
 using namespace page_split;
 
 Settings::UpdateAction Utils::buildDefaultUpdateAction() {

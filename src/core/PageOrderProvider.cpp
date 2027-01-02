@@ -3,6 +3,8 @@
 
 #include "PageOrderProvider.h"
 
+#include <memory>
+
 std::shared_ptr<const PageOrderProvider> PageOrderProvider::reversed() const {
   class ReversedPageOrderProvider : public PageOrderProvider {
    public:
@@ -13,7 +15,7 @@ std::shared_ptr<const PageOrderProvider> PageOrderProvider::reversed() const {
     }
 
    private:
-    const std::shared_ptr<const PageOrderProvider> m_parent;
+    std::shared_ptr<const PageOrderProvider> m_parent;
   };
   return std::make_shared<ReversedPageOrderProvider>(this);
 }

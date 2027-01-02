@@ -5,19 +5,29 @@
 
 #include <QDir>
 #include <QFileInfo>
+#include <QString>
+#include <Qt>
+#include <cassert>
+#include <memory>
 #include <utility>
 
 #include "AbstractRelinker.h"
+#include "FileNameDisambiguator.h"
 #include "PageId.h"
 #include "RelinkablePath.h"
+
+namespace {
+constexpr int kPageNumberFieldWidth{ 4 };
+constexpr int kDecimalBase{ 10 };
+}  // namespace
 
 OutputFileNameGenerator::OutputFileNameGenerator()
     : m_disambiguator(std::make_shared<FileNameDisambiguator>()), m_outDir(), m_layoutDirection(Qt::LeftToRight) {}
 
 OutputFileNameGenerator::OutputFileNameGenerator(std::shared_ptr<FileNameDisambiguator> disambiguator,
-                                                 const QString& outDir,
+                                                 QString outDir,
                                                  Qt::LayoutDirection layoutDirection)
-    : m_disambiguator(std::move(disambiguator)), m_outDir(outDir), m_layoutDirection(layoutDirection) {
+    : m_disambiguator(std::move(disambiguator)), m_outDir(std::move(outDir)), m_layoutDirection(layoutDirection) {
   assert(m_disambiguator);
 }
 
@@ -36,7 +46,8 @@ QString OutputFileNameGenerator::fileNameFor(const PageId& page) const {
     name += QString::fromLatin1("(%1)").arg(label);
   }
   if (page.imageId().isMultiPageFile()) {
-    name += QString::fromLatin1("_page%1").arg(page.imageId().page(), 4, 10, QLatin1Char('0'));
+    name += QString::fromLatin1("_page%1")
+                .arg(page.imageId().page(), kPageNumberFieldWidth, kDecimalBase, QLatin1Char('0'));
   }
   if (subPage != PageId::SubPage::SINGLE_PAGE) {
     name += QLatin1Char('_');

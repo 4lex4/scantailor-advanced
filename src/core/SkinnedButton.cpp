@@ -5,19 +5,25 @@
 
 #include <QBitmap>
 #include <QEvent>
+#include <QIcon>
+#include <QString>
+#include <QToolButton>
+#include <QWidget>
+#include <utility>
 
-SkinnedButton::SkinnedButton(const QIcon& icon, QWidget* parent) : QToolButton(parent), m_normalStateIcon(icon) {
+SkinnedButton::SkinnedButton(QIcon icon, QWidget* parent)
+    : QToolButton(parent), m_normalStateIcon(std::move(icon)) {
   initialize();
 }
 
-SkinnedButton::SkinnedButton(const QIcon& normalStateIcon,
-                             const QIcon& hoverStateIcon,
-                             const QIcon& pressedStateIcon,
+SkinnedButton::SkinnedButton(QIcon normalStateIcon,
+                             QIcon hoverStateIcon,
+                             QIcon pressedStateIcon,
                              QWidget* parent)
     : QToolButton(parent),
-      m_normalStateIcon(normalStateIcon),
-      m_hoverStateIcon(hoverStateIcon),
-      m_pressedStateIcon(pressedStateIcon) {
+      m_normalStateIcon(std::move(normalStateIcon)),
+      m_hoverStateIcon(std::move(hoverStateIcon)),
+      m_pressedStateIcon(std::move(pressedStateIcon)) {
   initialize();
 }
 

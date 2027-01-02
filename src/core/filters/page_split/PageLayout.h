@@ -65,9 +65,9 @@ class PageLayout {
    */
   explicit PageLayout(const QDomElement& layoutEl);
 
-  bool isNull() const;
+  [[nodiscard]] bool isNull() const;
 
-  Type type() const;
+  [[nodiscard]] Type type() const;
 
   /**
    * \brief Sets layout type and ensures the internal state
@@ -75,9 +75,9 @@ class PageLayout {
    */
   void setType(Type type);
 
-  LayoutType toLayoutType() const;
+  [[nodiscard]] LayoutType toLayoutType() const;
 
-  const QPolygonF& uncutOutline() const;
+  [[nodiscard]] const QPolygonF& uncutOutline() const;
 
   /**
    * We don't provide a method to set a polygon, but only a rectangle
@@ -93,7 +93,7 @@ class PageLayout {
    * \param idx Cutter index, from 0 inclusive to numCutters() exclusive.
    * \return The cutter line with *arbitrary* endpoints.
    */
-  const QLineF& cutterLine(int idx) const;
+  [[nodiscard]] const QLineF& cutterLine(int idx) const;
 
   /**
    * \brief Set a cutter line.
@@ -111,50 +111,50 @@ class PageLayout {
    * \param idx Cutter index, from 0 inclusive to numCutters() exclusive.
    * \return The cutter line segment with endpoints touching the outline polygon.
    */
-  QLineF inscribedCutterLine(int idx) const;
+  [[nodiscard]] QLineF inscribedCutterLine(int idx) const;
 
   /**
    * \brief Return the number of cutters (0, 1 or 2) for the current layout type.
    */
-  int numCutters() const;
+  [[nodiscard]] int numCutters() const;
 
   /**
    * \brief Get the number of pages (1 or 2) for this layout.
    */
-  int numSubPages() const;
+  [[nodiscard]] int numSubPages() const;
 
   /**
    * \brief For single page layouts, return the outline of that page,
    *        otherwise return QPolygonF().
    */
-  QPolygonF singlePageOutline() const;
+  [[nodiscard]] QPolygonF singlePageOutline() const;
 
   /**
    * \brief For two page layouts, return the outline of the left page,
    *        otherwise return QPolygonF().
    */
-  QPolygonF leftPageOutline() const;
+  [[nodiscard]] QPolygonF leftPageOutline() const;
 
   /**
    * \brief For two pages layouts, return the outline of the right page,
    *        otherwise return QPolygonF().
    */
-  QPolygonF rightPageOutline() const;
+  [[nodiscard]] QPolygonF rightPageOutline() const;
 
   /**
    * \brief Determines and calls the appropriate *PageOutline() method.
    */
-  QPolygonF pageOutline(PageId::SubPage page) const;
+  [[nodiscard]] QPolygonF pageOutline(PageId::SubPage page) const;
 
   /**
    * Returns an affine-transformed version of this layout.
    */
-  PageLayout transformed(const QTransform& xform) const;
+  [[nodiscard]] PageLayout transformed(const QTransform& xform) const;
 
   QDomElement toXml(QDomDocument& doc, const QString& name) const;
 
  private:
-  PageLayout(const QPolygonF& outline, const QLineF& cutter1, const QLineF& cutter2, Type type);
+  PageLayout(QPolygonF outline, const QLineF& cutter1, const QLineF& cutter2, Type type);
 
   static Type typeFromString(const QString& str);
 

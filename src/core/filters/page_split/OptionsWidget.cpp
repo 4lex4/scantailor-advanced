@@ -5,29 +5,41 @@
 
 #include <core/IconProvider.h>
 
+#include <QAbstractButton>
+#include <QButtonGroup>
+#include <QObject>
+#include <Qt>
+#include <qtmetamacros.h>
 #include <cassert>
+#include <memory>
+#include <set>
 #include <utility>
 
+#include "AutoManualMode.h"
+#include "Dependencies.h"
 #include "Filter.h"
+#include "LayoutType.h"
+#include "PageId.h"
+#include "PageLayout.h"
 #include "PageLayoutAdapter.h"
+#include "Params.h"
 #include "ProjectPages.h"
-#include "ScopedIncDec.h"
 #include "Settings.h"
 #include "SplitModeDialog.h"
 
 namespace page_split {
 OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
                              std::shared_ptr<ProjectPages> pageSequence,
-                             const PageSelectionAccessor& pageSelectionAccessor)
+                             PageSelectionAccessor pageSelectionAccessor)
     : m_settings(std::move(settings)),
       m_pages(std::move(pageSequence)),
-      m_pageSelectionAccessor(pageSelectionAccessor),
-      m_connectionManager(std::bind(&OptionsWidget::setupUiConnections, this)) {
+      m_pageSelectionAccessor(std::move(pageSelectionAccessor)),
+      m_connectionManager([this]() { setupUiConnections(); }) {
   setupUi(this);
   setupIcons();
 
   // Workaround for QTBUG-182
-  auto* grp = new QButtonGroup(this);
+  auto* grp = std::make_unique<QButtonGroup>(this).release();
   grp->addButton(autoBtn);
   grp->addButton(manualBtn);
 
@@ -37,7 +49,7 @@ OptionsWidget::OptionsWidget(std::shared_ptr<Settings> settings,
 OptionsWidget::~OptionsWidget() = default;
 
 void OptionsWidget::preUpdateUI(const PageId& pageId) {
-  auto block = m_connectionManager.getScopedBlock();
+  const auto block = m_connectionManager.getScopedBlock();
 
   m_pageId = pageId;
   const Settings::Record record(m_settings->getPageRecord(pageId.imageId()));
@@ -84,7 +96,7 @@ void OptionsWidget::preUpdateUI(const PageId& pageId) {
 }  // OptionsWidget::preUpdateUI
 
 void OptionsWidget::postUpdateUI(const UiData& uiData) {
-  auto block = m_connectionManager.getScopedBlock();
+  const auto block = m_connectionManager.getScopedBlock();
 
   m_uiData = uiData;
 
@@ -120,7 +132,7 @@ void OptionsWidget::postUpdateUI(const UiData& uiData) {
 }  // OptionsWidget::postUpdateUI
 
 void OptionsWidget::pageLayoutSetExternally(const PageLayout& pageLayout) {
-  auto block = m_connectionManager.getScopedBlock();
+  const auto block = m_connectionManager.getScopedBlock();
 
   m_uiData.setPageLayout(pageLayout);
   m_uiData.setSplitLineMode(AutoManualMode::MODE_MANUAL);
@@ -136,10 +148,10 @@ void OptionsWidget::layoutTypeButtonToggled(const bool checked) {
     return;
   }
 
-  LayoutType lt;
+  LayoutType lt = LayoutType::AUTO_LAYOUT_TYPE;
   ProjectPages::LayoutType plt = ProjectPages::LayoutType::ONE_PAGE_LAYOUT;
 
-  QObject* button = sender();
+  const QObject* button = sender();
   if (button == singlePageUncutBtn) {
     lt = LayoutType::SINGLE_PAGE_UNCUT;
   } else if (button == pagePlusOffcutBtn) {
@@ -162,16 +174,16 @@ void OptionsWidget::layoutTypeButtonToggled(const bool checked) {
     m_settings->updatePage(m_pageId.imageId(), update);
     emit reloadRequested();
   } else {
-    PageLayout::Type plt;
+    PageLayout::Type pageLayoutType = PageLayout::Type::SINGLE_PAGE_UNCUT;
     if (lt == LayoutType::SINGLE_PAGE_UNCUT) {
-      plt = PageLayout::Type::SINGLE_PAGE_UNCUT;
+      pageLayoutType = PageLayout::Type::SINGLE_PAGE_UNCUT;
     } else {
       assert(lt == LayoutType::TWO_PAGES);
-      plt = PageLayout::Type::TWO_PAGES;
+      pageLayoutType = PageLayout::Type::TWO_PAGES;
     }
 
     PageLayout newLayout(m_uiData.pageLayout());
-    newLayout.setType(plt);
+    newLayout.setType(pageLayoutType);
     const Params newParams(newLayout, m_uiData.dependencies(), m_uiData.splitLineMode());
 
     update.setParams(newParams);
@@ -191,11 +203,11 @@ void OptionsWidget::showChangeDialog() {
     return;
   }
 
-  auto* dialog = new SplitModeDialog(this, m_pageId, m_pageSelectionAccessor, record.combinedLayoutType(),
-                                     params->pageLayout().type());
+  auto* dialog = std::make_unique<SplitModeDialog>(this, m_pageId, m_pageSelectionAccessor, record.combinedLayoutType(),
+                                                   params->pageLayout().type())
+                     .release();
   dialog->setAttribute(Qt::WA_DeleteOnClose);
-  connect(dialog, SIGNAL(accepted(const std::set<PageId>&, LayoutType, bool)), this,
-          SLOT(layoutTypeSet(const std::set<PageId>&, LayoutType, bool)));
+  connect(dialog, &SplitModeDialog::accepted, this, &OptionsWidget::layoutTypeSet);
   dialog->show();
 }
 
@@ -214,7 +226,7 @@ void OptionsWidget::layoutTypeSet(const std::set<PageId>& pages, const LayoutTyp
         Params newPageParams(params);
         const Params* oldPageParams = m_settings->getPageRecord(pageId.imageId()).params();
         if (oldPageParams) {
-          PageLayout newPageLayout = PageLayoutAdapter::adaptPageLayout(
+          const PageLayout newPageLayout = PageLayoutAdapter::adaptPageLayout(
               params.pageLayout(), oldPageParams->pageLayout().uncutOutline().boundingRect());
 
           updateAction.setLayoutType(newPageLayout.toLayoutType());
@@ -272,20 +284,21 @@ void OptionsWidget::commitCurrentParams() {
   m_settings->updatePage(m_pageId.imageId(), update);
 }
 
-#define CONNECT(...) m_connectionManager.addConnection(connect(__VA_ARGS__))
-
 void OptionsWidget::setupUiConnections() {
-  CONNECT(singlePageUncutBtn, SIGNAL(toggled(bool)), this, SLOT(layoutTypeButtonToggled(bool)));
-  CONNECT(pagePlusOffcutBtn, SIGNAL(toggled(bool)), this, SLOT(layoutTypeButtonToggled(bool)));
-  CONNECT(twoPagesBtn, SIGNAL(toggled(bool)), this, SLOT(layoutTypeButtonToggled(bool)));
-  CONNECT(changeBtn, SIGNAL(clicked()), this, SLOT(showChangeDialog()));
-  CONNECT(autoBtn, SIGNAL(toggled(bool)), this, SLOT(splitLineModeChanged(bool)));
+  m_connectionManager.addConnection(
+      connect(singlePageUncutBtn, &QAbstractButton::toggled, this, &OptionsWidget::layoutTypeButtonToggled));
+  m_connectionManager.addConnection(
+      connect(pagePlusOffcutBtn, &QAbstractButton::toggled, this, &OptionsWidget::layoutTypeButtonToggled));
+  m_connectionManager.addConnection(
+      connect(twoPagesBtn, &QAbstractButton::toggled, this, &OptionsWidget::layoutTypeButtonToggled));
+  m_connectionManager.addConnection(
+      connect(changeBtn, &QAbstractButton::clicked, this, &OptionsWidget::showChangeDialog));
+  m_connectionManager.addConnection(
+      connect(autoBtn, &QAbstractButton::toggled, this, &OptionsWidget::splitLineModeChanged));
 }
 
-#undef CONNECT
-
 void OptionsWidget::setupIcons() {
-  auto& iconProvider = IconProvider::getInstance();
+  const auto& iconProvider = IconProvider::getInstance();
   singlePageUncutBtn->setIcon(iconProvider.getIcon("single_page_uncut"));
   pagePlusOffcutBtn->setIcon(iconProvider.getIcon("right_page_plus_offcut"));
   twoPagesBtn->setIcon(iconProvider.getIcon("two_pages"));
@@ -293,7 +306,7 @@ void OptionsWidget::setupIcons() {
 
 /*============================= Widget::UiData ==========================*/
 
-OptionsWidget::UiData::UiData() : m_splitLineMode(AutoManualMode::MODE_AUTO), m_layoutTypeAutoDetected(false) {}
+OptionsWidget::UiData::UiData() = default;
 
 OptionsWidget::UiData::~UiData() = default;
 }  // namespace page_split

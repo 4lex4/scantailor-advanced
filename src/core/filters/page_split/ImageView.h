@@ -4,6 +4,7 @@
 #pragma once
 
 #include <QPixmap>
+#include <array>
 #include <memory>
 
 #include "DragHandler.h"
@@ -24,15 +25,16 @@ class QRectF;
 class QLineF;
 
 namespace page_split {
+// NOLINTNEXTLINE(misc-multiple-inheritance)
 class ImageView : public ImageViewBase, private InteractionHandler {
   Q_OBJECT
  public:
   ImageView(const QImage& image,
             const QImage& downscaledImage,
             const ImageTransformation& xform,
-            const PageLayout& layout,
+            PageLayout layout,
             std::shared_ptr<ProjectPages> pages,
-            const ImageId& imageId,
+            ImageId imageId,
             bool leftHalfRemoved,
             bool rightHalfRemoved);
 
@@ -48,10 +50,9 @@ class ImageView : public ImageViewBase, private InteractionHandler {
 
   void pageLayoutSetExternally(const PageLayout& layout);
 
- protected:
+ private:
   void onPaint(QPainter& painter, const InteractionState& interaction) override;
 
- private:
   void setupCuttersInteraction();
 
   QPointF handlePosition(int lineIdx, int handleIdx) const;
@@ -104,10 +105,10 @@ class ImageView : public ImageViewBase, private InteractionHandler {
 
   std::shared_ptr<ProjectPages> m_pages;
   ImageId m_imageId;
-  DraggablePoint m_handles[2][2];
-  ObjectDragHandler m_handleInteractors[2][2];
-  DraggableLineSegment m_lineSegments[2];
-  ObjectDragHandler m_lineInteractors[2];
+  std::array<std::array<DraggablePoint, 2>, 2> m_handles;
+  std::array<std::array<ObjectDragHandler, 2>, 2> m_handleInteractors;
+  std::array<DraggableLineSegment, 2> m_lineSegments;
+  std::array<ObjectDragHandler, 2> m_lineInteractors;
   UnremoveButton m_leftUnremoveButton;
   UnremoveButton m_rightUnremoveButton;
   DragHandler m_dragHandler;

@@ -4,19 +4,26 @@
 #include "Utils.h"
 
 #include <QDir>
+#include <QLatin1String>
 #include <QRegularExpression>
+#include <QSize>
 #include <QTextDocument>
-#include <cmath>
+#include <memory>
 
 #include "ApplicationSettings.h"
+#include "ThumbnailPixmapCache.h"
 
 #ifdef Q_OS_WIN
 #include <windows.h>
 #else
-#include <stdio.h>
+#include <cstdio>
 #endif
 
 namespace core {
+namespace {
+constexpr int kMaxCachedThumbnailPixmaps{ 40 };
+constexpr int kThumbnailExpirationThreshold{ 5 };
+}  // namespace
 bool Utils::overwritingRename(const QString& from, const QString& to) {
 #ifdef Q_OS_WIN
   return MoveFileExW((WCHAR*) from.utf16(), (WCHAR*) to.utf16(), MOVEFILE_REPLACE_EXISTING) != 0;
@@ -50,7 +57,8 @@ QString Utils::outputDirToThumbDir(const QString& outputDir) {
 std::shared_ptr<ThumbnailPixmapCache> Utils::createThumbnailCache(const QString& outputDir) {
   const QSize maxPixmapSize = ApplicationSettings::getInstance().getThumbnailQuality();
   const QString thumbsCachePath(outputDirToThumbDir(outputDir));
-  return std::make_shared<ThumbnailPixmapCache>(thumbsCachePath, maxPixmapSize, 40, 5);
+  return std::make_shared<ThumbnailPixmapCache>(thumbsCachePath, maxPixmapSize, kMaxCachedThumbnailPixmaps,
+                                                kThumbnailExpirationThreshold);
 }
 
 QString Utils::qssConvertPxToEm(const QString& stylesheet, const double base, const int precision) {
@@ -60,7 +68,7 @@ QString Utils::qssConvertPxToEm(const QString& stylesheet, const double base, co
   QRegularExpressionMatchIterator iter = pxToEm.globalMatch(stylesheet);
   int prevIndex = 0;
   while (iter.hasNext()) {
-    QRegularExpressionMatch match = iter.next();
+    const QRegularExpressionMatch match = iter.next();
     result.append(stylesheet.mid(prevIndex, match.capturedStart() - prevIndex));
 
     double value = match.captured(1).toDouble();

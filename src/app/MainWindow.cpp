@@ -1806,7 +1806,7 @@ void MainWindow::showInsertFileDialog(Location beforeOrAfter, const ImageId& exi
               imageFileInfo.imageInfo().push_back(metadata);
             });
 
-    if (status == ImageMetadataLoader::LOADED) {
+    if (status == ImageMetadataLoader::Status::LOADED) {
       newFiles.push_back(imageFileInfo);
       loadedFiles.push_back(fileInfo.absoluteFilePath());
     } else {
@@ -2004,7 +2004,7 @@ BackgroundTaskPtr MainWindow::createCompositeTask(const PageInfo& page,
     fixOrientationTask = m_stages->fixOrientationFilter()->createTask(page.id(), pageSplitTask, batch);
   }
   assert(fixOrientationTask);
-  return std::make_shared<LoadFileTask>(batch ? BackgroundTask::BATCH : BackgroundTask::INTERACTIVE, page,
+  return std::make_shared<LoadFileTask>(batch ? BackgroundTask::Type::BATCH : BackgroundTask::Type::INTERACTIVE, page,
                                         m_thumbnailCache, m_pages, fixOrientationTask);
 }  // MainWindow::createCompositeTask
 

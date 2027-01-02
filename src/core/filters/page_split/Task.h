@@ -31,7 +31,7 @@ class Task : private NonCopyable {
        std::shared_ptr<Settings> settings,
        std::shared_ptr<ProjectPages> pages,
        std::shared_ptr<deskew::Task> nextTask,
-       const PageInfo& pageInfo,
+       PageInfo pageInfo,
        bool batchProcessing,
        bool debug);
 

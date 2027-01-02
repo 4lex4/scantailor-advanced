@@ -14,7 +14,7 @@ class ImageId {
  public:
   ImageId() : m_filePath(), m_page(0) {}
 
-  explicit ImageId(const QString& filePath, int page = 0);
+  explicit ImageId(QString filePath, int page = 0);
 
   explicit ImageId(const QFileInfo& fileInfo, int page = 0);
 
@@ -53,8 +53,7 @@ namespace std {
 template <>
 struct hash<ImageId> {
   size_t operator()(const ImageId& imageId) const noexcept {
-    // NOLINTNEXTLINE(bugprone-signed-bitwise)
-    return (hashes::hash<QString>()(imageId.filePath()) ^ hash<int>()(imageId.page()) << 1);
+    return (hashes::hash<QString>()(imageId.filePath()) ^ (hash<int>()(imageId.page()) << 1U));
   }
 };
 }  // namespace std

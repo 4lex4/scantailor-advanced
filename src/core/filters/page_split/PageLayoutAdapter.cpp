@@ -3,6 +3,13 @@
 
 #include "PageLayoutAdapter.h"
 
+#include <QLineF>
+#include <QList>
+#include <QPointF>
+#include <algorithm>
+
+#include "PageLayout.h"
+
 namespace page_split {
 
 QLineF PageLayoutAdapter::adaptCutter(const QLineF& cutterLine, const QRectF& newRect) {
@@ -10,7 +17,7 @@ QLineF PageLayoutAdapter::adaptCutter(const QLineF& cutterLine, const QRectF& ne
     return cutterLine;
   }
 
-  QLineF upperBorder(newRect.topLeft(), newRect.topRight());
+  const QLineF upperBorder(newRect.topLeft(), newRect.topRight());
   QPointF upperIntersection;
   if (upperBorder.intersects(cutterLine, &upperIntersection) == QLineF::NoIntersection) {
     return cutterLine;
@@ -22,7 +29,7 @@ QLineF PageLayoutAdapter::adaptCutter(const QLineF& cutterLine, const QRectF& ne
     upperIntersection.setX(newRect.topRight().x());
   }
 
-  QLineF lowerBorder(newRect.bottomLeft(), newRect.bottomRight());
+  const QLineF lowerBorder(newRect.bottomLeft(), newRect.bottomRight());
   QPointF lowerIntersection;
   if (lowerBorder.intersects(cutterLine, &lowerIntersection) == QLineF::NoIntersection) {
     return cutterLine;
@@ -33,23 +40,23 @@ QLineF PageLayoutAdapter::adaptCutter(const QLineF& cutterLine, const QRectF& ne
   } else if (lowerIntersection.x() > newRect.bottomRight().x()) {
     lowerIntersection.setX(newRect.bottomRight().x());
   }
-  return QLineF(upperIntersection, lowerIntersection);
+  return {upperIntersection, lowerIntersection};
 }
 
-QVector<QLineF> PageLayoutAdapter::adaptCutters(const QVector<QLineF>& cuttersList, const QRectF& newRect) {
-  QVector<QLineF> adaptedCutters;
+QList<QLineF> PageLayoutAdapter::adaptCutters(const QList<QLineF>& cuttersList, const QRectF& newRect) {
+  QList<QLineF> adaptedCutters;
 
-  for (QLineF cutter : cuttersList) {
-    QLineF adaptedCutter = adaptCutter(cutter, newRect);
+  for (const QLineF cutter : cuttersList) {
+    const QLineF adaptedCutter = adaptCutter(cutter, newRect);
     adaptedCutters.append(adaptedCutter);
   }
 
-  std::sort(adaptedCutters.begin(), adaptedCutters.end(),
-            [](const QLineF& line1, const QLineF& line2) -> bool { return line1.x1() < line2.x1(); });
+  std::ranges::sort(adaptedCutters,
+                    [](const QLineF& line1, const QLineF& line2) -> bool { return line1.x1() < line2.x1(); });
 
   // checking whether the cutters intersect each other inside the new rect, and if so fixing that
-  const qreal upperBound = newRect.top();
-  const qreal lowerBound = newRect.bottom();
+  const double upperBound = newRect.top();
+  const double lowerBound = newRect.bottom();
   for (int i = 1; i < adaptedCutters.size(); i++) {
     QPointF intersection;
     QLineF cutterLeft = adaptedCutters.at(i - 1);
@@ -61,11 +68,11 @@ QVector<QLineF> PageLayoutAdapter::adaptCutters(const QVector<QLineF>& cuttersLi
 
     if ((intersection.y() < lowerBound) && (intersection.y() > upperBound)) {
       if ((lowerBound - intersection.y()) <= (lowerBound - upperBound) / 2) {
-        qreal newY = lowerBound;
+        const double newY = lowerBound;
         cutterLeft.setP2(QPointF(intersection.x(), newY));
         cutterRight.setP2(QPointF(intersection.x(), newY));
       } else {
-        qreal newY = upperBound;
+        const double newY = upperBound;
         cutterLeft.setP1(QPointF(intersection.x(), newY));
         cutterRight.setP1(QPointF(intersection.x(), newY));
       }
@@ -80,8 +87,8 @@ void PageLayoutAdapter::correctPageLayoutType(PageLayout* layout) {
   const QRectF outline = layout->uncutOutline().boundingRect().toRect();
 
   if (layout->type() == PageLayout::Type::SINGLE_PAGE_CUT) {
-    QLineF cutterLine1 = layout->cutterLine(0).toLine();
-    QLineF cutterLine2 = layout->cutterLine(1).toLine();
+    const QLineF cutterLine1 = layout->cutterLine(0).toLine();
+    const QLineF cutterLine2 = layout->cutterLine(1).toLine();
 
     // if both cutter lines match left or right bound
     if (((cutterLine1.x1() == cutterLine1.x2())
@@ -93,7 +100,7 @@ void PageLayoutAdapter::correctPageLayoutType(PageLayout* layout) {
 
     // if cutter lines match or intersect inside outline (not valid)
     QPointF intersection;
-    QLineF::IntersectType intersectType = cutterLine1.intersects(cutterLine2, &intersection);
+    const QLineF::IntersectType intersectType = cutterLine1.intersects(cutterLine2, &intersection);
     if (((intersectType != QLineF::NoIntersection)
          && (((intersection.y() > outline.top()) && (intersection.y() < outline.bottom()))))
         || ((intersectType == QLineF::NoIntersection) && (cutterLine1.pointAt(0) == cutterLine2.pointAt(0)))) {
@@ -102,7 +109,7 @@ void PageLayoutAdapter::correctPageLayoutType(PageLayout* layout) {
   }
 
   if (layout->type() == PageLayout::Type::TWO_PAGES) {
-    QLineF cutterLine1 = layout->cutterLine(0).toLine();
+    const QLineF cutterLine1 = layout->cutterLine(0).toLine();
 
     // if the cutter line matches left or right bound
     if ((cutterLine1.x1() == cutterLine1.x2())
@@ -120,12 +127,12 @@ PageLayout PageLayoutAdapter::adaptPageLayout(const PageLayout& pageLayout, cons
   PageLayout newPageLayout;
 
   if (pageLayout.type() == PageLayout::Type::SINGLE_PAGE_CUT) {
-    const QVector<QLineF> adaptedCutters
+    const QList<QLineF> adaptedCutters
         = PageLayoutAdapter::adaptCutters({pageLayout.cutterLine(0), pageLayout.cutterLine(1)}, outline);
     newPageLayout = PageLayout(outline, adaptedCutters.at(0), adaptedCutters.at(1));
     correctPageLayoutType(&newPageLayout);
   } else if (pageLayout.type() == PageLayout::Type::TWO_PAGES) {
-    QLineF adaptedCutter = PageLayoutAdapter::adaptCutter(pageLayout.cutterLine(0), outline);
+    const QLineF adaptedCutter = PageLayoutAdapter::adaptCutter(pageLayout.cutterLine(0), outline);
     newPageLayout = PageLayout(outline, adaptedCutter);
     correctPageLayoutType(&newPageLayout);
   } else {

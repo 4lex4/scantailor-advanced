@@ -4,6 +4,7 @@
 #include "ThumbnailFactory.h"
 
 #include <QGraphicsItem>
+#include <memory>
 #include <utility>
 
 #include "CompositeCacheDrivenTask.h"
@@ -17,7 +18,7 @@ class ThumbnailFactory::Collector : public ThumbnailCollector {
 
   std::shared_ptr<ThumbnailPixmapCache> thumbnailCache() override;
 
-  QSizeF maxLogicalThumbSize() const override;
+  [[nodiscard]] QSizeF maxLogicalThumbSize() const override;
 
   std::unique_ptr<QGraphicsItem> retrieveThumbnail() { return std::move(m_thumbnail); }
 

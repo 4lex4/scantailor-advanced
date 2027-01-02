@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_FOUNDATION_SPAN_H_
-#define SCANTAILOR_FOUNDATION_SPAN_H_
+#pragma once
 
 /**
  * \brief Represents a [from, to) range in one-dimensional space.
@@ -40,7 +39,10 @@ class Span {
 
   [[nodiscard]] int width() const { return m_end - m_begin; }
 
-  [[nodiscard]] double center() const { return 0.5 * (m_begin + m_end); }
+  [[nodiscard]] double center() const {
+    constexpr double kHalf{ 0.5 };
+    return kHalf * (m_begin + m_end);
+  }
 
   bool operator==(const Span& other) const { return m_begin == other.m_begin && m_end == other.m_end; }
 
@@ -74,6 +76,3 @@ class Span {
   int m_begin;
   int m_end;
 };
-
-
-#endif  // ifndef SCANTAILOR_FOUNDATION_SPAN_H_

@@ -9,12 +9,19 @@
 #include <QDir>
 #include <QFile>
 #include <QTextDocument>
+#include <Qt>
+#include <cassert>
+#include <memory>
+#include <utility>
 
+#include "AbstractCommand.h"
 #include "AbstractFilter.h"
+#include "BackgroundTask.h"
 #include "Dpm.h"
 #include "ErrorWidget.h"
 #include "FilterData.h"
 #include "FilterOptionsWidget.h"
+#include "FilterResult.h"
 #include "FilterUiInterface.h"
 #include "ImageLoader.h"
 #include "ProjectPages.h"
@@ -22,6 +29,10 @@
 #include "filters/fix_orientation/Task.h"
 
 using namespace imageproc;
+
+namespace {
+constexpr int kGrayscaleBitDepth{8};
+}  // namespace
 
 class LoadFileTask::ErrorResult : public FilterResult {
   Q_DECLARE_TR_FUNCTIONS(LoadFileTask)
@@ -98,7 +109,7 @@ void LoadFileTask::overrideDpi(QImage& image) const {
 }
 
 void LoadFileTask::convertToSupportedFormat(QImage& image) const {
-  if (((image.format() == QImage::Format_Indexed8) && !image.isGrayscale()) || (image.depth() > 8)) {
+  if (((image.format() == QImage::Format_Indexed8) && !image.isGrayscale()) || (image.depth() > kGrayscaleBitDepth)) {
     const QImage::Format fmt = image.hasAlphaChannel() ? QImage::Format_ARGB32 : QImage::Format_RGB32;
     image = image.convertToFormat(fmt);
   } else {
@@ -138,6 +149,7 @@ void LoadFileTask::ErrorResult::updateUI(FilterUiInterface* ui) {
                  .arg(m_filePath.toHtmlEscaped());
     fmt = Qt::RichText;
   }
-  ui->setImageWidget(new ErrWidget(ui->relinkingDialogRequester(), errMsg, fmt), ui->Ownership::TRANSFER);
-  ui->setOptionsWidget(new FilterOptionsWidget, ui->Ownership::TRANSFER);
+  ui->setImageWidget(std::make_unique<ErrWidget>(ui->relinkingDialogRequester(), errMsg, fmt).release(),
+                     FilterUiInterface::Ownership::TRANSFER);
+  ui->setOptionsWidget(std::make_unique<FilterOptionsWidget>().release(), FilterUiInterface::Ownership::TRANSFER);
 }  // LoadFileTask::ErrorResult::updateUI

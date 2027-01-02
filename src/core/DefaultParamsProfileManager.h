@@ -6,6 +6,7 @@
 #include <foundation/NonCopyable.h>
 
 #include <QtCore/QString>
+#include <cstdint>
 #include <list>
 #include <memory>
 
@@ -15,21 +16,21 @@ class DefaultParamsProfileManager : private NonCopyable {
  public:
   DefaultParamsProfileManager();
 
-  explicit DefaultParamsProfileManager(const QString& path);
+  explicit DefaultParamsProfileManager(QString path);
 
-  enum LoadStatus { SUCCESS, IO_ERROR, INCOMPATIBLE_VERSION_ERROR };
+  enum class LoadStatus : std::uint8_t { SUCCESS, IO_ERROR, INCOMPATIBLE_VERSION_ERROR };
 
-  std::list<QString> getProfileList() const;
+  [[nodiscard]] std::list<QString> getProfileList() const;
 
   std::unique_ptr<DefaultParams> readProfile(const QString& name, LoadStatus* status = nullptr) const;
 
-  bool writeProfile(const DefaultParams& params, const QString& name) const;
+  [[nodiscard]] bool writeProfile(const DefaultParams& params, const QString& name) const;
 
-  bool deleteProfile(const QString& name) const;
+  [[nodiscard]] bool deleteProfile(const QString& name) const;
 
-  std::unique_ptr<DefaultParams> createDefaultProfile() const;
+  [[nodiscard]] std::unique_ptr<DefaultParams> createDefaultProfile() const;
 
-  std::unique_ptr<DefaultParams> createSourceProfile() const;
+  [[nodiscard]] std::unique_ptr<DefaultParams> createSourceProfile() const;
 
  private:
   QString m_path;

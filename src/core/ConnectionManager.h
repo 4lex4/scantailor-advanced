@@ -13,11 +13,15 @@ class ConnectionManager {
    public:
     explicit ScopedBlock(ConnectionManager& parent);
 
+    ScopedBlock(const ScopedBlock&) = delete;
+    ScopedBlock& operator=(const ScopedBlock&) = delete;
+    ScopedBlock(ScopedBlock&&) = delete;
+    ScopedBlock& operator=(ScopedBlock&&) = delete;
+
     ~ScopedBlock();
 
    private:
-    // NOLINTNEXTLINE(cppcoreguidelines-avoid-const-or-ref-data-members)
-    ConnectionManager& m_parent;
+    ConnectionManager* m_parent;
     bool m_needSetup;
   };
 

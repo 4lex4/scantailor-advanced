@@ -17,7 +17,7 @@ QImage ImageLoader::load(const ImageId& imageId) {
 QImage ImageLoader::load(const QString& filePath, const int pageNum) {
   QFile file(filePath);
   if (!file.open(QIODevice::ReadOnly)) {
-    return QImage();
+    return {};
   }
   return load(file, pageNum);
 }
@@ -29,7 +29,7 @@ QImage ImageLoader::load(QIODevice& ioDev, const int pageNum) {
 
   if (pageNum != 0) {
     // Qt can only load the first page of multi-page images.
-    return QImage();
+    return {};
   }
 
   QImage image;

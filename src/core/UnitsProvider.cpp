@@ -3,11 +3,11 @@
 
 #include "UnitsProvider.h"
 
-#include <algorithm>
-
 #include "ApplicationSettings.h"
 #include "Dpm.h"
+#include "Units.h"
 #include "UnitsConverter.h"
+#include "UnitsListener.h"
 
 UnitsProvider::UnitsProvider() : m_units(unitsFromString(ApplicationSettings::getInstance().getUnits())) {}
 

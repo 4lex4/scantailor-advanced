@@ -5,57 +5,62 @@
 
 #include <tiff.h>
 
+#include <QLatin1String>
 #include <QLocale>
+#include <QSize>
+#include <QSizeF>
+#include <QString>
 #include <QtCore/QSettings>
 
-const bool ApplicationSettings::DEFAULT_OPENGL_STATE = false;
-const QString ApplicationSettings::DEFAULT_COLOR_SCHEME = "dark";
-const bool ApplicationSettings::DEFAULT_AUTO_SAVE_PROJECT = false;
-const int ApplicationSettings::DEFAULT_TIFF_BW_COMPRESSION = COMPRESSION_CCITTFAX4;
-const int ApplicationSettings::DEFAULT_TIFF_COLOR_COMPRESSION = COMPRESSION_LZW;
-const bool ApplicationSettings::DEFAULT_BLACK_ON_WHITE_DETECTION = true;
-const bool ApplicationSettings::DEFAULT_BLACK_ON_WHITE_DETECTION_OUTPUT = true;
-const bool ApplicationSettings::DEFAULT_HIGHLIGHT_DEVIATION = true;
-const double ApplicationSettings::DEFAULT_DESKEW_DEVIATION_COEF = 1.5;
-const double ApplicationSettings::DEFAULT_DESKEW_DEVIATION_THRESHOLD = 1.0;
-const double ApplicationSettings::DEFAULT_SELECT_CONTENT_DEVIATION_COEF = 0.35;
-const double ApplicationSettings::DEFAULT_SELECT_CONTENT_DEVIATION_THRESHOLD = 1.0;
-const double ApplicationSettings::DEFAULT_MARGINS_DEVIATION_COEF = 0.35;
-const double ApplicationSettings::DEFAULT_MARGINS_DEVIATION_THRESHOLD = 1.0;
-const QSize ApplicationSettings::DEFAULT_THUMBNAIL_QUALITY = QSize(200, 200);
-const QSizeF ApplicationSettings::DEFAULT_MAX_LOGICAL_THUMBNAIL_SIZE = QSizeF(250, 160);
-const bool ApplicationSettings::DEFAULT_SINGLE_COLUMN_THUMBNAIL_DISPLAY = false;
-const QString ApplicationSettings::DEFAULT_LANGUAGE = QLocale::system().name();
-const QString ApplicationSettings::DEFAULT_UNITS = "mm";
-const QString ApplicationSettings::DEFAULT_PROFILE = "Default";
-const bool ApplicationSettings::DEFAULT_SHOW_CANCELING_SELECTION_QUESTION = true;
+namespace {
+constexpr bool kDefaultOpenGlState{ false };
+constexpr QLatin1String kDefaultColorScheme{ "dark" };
+constexpr bool kDefaultAutoSaveProject{ false };
+constexpr int kDefaultTiffBwCompression{ COMPRESSION_CCITTFAX4 };
+constexpr int kDefaultTiffColorCompression{ COMPRESSION_LZW };
+constexpr bool kDefaultBlackOnWhiteDetection{ true };
+constexpr bool kDefaultBlackOnWhiteDetectionOutput{ true };
+constexpr bool kDefaultHighlightDeviation{ true };
+constexpr double kDefaultDeskewDeviationCoef{ 1.5 };
+constexpr double kDefaultDeskewDeviationThreshold{ 1.0 };
+constexpr double kDefaultSelectContentDeviationCoef{ 0.35 };
+constexpr double kDefaultSelectContentDeviationThreshold{ 1.0 };
+constexpr double kDefaultMarginsDeviationCoef{ 0.35 };
+constexpr double kDefaultMarginsDeviationThreshold{ 1.0 };
+constexpr QSize kDefaultThumbnailQuality{ 200, 200 };
+constexpr QSizeF kDefaultMaxLogicalThumbnailSize{ 250.0, 160.0 };
+constexpr bool kDefaultSingleColumnThumbnailDisplay{ false };
+constexpr QLatin1String kDefaultUnits{ "mm" };
+constexpr QLatin1String kDefaultProfile{ "Default" };
+constexpr bool kDefaultShowCancelingSelectionQuestion{ true };
 
-const QString ApplicationSettings::ROOT_KEY = "settings";
-const QString ApplicationSettings::OPENGL_STATE_KEY = "enable_opengl";
-const QString ApplicationSettings::AUTO_SAVE_PROJECT_KEY = "auto_save_project";
-const QString ApplicationSettings::COLOR_SCHEME_KEY = "color_scheme";
-const QString ApplicationSettings::TIFF_BW_COMPRESSION_KEY = "bw_compression";
-const QString ApplicationSettings::TIFF_COLOR_COMPRESSION_KEY = "color_compression";
-const QString ApplicationSettings::BLACK_ON_WHITE_DETECTION_KEY = "black_on_white_detection";
-const QString ApplicationSettings::BLACK_ON_WHITE_DETECTION_OUTPUT_KEY = "black_on_white_detection_at_output";
-const QString ApplicationSettings::HIGHLIGHT_DEVIATION_KEY = "highlight_deviation";
-const QString ApplicationSettings::DESKEW_DEVIATION_COEF_KEY = "deskew_deviation_coef";
-const QString ApplicationSettings::DESKEW_DEVIATION_THRESHOLD_KEY = "deskew_deviation_threshold";
-const QString ApplicationSettings::SELECT_CONTENT_DEVIATION_COEF_KEY = "select_content_deviation_coef";
-const QString ApplicationSettings::SELECT_CONTENT_DEVIATION_THRESHOLD_KEY = "select_content_deviation_threshold";
-const QString ApplicationSettings::MARGINS_DEVIATION_COEF_KEY = "margins_deviation_coef";
-const QString ApplicationSettings::MARGINS_DEVIATION_THRESHOLD_KEY = "margins_deviation_threshold";
-const QString ApplicationSettings::THUMBNAIL_QUALITY_KEY = "thumbnail_quality";
-const QString ApplicationSettings::MAX_LOGICAL_THUMBNAIL_SIZE_KEY = "max_logical_thumb_size";
-const QString ApplicationSettings::SINGLE_COLUMN_THUMBNAIL_DISPLAY_KEY = "single_column_thumbnail_display";
-const QString ApplicationSettings::LANGUAGE_KEY = "language";
-const QString ApplicationSettings::UNITS_KEY = "units";
-const QString ApplicationSettings::CURRENT_PROFILE_KEY = "current_profile";
-const QString ApplicationSettings::SHOW_CANCELING_SELECTION_QUESTION_KEY = "selection_canceling_question";
+constexpr QLatin1String kRootKey{ "settings" };
+constexpr QLatin1String kOpenGlStateKey{ "enable_opengl" };
+constexpr QLatin1String kAutoSaveProjectKey{ "auto_save_project" };
+constexpr QLatin1String kColorSchemeKey{ "color_scheme" };
+constexpr QLatin1String kTiffBwCompressionKey{ "bw_compression" };
+constexpr QLatin1String kTiffColorCompressionKey{ "color_compression" };
+constexpr QLatin1String kBlackOnWhiteDetectionKey{ "black_on_white_detection" };
+constexpr QLatin1String kBlackOnWhiteDetectionOutputKey{ "black_on_white_detection_at_output" };
+constexpr QLatin1String kHighlightDeviationKey{ "highlight_deviation" };
+constexpr QLatin1String kDeskewDeviationCoefKey{ "deskew_deviation_coef" };
+constexpr QLatin1String kDeskewDeviationThresholdKey{ "deskew_deviation_threshold" };
+constexpr QLatin1String kSelectContentDeviationCoefKey{ "select_content_deviation_coef" };
+constexpr QLatin1String kSelectContentDeviationThresholdKey{ "select_content_deviation_threshold" };
+constexpr QLatin1String kMarginsDeviationCoefKey{ "margins_deviation_coef" };
+constexpr QLatin1String kMarginsDeviationThresholdKey{ "margins_deviation_threshold" };
+constexpr QLatin1String kThumbnailQualityKey{ "thumbnail_quality" };
+constexpr QLatin1String kMaxLogicalThumbnailSizeKey{ "max_logical_thumb_size" };
+constexpr QLatin1String kSingleColumnThumbnailDisplayKey{ "single_column_thumbnail_display" };
+constexpr QLatin1String kLanguageKey{ "language" };
+constexpr QLatin1String kUnitsKey{ "units" };
+constexpr QLatin1String kCurrentProfileKey{ "current_profile" };
+constexpr QLatin1String kShowCancelingSelectionQuestionKey{ "selection_canceling_question" };
 
-QString ApplicationSettings::getKey(const QString& keyName) {
-  return ApplicationSettings::ROOT_KEY + '/' + keyName;
+QString makeSettingsKey(const QLatin1String keyName) {
+  return QString(kRootKey) + '/' + keyName;
 }
+}  // namespace
 
 ApplicationSettings::ApplicationSettings() = default;
 
@@ -65,173 +70,176 @@ ApplicationSettings& ApplicationSettings::getInstance() {
 }
 
 bool ApplicationSettings::isOpenGlEnabled() const {
-  return m_settings.value(getKey(OPENGL_STATE_KEY), DEFAULT_OPENGL_STATE).toBool();
+  return m_settings.value(makeSettingsKey(kOpenGlStateKey), kDefaultOpenGlState).toBool();
 }
 
 void ApplicationSettings::setOpenGlEnabled(bool enabled) {
-  m_settings.setValue(getKey(OPENGL_STATE_KEY), enabled);
+  m_settings.setValue(makeSettingsKey(kOpenGlStateKey), enabled);
 }
 
 QString ApplicationSettings::getColorScheme() const {
-  return m_settings.value(getKey(COLOR_SCHEME_KEY), DEFAULT_COLOR_SCHEME).toString();
+  return m_settings.value(makeSettingsKey(kColorSchemeKey), QString(kDefaultColorScheme)).toString();
 }
 
 void ApplicationSettings::setColorScheme(const QString& scheme) {
-  m_settings.setValue(getKey(COLOR_SCHEME_KEY), scheme);
+  m_settings.setValue(makeSettingsKey(kColorSchemeKey), scheme);
 }
 
 bool ApplicationSettings::isAutoSaveProjectEnabled() const {
-  return m_settings.value(getKey(AUTO_SAVE_PROJECT_KEY), DEFAULT_AUTO_SAVE_PROJECT).toBool();
+  return m_settings.value(makeSettingsKey(kAutoSaveProjectKey), kDefaultAutoSaveProject).toBool();
 }
 
 void ApplicationSettings::setAutoSaveProjectEnabled(bool enabled) {
-  m_settings.setValue(getKey(AUTO_SAVE_PROJECT_KEY), enabled);
+  m_settings.setValue(makeSettingsKey(kAutoSaveProjectKey), enabled);
 }
 
 int ApplicationSettings::getTiffBwCompression() const {
-  return m_settings.value(getKey(TIFF_BW_COMPRESSION_KEY), DEFAULT_TIFF_BW_COMPRESSION).toInt();
+  return m_settings.value(makeSettingsKey(kTiffBwCompressionKey), kDefaultTiffBwCompression).toInt();
 }
 
 void ApplicationSettings::setTiffBwCompression(int compression) {
-  m_settings.setValue(getKey(TIFF_BW_COMPRESSION_KEY), compression);
+  m_settings.setValue(makeSettingsKey(kTiffBwCompressionKey), compression);
 }
 
 int ApplicationSettings::getTiffColorCompression() const {
-  return m_settings.value(getKey(TIFF_COLOR_COMPRESSION_KEY), DEFAULT_TIFF_COLOR_COMPRESSION).toInt();
+  return m_settings.value(makeSettingsKey(kTiffColorCompressionKey), kDefaultTiffColorCompression).toInt();
 }
 
 void ApplicationSettings::setTiffColorCompression(int compression) {
-  m_settings.setValue(getKey(TIFF_COLOR_COMPRESSION_KEY), compression);
+  m_settings.setValue(makeSettingsKey(kTiffColorCompressionKey), compression);
 }
 
 bool ApplicationSettings::isBlackOnWhiteDetectionEnabled() const {
-  return m_settings.value(getKey(BLACK_ON_WHITE_DETECTION_KEY), DEFAULT_BLACK_ON_WHITE_DETECTION).toBool();
+  return m_settings.value(makeSettingsKey(kBlackOnWhiteDetectionKey), kDefaultBlackOnWhiteDetection).toBool();
 }
 
 void ApplicationSettings::setBlackOnWhiteDetectionEnabled(bool enabled) {
-  m_settings.setValue(getKey(BLACK_ON_WHITE_DETECTION_KEY), enabled);
+  m_settings.setValue(makeSettingsKey(kBlackOnWhiteDetectionKey), enabled);
 }
 
 bool ApplicationSettings::isBlackOnWhiteDetectionOutputEnabled() const {
-  return m_settings.value(getKey(BLACK_ON_WHITE_DETECTION_OUTPUT_KEY), DEFAULT_BLACK_ON_WHITE_DETECTION_OUTPUT)
+  return m_settings.value(makeSettingsKey(kBlackOnWhiteDetectionOutputKey), kDefaultBlackOnWhiteDetectionOutput)
       .toBool();
 }
 
 void ApplicationSettings::setBlackOnWhiteDetectionOutputEnabled(bool enabled) {
-  m_settings.setValue(getKey(BLACK_ON_WHITE_DETECTION_OUTPUT_KEY), enabled);
+  m_settings.setValue(makeSettingsKey(kBlackOnWhiteDetectionOutputKey), enabled);
 }
 
 bool ApplicationSettings::isHighlightDeviationEnabled() const {
-  return m_settings.value(getKey(HIGHLIGHT_DEVIATION_KEY), DEFAULT_HIGHLIGHT_DEVIATION).toBool();
+  return m_settings.value(makeSettingsKey(kHighlightDeviationKey), kDefaultHighlightDeviation).toBool();
 }
 
 void ApplicationSettings::setHighlightDeviationEnabled(bool enabled) {
-  m_settings.setValue(getKey(HIGHLIGHT_DEVIATION_KEY), enabled);
+  m_settings.setValue(makeSettingsKey(kHighlightDeviationKey), enabled);
 }
 
 double ApplicationSettings::getDeskewDeviationCoef() const {
-  return m_settings.value(getKey(DESKEW_DEVIATION_COEF_KEY), DEFAULT_DESKEW_DEVIATION_COEF).toDouble();
+  return m_settings.value(makeSettingsKey(kDeskewDeviationCoefKey), kDefaultDeskewDeviationCoef).toDouble();
 }
 
 void ApplicationSettings::setDeskewDeviationCoef(double value) {
-  m_settings.setValue(getKey(DESKEW_DEVIATION_COEF_KEY), value);
+  m_settings.setValue(makeSettingsKey(kDeskewDeviationCoefKey), value);
 }
 
 double ApplicationSettings::getDeskewDeviationThreshold() const {
-  return m_settings.value(getKey(DESKEW_DEVIATION_THRESHOLD_KEY), DEFAULT_DESKEW_DEVIATION_THRESHOLD).toDouble();
+  return m_settings.value(makeSettingsKey(kDeskewDeviationThresholdKey), kDefaultDeskewDeviationThreshold).toDouble();
 }
 
 void ApplicationSettings::setDeskewDeviationThreshold(double value) {
-  m_settings.setValue(getKey(DESKEW_DEVIATION_THRESHOLD_KEY), value);
+  m_settings.setValue(makeSettingsKey(kDeskewDeviationThresholdKey), value);
 }
 
 double ApplicationSettings::getSelectContentDeviationCoef() const {
-  return m_settings.value(getKey(SELECT_CONTENT_DEVIATION_COEF_KEY), DEFAULT_SELECT_CONTENT_DEVIATION_COEF).toDouble();
+  return m_settings.value(makeSettingsKey(kSelectContentDeviationCoefKey), kDefaultSelectContentDeviationCoef)
+      .toDouble();
 }
 
 void ApplicationSettings::setSelectContentDeviationCoef(double value) {
-  m_settings.setValue(getKey(SELECT_CONTENT_DEVIATION_COEF_KEY), value);
+  m_settings.setValue(makeSettingsKey(kSelectContentDeviationCoefKey), value);
 }
 
 double ApplicationSettings::getSelectContentDeviationThreshold() const {
-  return m_settings.value(getKey(SELECT_CONTENT_DEVIATION_THRESHOLD_KEY), DEFAULT_SELECT_CONTENT_DEVIATION_THRESHOLD)
+  return m_settings
+      .value(makeSettingsKey(kSelectContentDeviationThresholdKey), kDefaultSelectContentDeviationThreshold)
       .toDouble();
 }
 
 void ApplicationSettings::setSelectContentDeviationThreshold(double value) {
-  m_settings.setValue(getKey(SELECT_CONTENT_DEVIATION_THRESHOLD_KEY), value);
+  m_settings.setValue(makeSettingsKey(kSelectContentDeviationThresholdKey), value);
 }
 
 double ApplicationSettings::getMarginsDeviationCoef() const {
-  return m_settings.value(getKey(MARGINS_DEVIATION_COEF_KEY), DEFAULT_MARGINS_DEVIATION_COEF).toDouble();
+  return m_settings.value(makeSettingsKey(kMarginsDeviationCoefKey), kDefaultMarginsDeviationCoef).toDouble();
 }
 
 void ApplicationSettings::setMarginsDeviationCoef(double value) {
-  m_settings.setValue(getKey(MARGINS_DEVIATION_COEF_KEY), value);
+  m_settings.setValue(makeSettingsKey(kMarginsDeviationCoefKey), value);
 }
 
 double ApplicationSettings::getMarginsDeviationThreshold() const {
-  return m_settings.value(getKey(MARGINS_DEVIATION_THRESHOLD_KEY), DEFAULT_MARGINS_DEVIATION_THRESHOLD).toDouble();
+  return m_settings.value(makeSettingsKey(kMarginsDeviationThresholdKey), kDefaultMarginsDeviationThreshold).toDouble();
 }
 
 void ApplicationSettings::setMarginsDeviationThreshold(double value) {
-  m_settings.setValue(getKey(MARGINS_DEVIATION_THRESHOLD_KEY), value);
+  m_settings.setValue(makeSettingsKey(kMarginsDeviationThresholdKey), value);
 }
 
 QSize ApplicationSettings::getThumbnailQuality() const {
-  return m_settings.value(getKey(THUMBNAIL_QUALITY_KEY), DEFAULT_THUMBNAIL_QUALITY).toSize();
+  return m_settings.value(makeSettingsKey(kThumbnailQualityKey), kDefaultThumbnailQuality).toSize();
 }
 
 void ApplicationSettings::setThumbnailQuality(const QSize& quality) {
-  m_settings.setValue(getKey(THUMBNAIL_QUALITY_KEY), quality);
+  m_settings.setValue(makeSettingsKey(kThumbnailQualityKey), quality);
 }
 
 QSizeF ApplicationSettings::getMaxLogicalThumbnailSize() const {
-  return m_settings.value(getKey(MAX_LOGICAL_THUMBNAIL_SIZE_KEY), DEFAULT_MAX_LOGICAL_THUMBNAIL_SIZE).toSizeF();
+  return m_settings.value(makeSettingsKey(kMaxLogicalThumbnailSizeKey), kDefaultMaxLogicalThumbnailSize).toSizeF();
 }
 
 void ApplicationSettings::setMaxLogicalThumbnailSize(const QSizeF& size) {
-  m_settings.setValue(getKey(MAX_LOGICAL_THUMBNAIL_SIZE_KEY), size);
+  m_settings.setValue(makeSettingsKey(kMaxLogicalThumbnailSizeKey), size);
 }
 
 bool ApplicationSettings::isSingleColumnThumbnailDisplayEnabled() const {
-  return m_settings.value(getKey(SINGLE_COLUMN_THUMBNAIL_DISPLAY_KEY), DEFAULT_SINGLE_COLUMN_THUMBNAIL_DISPLAY)
+  return m_settings.value(makeSettingsKey(kSingleColumnThumbnailDisplayKey), kDefaultSingleColumnThumbnailDisplay)
       .toBool();
 }
 
 void ApplicationSettings::setSingleColumnThumbnailDisplayEnabled(bool enabled) {
-  m_settings.setValue(getKey(SINGLE_COLUMN_THUMBNAIL_DISPLAY_KEY), enabled);
+  m_settings.setValue(makeSettingsKey(kSingleColumnThumbnailDisplayKey), enabled);
 }
 
 QString ApplicationSettings::getLanguage() const {
-  return m_settings.value(getKey(LANGUAGE_KEY), DEFAULT_LANGUAGE).toString();
+  return m_settings.value(makeSettingsKey(kLanguageKey), QLocale::system().name()).toString();
 }
 
 void ApplicationSettings::setLanguage(const QString& language) {
-  m_settings.setValue(getKey(LANGUAGE_KEY), language);
+  m_settings.setValue(makeSettingsKey(kLanguageKey), language);
 }
 
 QString ApplicationSettings::getUnits() const {
-  return m_settings.value(getKey(UNITS_KEY), DEFAULT_UNITS).toString();
+  return m_settings.value(makeSettingsKey(kUnitsKey), QString(kDefaultUnits)).toString();
 }
 
 void ApplicationSettings::setUnits(const QString& units) {
-  m_settings.setValue(getKey(UNITS_KEY), units);
+  m_settings.setValue(makeSettingsKey(kUnitsKey), units);
 }
 
 QString ApplicationSettings::getCurrentProfile() const {
-  return m_settings.value(getKey(CURRENT_PROFILE_KEY), DEFAULT_PROFILE).toString();
+  return m_settings.value(makeSettingsKey(kCurrentProfileKey), QString(kDefaultProfile)).toString();
 }
 
 void ApplicationSettings::setCurrentProfile(const QString& profile) {
-  m_settings.setValue(getKey(CURRENT_PROFILE_KEY), profile);
+  m_settings.setValue(makeSettingsKey(kCurrentProfileKey), profile);
 }
 
 bool ApplicationSettings::isCancelingSelectionQuestionEnabled() {
-  return m_settings.value(getKey(SHOW_CANCELING_SELECTION_QUESTION_KEY), DEFAULT_SHOW_CANCELING_SELECTION_QUESTION)
+  return m_settings
+      .value(makeSettingsKey(kShowCancelingSelectionQuestionKey), kDefaultShowCancelingSelectionQuestion)
       .toBool();
 }
 
 void ApplicationSettings::setCancelingSelectionQuestionEnabled(bool enabled) {
-  m_settings.setValue(getKey(SHOW_CANCELING_SELECTION_QUESTION_KEY), enabled);
+  m_settings.setValue(makeSettingsKey(kShowCancelingSelectionQuestionKey), enabled);
 }

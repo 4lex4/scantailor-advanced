@@ -3,8 +3,14 @@
 
 #include "PageSelectionAccessor.h"
 
+#include <memory>
+#include <set>
 #include <utility>
+#include <vector>
 
+#include "PageId.h"
+#include "PageRange.h"
+#include "PageSelectionProvider.h"
 #include "PageSequence.h"
 
 PageSelectionAccessor::PageSelectionAccessor(std::shared_ptr<const PageSelectionProvider> provider)

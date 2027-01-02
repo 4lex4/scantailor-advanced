@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_SELECT_CONTENT_APPLYDIALOG_H_
-#define SCANTAILOR_SELECT_CONTENT_APPLYDIALOG_H_
+#pragma once
 
 #include <QButtonGroup>
 #include <QDialog>
@@ -18,10 +17,11 @@
 class PageSelectionAccessor;
 
 namespace select_content {
+// NOLINTNEXTLINE(misc-multiple-inheritance)
 class ApplyDialog : public QDialog, private Ui::ApplyDialog {
   Q_OBJECT
  public:
-  ApplyDialog(QWidget* parent, const PageId& curPage, const PageSelectionAccessor& pageSelectionAccessor);
+  ApplyDialog(QWidget* parent, PageId curPage, const PageSelectionAccessor& pageSelectionAccessor);
 
   ~ApplyDialog() override;
 
@@ -41,4 +41,3 @@ class ApplyDialog : public QDialog, private Ui::ApplyDialog {
   QButtonGroup* m_btnGroup;
 };
 }  // namespace select_content
-#endif  // ifndef SCANTAILOR_SELECT_CONTENT_APPLYDIALOG_H_

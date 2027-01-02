@@ -3,20 +3,28 @@
 
 #include "Task.h"
 
-#include <UnitsProvider.h>
+#include <AutoManualMode.h>
 
-#include <iostream>
+#include <QObject>
+#include <memory>
 #include <utility>
 
+#include "AbstractFilter.h"
 #include "ContentBoxFinder.h"
+#include "ContentMask.h"
 #include "DebugImagesImpl.h"
+#include "Dependencies.h"
 #include "Dpm.h"
 #include "Filter.h"
 #include "FilterData.h"
+#include "FilterResult.h"
 #include "FilterUiInterface.h"
 #include "ImageView.h"
 #include "OptionsWidget.h"
 #include "PageFinder.h"
+#include "PageId.h"
+#include "Params.h"
+#include "PhysSizeCalc.h"
 #include "TaskStatus.h"
 #include "filters/page_layout/Task.h"
 
@@ -26,11 +34,11 @@ namespace select_content {
 class Task::UiUpdater : public FilterResult {
  public:
   UiUpdater(std::shared_ptr<Filter> filter,
-            const PageId& pageId,
+            PageId pageId,
             std::unique_ptr<DebugImages> dbg,
             const QImage& image,
             const ImageTransformation& xform,
-            const ContentMask& contentMask,
+            ContentMask contentMask,
             const OptionsWidget::UiData& uiData,
             bool batch);
 
@@ -54,13 +62,13 @@ class Task::UiUpdater : public FilterResult {
 Task::Task(std::shared_ptr<Filter> filter,
            std::shared_ptr<page_layout::Task> nextTask,
            std::shared_ptr<Settings> settings,
-           const PageId& pageId,
+           PageId pageId,
            const bool batch,
            const bool debug)
     : m_filter(std::move(filter)),
       m_nextTask(std::move(nextTask)),
       m_settings(std::move(settings)),
-      m_pageId(pageId),
+      m_pageId(std::move(pageId)),
       m_batchProcessing(batch) {
   if (debug) {
     m_dbg = std::make_unique<DebugImagesImpl>();
@@ -154,19 +162,19 @@ FilterResultPtr Task::process(const TaskStatus& status, const FilterData& data) 
 /*============================ Task::UiUpdater ==========================*/
 
 Task::UiUpdater::UiUpdater(std::shared_ptr<Filter> filter,
-                           const PageId& pageId,
+                           PageId pageId,
                            std::unique_ptr<DebugImages> dbg,
                            const QImage& image,
                            const ImageTransformation& xform,
-                           const ContentMask& contentMask,
+                           ContentMask contentMask,
                            const OptionsWidget::UiData& uiData,
                            const bool batch)
     : m_filter(std::move(filter)),
-      m_pageId(pageId),
+      m_pageId(std::move(pageId)),
       m_dbg(std::move(dbg)),
       m_image(image),
       m_downscaledImage(ImageView::createDownscaledImage(image)),
-      m_contentMask(contentMask),
+      m_contentMask(std::move(contentMask)),
       m_xform(xform),
       m_uiData(uiData),
       m_batchProcessing(batch) {}
@@ -181,19 +189,18 @@ void Task::UiUpdater::updateUI(FilterUiInterface* ui) {
 
   OptionsWidget* const optWidget = m_filter->optionsWidget();
   optWidget->postUpdateUI(m_uiData);
-  ui->setOptionsWidget(optWidget, ui->Ownership::KEEP);
+  ui->setOptionsWidget(optWidget, FilterUiInterface::Ownership::KEEP);
 
-  auto* view = new ImageView(m_image, m_downscaledImage, m_contentMask, m_xform, m_uiData.contentRect(),
-                             m_uiData.pageRect(), m_uiData.pageDetectionMode() != AutoManualMode::MODE_DISABLED);
-  ui->setImageWidget(view, ui->Ownership::TRANSFER, m_dbg.get());
+  auto* view = std::make_unique<ImageView>(m_image, m_downscaledImage, m_contentMask, m_xform, m_uiData.contentRect(),
+                                           m_uiData.pageRect(),
+                                           m_uiData.pageDetectionMode() != AutoManualMode::MODE_DISABLED)
+                   .release();
+  ui->setImageWidget(view, FilterUiInterface::Ownership::TRANSFER, m_dbg.get());
 
-  QObject::connect(view, SIGNAL(manualContentRectSet(const QRectF&)), optWidget,
-                   SLOT(manualContentRectSet(const QRectF&)));
-  QObject::connect(view, SIGNAL(manualPageRectSet(const QRectF&)), optWidget, SLOT(manualPageRectSet(const QRectF&)));
-  QObject::connect(view, SIGNAL(pageRectSizeChanged(const QSizeF&)), optWidget,
-                   SLOT(updatePageRectSize(const QSizeF&)));
-  QObject::connect(optWidget, SIGNAL(pageRectChangedLocally(const QRectF&)), view,
-                   SLOT(pageRectSetExternally(const QRectF&)));
-  QObject::connect(optWidget, SIGNAL(pageRectStateChanged(bool)), view, SLOT(setPageRectEnabled(bool)));
+  QObject::connect(view, &ImageView::manualContentRectSet, optWidget, &OptionsWidget::manualContentRectSet);
+  QObject::connect(view, &ImageView::manualPageRectSet, optWidget, &OptionsWidget::manualPageRectSet);
+  QObject::connect(view, &ImageView::pageRectSizeChanged, optWidget, &OptionsWidget::updatePageRectSize);
+  QObject::connect(optWidget, &OptionsWidget::pageRectChangedLocally, view, &ImageView::pageRectSetExternally);
+  QObject::connect(optWidget, &OptionsWidget::pageRectStateChanged, view, &ImageView::setPageRectEnabled);
 }
 }  // namespace select_content

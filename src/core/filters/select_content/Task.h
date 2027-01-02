@@ -30,7 +30,7 @@ class Task : private NonCopyable {
   Task(std::shared_ptr<Filter> filter,
        std::shared_ptr<page_layout::Task> nextTask,
        std::shared_ptr<Settings> settings,
-       const PageId& pageId,
+       PageId pageId,
        bool batch,
        bool debug);
 

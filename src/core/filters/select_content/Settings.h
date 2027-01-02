@@ -45,12 +45,13 @@ class Settings : private NonCopyable {
   const DeviationProvider<PageId>& deviationProvider() const;
 
  private:
+  static constexpr double kDefaultPageDetectionTolerance{0.1};
   using PageParams = std::unordered_map<PageId, Params>;
 
   mutable QMutex m_mutex;
   PageParams m_pageParams;
-  QSizeF m_pageDetectionBox;
-  double m_pageDetectionTolerance;
+  QSizeF m_pageDetectionBox{0.0, 0.0};
+  double m_pageDetectionTolerance{kDefaultPageDetectionTolerance};
   DeviationProvider<PageId> m_deviationProvider;
 };
 }  // namespace select_content

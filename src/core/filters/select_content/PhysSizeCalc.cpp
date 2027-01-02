@@ -5,7 +5,11 @@
 
 #include <UnitsConverter.h>
 
+#include <QPolygonF>
+#include <QSizeF>
+
 #include "ImageTransformation.h"
+#include "Units.h"
 
 namespace select_content {
 PhysSizeCalc::PhysSizeCalc() = default;

@@ -3,18 +3,25 @@
 
 #include "Settings.h"
 
-#include <iostream>
+#include <DeviationProvider.h>
+
+#include <QMutexLocker>
+#include <QSizeF>
+#include <cmath>
+#include <memory>
 
 #include "../../Utils.h"
 #include "AbstractRelinker.h"
+#include "PageId.h"
+#include "Params.h"
 #include "RelinkablePath.h"
 
 using namespace core;
 
 namespace select_content {
-Settings::Settings() : m_pageDetectionBox(0.0, 0.0), m_pageDetectionTolerance(0.1) {
+Settings::Settings() {
   m_deviationProvider.setComputeValueByKey([this](const PageId& pageId) -> double {
-    auto it(m_pageParams.find(pageId));
+    const auto it(m_pageParams.find(pageId));
     if (it != m_pageParams.end()) {
       const Params& params = it->second;
       const QSizeF& contentSizeMM = params.contentSizeMM();
@@ -28,13 +35,13 @@ Settings::Settings() : m_pageDetectionBox(0.0, 0.0), m_pageDetectionTolerance(0.
 Settings::~Settings() = default;
 
 void Settings::clear() {
-  QMutexLocker locker(&m_mutex);
+  const QMutexLocker locker(&m_mutex);
   m_pageParams.clear();
   m_deviationProvider.clear();
 }
 
 void Settings::performRelinking(const AbstractRelinker& relinker) {
-  QMutexLocker locker(&m_mutex);
+  const QMutexLocker locker(&m_mutex);
   PageParams newParams;
 
   for (const PageParams::value_type& kv : m_pageParams) {
@@ -53,19 +60,19 @@ void Settings::performRelinking(const AbstractRelinker& relinker) {
 }
 
 void Settings::setPageParams(const PageId& pageId, const Params& params) {
-  QMutexLocker locker(&m_mutex);
+  const QMutexLocker locker(&m_mutex);
   Utils::mapSetValue(m_pageParams, pageId, params);
   m_deviationProvider.addOrUpdate(pageId);
 }
 
 void Settings::clearPageParams(const PageId& pageId) {
-  QMutexLocker locker(&m_mutex);
+  const QMutexLocker locker(&m_mutex);
   m_pageParams.erase(pageId);
   m_deviationProvider.remove(pageId);
 }
 
 std::unique_ptr<Params> Settings::getPageParams(const PageId& pageId) const {
-  QMutexLocker locker(&m_mutex);
+  const QMutexLocker locker(&m_mutex);
 
   const auto it(m_pageParams.find(pageId));
   if (it != m_pageParams.end()) {
@@ -76,7 +83,7 @@ std::unique_ptr<Params> Settings::getPageParams(const PageId& pageId) const {
 }
 
 bool Settings::isParamsNull(const PageId& pageId) const {
-  QMutexLocker locker(&m_mutex);
+  const QMutexLocker locker(&m_mutex);
   return (m_pageParams.find(pageId) == m_pageParams.end());
 }
 

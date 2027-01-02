@@ -22,9 +22,9 @@ class Dependencies {
  public:
   Dependencies() = default;
 
-  explicit Dependencies(const QPolygonF& rotatedPageOutline);
+  explicit Dependencies(QPolygonF rotatedPageOutline);
 
-  explicit Dependencies(const QPolygonF& rotatedPageOutline,
+  explicit Dependencies(QPolygonF rotatedPageOutline,
                         AutoManualMode contentDetectionMode,
                         AutoManualMode pageDetectionMode,
                         bool fineTuneCorners);

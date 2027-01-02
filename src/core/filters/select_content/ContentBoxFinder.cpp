@@ -3,13 +3,15 @@
 
 #include "ContentBoxFinder.h"
 
+#include <BWColor.h>
 #include <Binarize.h>
 #include <BinaryImage.h>
 #include <ConnComp.h>
+#include <ConnCompEraser.h>
 #include <ConnCompEraserExt.h>
 #include <Connectivity.h>
 #include <ConnectivityMap.h>
-#include <GrayRasterOp.h>
+#include <Grayscale.h>
 #include <InfluenceMap.h>
 #include <MaxWhitespaceFinder.h>
 #include <Morphology.h>
@@ -20,15 +22,26 @@
 #include <SlicedHistogram.h>
 #include <Transform.h>
 
+#include <QColor>
 #include <QDebug>
 #include <QPainter>
 #include <QPainterPath>
+#include <QRgb>
+#include <Qt>
+#include <algorithm>
+#include <cassert>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
 #include <queue>
+#include <utility>
+#include <vector>
 
 #include "DebugImages.h"
 #include "Despeckle.h"
 #include "FilterData.h"
+#include "ImageTransformation.h"
 #include "TaskStatus.h"
 
 namespace select_content {
@@ -36,13 +49,13 @@ using namespace imageproc;
 
 class ContentBoxFinder::Garbage {
  public:
-  enum Type { HOR, VERT };
+  enum class Type : std::uint8_t { HOR, VERT };
 
-  Garbage(Type type, const BinaryImage& garbage);
+  Garbage(Type type, BinaryImage garbage);
 
   void add(const BinaryImage& garbage, const QRect& rect);
 
-  const BinaryImage& image() const { return m_garbage; }
+  [[nodiscard]] const BinaryImage& image() const { return m_garbage; }
 
   const SEDM& sedm();
 
@@ -50,11 +63,48 @@ class ContentBoxFinder::Garbage {
   imageproc::BinaryImage m_garbage;
   SEDM m_sedm;
   SEDM::Borders m_sedmBorders;
-  bool m_sedmUpdatePending;
+  bool m_sedmUpdatePending{true};
 };
 
 
 namespace {
+constexpr int kProcessingDpi{150};
+constexpr QSize kWolfWindowSize{51, 51};
+constexpr unsigned char kWolfLowerBound{50};
+constexpr QSize kHorShadowBrick{200, 14};
+constexpr QSize kVerShadowBrick{14, 300};
+constexpr int kMaxHorWhitespaceIterations{80};
+constexpr int kMaxVerWhitespaceIterations{40};
+constexpr int kMaxExtraWhitespaceIterations{10};
+constexpr QRgb kOpaqueWhite{0xffffffff};
+constexpr QRgb kOpaqueLightGreen{0xff64dd62};
+constexpr QRgb kMostlyTransparentBlack{0xe0000000};
+constexpr QRgb kOpaqueBlue{0xff0000ff};
+constexpr QRgb kOpaqueYellow{0xffffff00};
+constexpr int kMinContentDimension{8};
+constexpr int kMinNarrowContentWidth{30};
+constexpr int kMaxNarrowAspectRatio{20};
+constexpr unsigned int kWordShift{5U};
+constexpr unsigned int kWordMask{31U};
+constexpr unsigned int kWordMsbShift{31U};
+constexpr int kGarbageOpenLength{200};
+constexpr double kTextSplitValleyFactor{3.5};
+constexpr double kTextSplitPeakAverageFactor{0.5};
+constexpr int kTextSplitShoulderRatio{20};
+constexpr double kMinTextAspectRatio{0.6};
+constexpr double kUepDensityFactor{0.4};
+constexpr int kTranslucentAlpha{50};
+constexpr QColor kRejectedAreaColor{0x00, 0x00, 0x00, kTranslucentAlpha};
+constexpr QColor kKeptAreaColor{0x5f, 0xdf, 0x57, kTranslucentAlpha};
+constexpr QColor kTrimmedAreaColor{0xff, 0x20, 0x1e, kTranslucentAlpha};
+constexpr double kMaxTrimAreaRatio{0.3};
+constexpr int kMinGarbageTrimDimension{6};
+constexpr double kVerticalCutDefaultBias{0.5};
+constexpr double kHorizontalCutDefaultBias{0.65};
+constexpr double kVerticalCutNoTextBias{0.4};
+constexpr double kHorizontalCutNoTextBias{0.5};
+constexpr double kMaxRetryGroupedBias{0.85};
+
 struct PreferHorizontal {
   bool operator()(const QRect& lhs, const QRect& rhs) const {
     return lhs.width() * lhs.width() * lhs.height() < rhs.width() * rhs.width() * rhs.height();
@@ -73,18 +123,18 @@ QRectF ContentBoxFinder::findContentBox(const TaskStatus& status,
                                         const QRectF& pageRect,
                                         DebugImages* dbg) {
   ImageTransformation xform150dpi(data.xform());
-  xform150dpi.preScaleToDpi(Dpi(150, 150));
+  xform150dpi.preScaleToDpi(Dpi(kProcessingDpi, kProcessingDpi));
 
   if (xform150dpi.resultingRect().toRect().isEmpty()) {
-    return QRectF();
+    return {};
   }
 
   const GrayImage dataGrayImage = data.grayImageBlackOnWhite();
   const uint8_t darkestGrayLevel = imageproc::darkestGrayLevel(static_cast<const QImage&>(dataGrayImage));
   const QColor outsideColor(darkestGrayLevel, darkestGrayLevel, darkestGrayLevel);
 
-  QImage gray150(static_cast<const QImage&>(transformToGray(static_cast<const QImage&>(dataGrayImage), xform150dpi.transform(), xform150dpi.resultingRect().toRect(),
-                                 OutsidePixels::assumeColor(outsideColor))));
+  const QImage gray150(static_cast<const QImage&>(transformToGray(static_cast<const QImage&>(dataGrayImage), xform150dpi.transform(), xform150dpi.resultingRect().toRect(),
+                                       OutsidePixels::assumeColor(outsideColor))));
   // Note that we fill new areas that appear as a result of
   // rotation with black, not white.  Filling them with white
   // may be bad for detecting the shadow around the page.
@@ -92,15 +142,15 @@ QRectF ContentBoxFinder::findContentBox(const TaskStatus& status,
     dbg->add(gray150, "gray150");
   }
 
-  BinaryImage bw150(binarizeWolf(gray150, QSize(51, 51), 50));
+  BinaryImage bw150(binarizeWolf(gray150, kWolfWindowSize, kWolfLowerBound));
   if (dbg) {
     dbg->add(bw150, "bw150");
   }
 
-  const double xscale = 150.0 / data.xform().origDpi().horizontal();
-  const double yscale = 150.0 / data.xform().origDpi().vertical();
-  QRectF pageRect150(pageRect.left() * xscale, pageRect.top() * yscale, pageRect.right() * xscale,
-                     pageRect.bottom() * yscale);
+  const double xscale = static_cast<double>(kProcessingDpi) / data.xform().origDpi().horizontal();
+  const double yscale = static_cast<double>(kProcessingDpi) / data.xform().origDpi().vertical();
+  const QRectF pageRect150(pageRect.left() * xscale, pageRect.top() * yscale, pageRect.right() * xscale,
+                           pageRect.bottom() * yscale);
   PolygonRasterizer::fillExcept(bw150, BWColor::BLACK, pageRect150, Qt::WindingFill);
 
   PolygonRasterizer::fillExcept(bw150, BWColor::BLACK, xform150dpi.resultingPreCropArea(), Qt::WindingFill);
@@ -108,14 +158,14 @@ QRectF ContentBoxFinder::findContentBox(const TaskStatus& status,
     dbg->add(bw150, "page_mask_applied");
   }
 
-  BinaryImage horShadowsSeed(openBrick(bw150, QSize(200, 14), BWColor::BLACK));
+  BinaryImage horShadowsSeed(openBrick(bw150, kHorShadowBrick, BWColor::BLACK));
   if (dbg) {
     dbg->add(horShadowsSeed, "horShadowsSeed");
   }
 
   status.throwIfCancelled();
 
-  BinaryImage verShadowsSeed(openBrick(bw150, QSize(14, 300), BWColor::BLACK));
+  BinaryImage verShadowsSeed(openBrick(bw150, kVerShadowBrick, BWColor::BLACK));
   if (dbg) {
     dbg->add(verShadowsSeed, "verShadowsSeed");
   }
@@ -169,9 +219,10 @@ QRectF ContentBoxFinder::findContentBox(const TaskStatus& status,
 
   status.throwIfCancelled();
 
-  Despeckle::Level despeckleLevel = Despeckle::Level::NORMAL;
+  const Despeckle::Level despeckleLevel = Despeckle::Level::NORMAL;
 
-  BinaryImage despeckled(Despeckle::despeckle(content, Dpi(150, 150), despeckleLevel, status, dbg));
+  BinaryImage despeckled(
+      Despeckle::despeckle(content, Dpi(kProcessingDpi, kProcessingDpi), despeckleLevel, status, dbg));
   if (dbg) {
     dbg->add(despeckled, "despeckled");
   }
@@ -184,7 +235,7 @@ QRectF ContentBoxFinder::findContentBox(const TaskStatus& status,
   {
     MaxWhitespaceFinder horWsFinder(PreferHorizontal(), despeckled);
 
-    for (int i = 0; i < 80; ++i) {
+    for (int i = 0; i < kMaxHorWhitespaceIterations; ++i) {
       QRect ws(horWsFinder.next(MaxWhitespaceFinder::ObstacleMode::MANUAL_OBSTACLES));
       if (ws.isNull()) {
         break;
@@ -203,7 +254,7 @@ QRectF ContentBoxFinder::findContentBox(const TaskStatus& status,
   {
     MaxWhitespaceFinder vertWsFinder(PreferVertical(), despeckled);
 
-    for (int i = 0; i < 40; ++i) {
+    for (int i = 0; i < kMaxVerWhitespaceIterations; ++i) {
       QRect ws(vertWsFinder.next(MaxWhitespaceFinder::ObstacleMode::MANUAL_OBSTACLES));
       if (ws.isNull()) {
         break;
@@ -235,8 +286,8 @@ QRectF ContentBoxFinder::findContentBox(const TaskStatus& status,
     rasterOp<RopOr<RopNot<RopSrc>, RopDst>>(tmp, contentBlocks);
     MaxWhitespaceFinder wsFinder(tmp.release(), QSize(4, 4));
 
-    for (int i = 0; i < 10; ++i) {
-      QRect ws(wsFinder.next());
+    for (int i = 0; i < kMaxExtraWhitespaceIterations; ++i) {
+      const QRect ws(wsFinder.next());
       if (ws.isNull()) {
         break;
       }
@@ -265,15 +316,15 @@ QRectF ContentBoxFinder::findContentBox(const TaskStatus& status,
   BinaryImage textMask(estimateTextMask(content, contentBlocks, dbg));
   if (dbg) {
     QImage textMaskVisualized(content.size(), QImage::Format_ARGB32_Premultiplied);
-    textMaskVisualized.fill(0xffffffff);  // Opaque white.
+    textMaskVisualized.fill(kOpaqueWhite);  // Opaque white.
     QPainter painter(&textMaskVisualized);
 
     QImage tmp(content.size(), QImage::Format_ARGB32_Premultiplied);
-    tmp.fill(0xff64dd62);  // Opaque light green.
+    tmp.fill(kOpaqueLightGreen);  // Opaque light green.
     tmp.setAlphaChannel(textMask.inverted().toQImage());
     painter.drawImage(QPoint(0, 0), tmp);
 
-    tmp.fill(0xe0000000);  // Mostly transparent black.
+    tmp.fill(kMostlyTransparentBlack);  // Mostly transparent black.
     tmp.setAlphaChannel(content.inverted().toQImage());
     painter.drawImage(QPoint(0, 0), tmp);
 
@@ -296,18 +347,22 @@ QRectF ContentBoxFinder::findContentBox(const TaskStatus& status,
     dbg->add(verShadowsSeed, "initial_vert_garbage");
   }
 
-  Garbage horGarbage(Garbage::HOR, horShadowsSeed.release());
-  Garbage vertGarbage(Garbage::VERT, verShadowsSeed.release());
+  Garbage horGarbage(Garbage::Type::HOR, horShadowsSeed.release());
+  Garbage vertGarbage(Garbage::Type::VERT, verShadowsSeed.release());
 
-  enum Side { LEFT = 1, RIGHT = 2, TOP = 4, BOTTOM = 8 };
+  enum class Side : std::uint8_t { LEFT = 1, RIGHT = 2, TOP = 4, BOTTOM = 8 };
+  constexpr unsigned int kLeft = std::to_underlying(Side::LEFT);
+  constexpr unsigned int kRight = std::to_underlying(Side::RIGHT);
+  constexpr unsigned int kTop = std::to_underlying(Side::TOP);
+  constexpr unsigned int kBottom = std::to_underlying(Side::BOTTOM);
 
-  int sideMask = LEFT | RIGHT | TOP | BOTTOM;
+  unsigned int sideMask = kLeft | kRight | kTop | kBottom;
 
   while (sideMask && !contentRect.isEmpty()) {
     QRect oldContentRect;
 
-    if (sideMask & LEFT) {
-      sideMask &= ~LEFT;
+    if (sideMask & kLeft) {
+      sideMask &= ~kLeft;
       oldContentRect = contentRect;
       contentRect = trimLeft(content, contentBlocks, textMask, contentRect, vertGarbage, dbg);
 
@@ -317,12 +372,12 @@ QRectF ContentBoxFinder::findContentBox(const TaskStatus& status,
         break;
       }
       if (oldContentRect != contentRect) {
-        sideMask |= LEFT | TOP | BOTTOM;
+        sideMask |= kLeft | kTop | kBottom;
       }
     }
 
-    if (sideMask & RIGHT) {
-      sideMask &= ~RIGHT;
+    if (sideMask & kRight) {
+      sideMask &= ~kRight;
       oldContentRect = contentRect;
       contentRect = trimRight(content, contentBlocks, textMask, contentRect, vertGarbage, dbg);
 
@@ -332,12 +387,12 @@ QRectF ContentBoxFinder::findContentBox(const TaskStatus& status,
         break;
       }
       if (oldContentRect != contentRect) {
-        sideMask |= RIGHT | TOP | BOTTOM;
+        sideMask |= kRight | kTop | kBottom;
       }
     }
 
-    if (sideMask & TOP) {
-      sideMask &= ~TOP;
+    if (sideMask & kTop) {
+      sideMask &= ~kTop;
       oldContentRect = contentRect;
       contentRect = trimTop(content, contentBlocks, textMask, contentRect, horGarbage, dbg);
 
@@ -347,12 +402,12 @@ QRectF ContentBoxFinder::findContentBox(const TaskStatus& status,
         break;
       }
       if (oldContentRect != contentRect) {
-        sideMask |= TOP | LEFT | RIGHT;
+        sideMask |= kTop | kLeft | kRight;
       }
     }
 
-    if (sideMask & BOTTOM) {
-      sideMask &= ~BOTTOM;
+    if (sideMask & kBottom) {
+      sideMask &= ~kBottom;
       oldContentRect = contentRect;
       contentRect = trimBottom(content, contentBlocks, textMask, contentRect, horGarbage, dbg);
 
@@ -362,14 +417,14 @@ QRectF ContentBoxFinder::findContentBox(const TaskStatus& status,
         break;
       }
       if (oldContentRect != contentRect) {
-        sideMask |= BOTTOM | LEFT | RIGHT;
+        sideMask |= kBottom | kLeft | kRight;
       }
     }
 
-    if ((contentRect.width() < 8) || (contentRect.height() < 8)) {
-      contentRect = QRect();
-      break;
-    } else if ((contentRect.width() < 30) && (contentRect.height() > contentRect.width() * 20)) {
+    const bool tooSmall = (contentRect.width() < kMinContentDimension) || (contentRect.height() < kMinContentDimension);
+    const bool tooNarrow
+        = (contentRect.width() < kMinNarrowContentWidth) && (contentRect.height() > contentRect.width() * kMaxNarrowAspectRatio);
+    if (tooSmall || tooNarrow) {
       contentRect = QRect();
       break;
     }
@@ -387,43 +442,35 @@ QRectF ContentBoxFinder::findContentBox(const TaskStatus& status,
 }  // ContentBoxFinder::findContentBox
 
 namespace {
-struct Bounds {
-  // All are inclusive.
-  int left;
-  int right;
-  int top;
-  int bottom;
+class Bounds {
+ public:
+  Bounds() = default;
 
-  Bounds() : left(INT_MAX), right(INT_MIN), top(INT_MAX), bottom(INT_MIN) {}
-
-  bool isInside(int x, int y) const {
-    if (x < left) {
-      return false;
-    } else if (x > right) {
-      return false;
-    } else if (y < top) {
-      return false;
-    } else if (y > bottom) {
-      return false;
-    } else {
-      return true;
-    }
+  [[nodiscard]] bool isInside(int x, int y) const {
+    return (x >= m_left) && (x <= m_right) && (y >= m_top) && (y <= m_bottom);
   }
 
   void forceInside(int x, int y) {
-    if (x < left) {
-      left = x;
+    if (x < m_left) {
+      m_left = x;
     }
-    if (x > right) {
-      right = x;
+    if (x > m_right) {
+      m_right = x;
     }
-    if (y < top) {
-      top = y;
+    if (y < m_top) {
+      m_top = y;
     }
-    if (y > bottom) {
-      bottom = y;
+    if (y > m_bottom) {
+      m_bottom = y;
     }
   }
+
+ private:
+  // All are inclusive.
+  int m_left{std::numeric_limits<int>::max()};
+  int m_right{std::numeric_limits<int>::min()};
+  int m_top{std::numeric_limits<int>::max()};
+  int m_bottom{std::numeric_limits<int>::min()};
 };
 }  // namespace
 
@@ -432,9 +479,9 @@ void ContentBoxFinder::trimContentBlocksInPlace(const imageproc::BinaryImage& co
   const ConnectivityMap cmap(contentBlocks, Connectivity::CONN4);
   std::vector<Bounds> bounds(cmap.maxLabel() + 1);
 
-  int width = content.width();
-  int height = content.height();
-  const uint32_t msb = uint32_t{1} << 31;
+  const int width = content.width();
+  const int height = content.height();
+  const uint32_t msb = uint32_t{1} << kWordMsbShift;
 
   const uint32_t* contentLine = content.data();
   const int contentStride = content.wordsPerLine();
@@ -446,7 +493,8 @@ void ContentBoxFinder::trimContentBlocksInPlace(const imageproc::BinaryImage& co
       if (label == 0) {
         continue;
       }
-      if (contentLine[x >> 5] & (msb >> (x & 31))) {
+      const auto ux = static_cast<unsigned int>(x);
+      if (contentLine[ux >> kWordShift] & (msb >> (ux & kWordMask))) {
         bounds[label].forceInside(x, y);
       }
     }
@@ -464,7 +512,8 @@ void ContentBoxFinder::trimContentBlocksInPlace(const imageproc::BinaryImage& co
         continue;
       }
       if (!bounds[label].isInside(x, y)) {
-        cbLine[x >> 5] &= ~(msb >> (x & 31));
+        const auto ux = static_cast<unsigned int>(x);
+        cbLine[ux >> kWordShift] &= ~(msb >> (ux & kWordMask));
       }
     }
     cmapLine += cmapStride;
@@ -484,7 +533,8 @@ void ContentBoxFinder::inPlaceRemoveAreasTouchingBorders(imageproc::BinaryImage&
 
   const auto maxSpreadDist = static_cast<uint16_t>(std::min(width, height) / 4);
 
-  std::vector<uint16_t> map((width + 2) * (height + 2), ~uint16_t(0));
+  std::vector<uint16_t> map(static_cast<std::size_t>(width + 2) * static_cast<std::size_t>(height + 2),
+                            static_cast<uint16_t>(~uint16_t{0}));
 
   uint32_t* cbLine = contentBlocks.data();
   const int cbStride = contentBlocks.wordsPerLine();
@@ -492,7 +542,8 @@ void ContentBoxFinder::inPlaceRemoveAreasTouchingBorders(imageproc::BinaryImage&
   const int mapStride = width + 2;
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
-      uint32_t mask = cbLine[x >> 5] >> (31 - (x & 31));
+      const auto ux = static_cast<unsigned int>(x);
+      uint32_t mask = cbLine[ux >> kWordShift] >> (kWordMsbShift - (ux & kWordMask));
       mask &= uint32_t{1};
       --mask;
 
@@ -569,11 +620,12 @@ void ContentBoxFinder::inPlaceRemoveAreasTouchingBorders(imageproc::BinaryImage&
 
   cbLine = contentBlocks.data();
   mapLine = &map[0] + width + 3;
-  const uint32_t msb = uint32_t{1} << 31;
+  const uint32_t msb = uint32_t{1} << kWordMsbShift;
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
       if (mapLine[x] + 1 > 1) {  // If not 0 or ~uint16_t(0)
-        cbLine[x >> 5] &= ~(msb >> (x & 31));
+        const auto ux = static_cast<unsigned int>(x);
+        cbLine[ux >> kWordShift] &= ~(msb >> (ux & kWordMask));
       }
     }
     mapLine += mapStride;
@@ -585,7 +637,7 @@ void ContentBoxFinder::segmentGarbage(const imageproc::BinaryImage& garbage,
                                       imageproc::BinaryImage& horGarbage,
                                       imageproc::BinaryImage& vertGarbage,
                                       [[maybe_unused]] DebugImages* dbg) {
-  horGarbage = openBrick(garbage, QSize(200, 1), BWColor::WHITE);
+  horGarbage = openBrick(garbage, QSize(kGarbageOpenLength, 1), BWColor::WHITE);
 
   QRect rect(garbage.rect());
   rect.setHeight(1);
@@ -593,7 +645,7 @@ void ContentBoxFinder::segmentGarbage(const imageproc::BinaryImage& garbage,
   rect.moveBottom(garbage.rect().bottom());
   rasterOp<RopOr<RopSrc, RopDst>>(horGarbage, rect, garbage, rect.topLeft());
 
-  vertGarbage = openBrick(garbage, QSize(1, 200), BWColor::WHITE);
+  vertGarbage = openBrick(garbage, QSize(1, kGarbageOpenLength), BWColor::WHITE);
 
   rect = garbage.rect();
   rect.setWidth(1);
@@ -614,7 +666,7 @@ void ContentBoxFinder::segmentGarbage(const imageproc::BinaryImage& garbage,
   const int width = garbage.width();
   const int height = garbage.height();
 
-  InfluenceMap::Cell* imapLine = imap.data();
+  const InfluenceMap::Cell* imapLine = imap.data();
   const int imapStride = imap.stride();
 
   uint32_t* vgLine = vertGarbage.data();
@@ -622,16 +674,17 @@ void ContentBoxFinder::segmentGarbage(const imageproc::BinaryImage& garbage,
   uint32_t* hgLine = horGarbage.data();
   const int hgStride = horGarbage.wordsPerLine();
 
-  const uint32_t msb = uint32_t{1} << 31;
+  const uint32_t msb = uint32_t{1} << kWordMsbShift;
 
   for (int y = 0; y < height; ++y) {
     for (int x = 0; x < width; ++x) {
+      const auto ux = static_cast<unsigned int>(x);
       switch (imapLine[x].label) {
         case 1:
-          vgLine[x >> 5] |= msb >> (x & 31);
+          vgLine[ux >> kWordShift] |= msb >> (ux & kWordMask);
           break;
         case 2:
-          hgLine[x >> 5] |= msb >> (x & 31);
+          hgLine[ux >> kWordShift] |= msb >> (ux & kWordMask);
           break;
         default:
           break;
@@ -663,14 +716,14 @@ imageproc::BinaryImage ContentBoxFinder::estimateTextMask(const imageproc::Binar
     QPainter painter;
     painter.begin(&canvas);
     QImage overlay(canvas.size(), canvas.format());
-    overlay.fill(0xff0000ff);  // opaque blue
+    overlay.fill(kOpaqueBlue);  // opaque blue
     overlay.setAlphaChannel(content.inverted().toQImage());
     painter.drawImage(QPoint(0, 0), overlay);
 
     BinaryImage uepsOnContentBlocks(contentBlocks);
     rasterOp<RopAnd<RopSrc, RopDst>>(uepsOnContentBlocks, ueps);
 
-    overlay.fill(0xffffff00);  // opaque yellow
+    overlay.fill(kOpaqueYellow);  // opaque yellow
     overlay.setAlphaChannel(uepsOnContentBlocks.inverted().toQImage());
     painter.drawImage(QPoint(0, 0), overlay);
 
@@ -689,7 +742,7 @@ imageproc::BinaryImage ContentBoxFinder::estimateTextMask(const imageproc::Binar
       break;
     }
 
-    BinaryImage ccImg(eraser.computeConnCompImage());
+    const BinaryImage ccImg(eraser.computeConnCompImage());
     BinaryImage contentImg(ccImg.size());
     rasterOp<RopSrc>(contentImg, contentImg.rect(), content, cc.rect().topLeft());
 
@@ -741,7 +794,7 @@ imageproc::BinaryImage ContentBoxFinder::estimateTextMask(const imageproc::Binar
       for (const int* p = first + 1; p != last; ++p) {
         const int peak1 = maxForward[p - (first + 1)];
         const int peak2 = maxBackwards[(last - 1) - p];
-        if (*p * 3.5 > 0.5 * (peak1 + peak2)) {
+        if (*p * kTextSplitValleyFactor > kTextSplitPeakAverageFactor * (peak1 + peak2)) {
           continue;
         }
         const int shoulder1 = peak1 - *p;
@@ -749,7 +802,7 @@ imageproc::BinaryImage ContentBoxFinder::estimateTextMask(const imageproc::Binar
         if ((shoulder1 <= 0) || (shoulder2 <= 0)) {
           continue;
         }
-        if (std::min(shoulder1, shoulder2) * 20 < std::max(shoulder1, shoulder2)) {
+        if (std::min(shoulder1, shoulder2) * kTextSplitShoulderRatio < std::max(shoulder1, shoulder2)) {
           continue;
         }
 
@@ -779,7 +832,7 @@ imageproc::BinaryImage ContentBoxFinder::estimateTextMask(const imageproc::Binar
       int totalWeight = 0;
       for (int i = first; i <= last; ++i) {
         const int val = hist[i];
-        weightedY += val * i;
+        weightedY += static_cast<int64_t>(val) * i;
         totalWeight += val;
       }
 
@@ -834,7 +887,7 @@ imageproc::BinaryImage ContentBoxFinder::estimateTextMask(const imageproc::Binar
         continue;
       }
 
-      if (maxWidth < (bottom - top + 1) * 0.6) {
+      if (maxWidth < (bottom - top + 1) * kMinTextAspectRatio) {
         // qDebug() << "aspect ratio too low";
         continue;
       }
@@ -844,7 +897,7 @@ imageproc::BinaryImage ContentBoxFinder::estimateTextMask(const imageproc::Binar
       lineRect.setBottom(cc.rect().top() + bottom);
 
       // Check if there are enough ultimate eroded points on the line.
-      auto uepsTodo = int(0.4 * lineRect.width() / lineRect.height());
+      auto uepsTodo = static_cast<int>(kUepDensityFactor * lineRect.width() / lineRect.height());
       if (uepsTodo) {
         BinaryImage lineUeps(lineRect.size());
         rasterOp<RopSrc>(lineUeps, lineUeps.rect(), contentBlocks, lineRect.topLeft());
@@ -1072,24 +1125,24 @@ QRect ContentBoxFinder::trim(const imageproc::BinaryImage& content,
 
     // Fill already rejected area with translucent gray.
     painter.setPen(Qt::NoPen);
-    painter.setBrush(QColor(0x00, 0x00, 0x00, 50));
+    painter.setBrush(kRejectedAreaColor);
     painter.drawPath(outerPath.subtracted(innerPath));
   }
 
   // Don't trim too much.
-  while (removedArea.width() * removedArea.height() > 0.3 * (newArea.width() * newArea.height())) {
+  while (removedArea.width() * removedArea.height() > kMaxTrimAreaRatio * (newArea.width() * newArea.height())) {
     // It's a loop just to be able to break from it.
 
     // There is a special case when there is nothing but
     // garbage on the page.  Let's try to handle it here.
-    if ((removedArea.width() < 6) || (removedArea.height() < 6)) {
+    if ((removedArea.width() < kMinGarbageTrimDimension) || (removedArea.height() < kMinGarbageTrimDimension)) {
       break;
     }
 
     if (dbg) {
       QPainter painter(&visualized);
       painter.setPen(Qt::NoPen);
-      painter.setBrush(QColor(0x5f, 0xdf, 0x57, 50));
+      painter.setBrush(kKeptAreaColor);
       painter.drawRect(removedArea);
       painter.drawRect(newArea);
       painter.end();
@@ -1106,11 +1159,11 @@ QRect ContentBoxFinder::trim(const imageproc::BinaryImage& content,
   // are more likely to be considered as garbage.  When it's
   // more than 0.5, objects are less likely to be considered
   // as garbage.
-  double proximityBias = verticalCut ? 0.5 : 0.65;
+  double proximityBias = verticalCut ? kVerticalCutDefaultBias : kHorizontalCutDefaultBias;
 
   const int numTextPixels = text.countBlackPixels(removedArea);
   if (numTextPixels == 0) {
-    proximityBias = verticalCut ? 0.4 : 0.5;
+    proximityBias = verticalCut ? kVerticalCutNoTextBias : kHorizontalCutNoTextBias;
   } else {
     int totalPixels = contentPixels;
     totalPixels += garbage.image().countBlackPixels(removedArea);
@@ -1124,13 +1177,13 @@ QRect ContentBoxFinder::trim(const imageproc::BinaryImage& content,
     double textInfluence = maxTextInfluence;
     if (numTextPixels < upperThreshold) {
       textInfluence = minTextInfluence
-                      + (maxTextInfluence - minTextInfluence) * std::log((double) numTextPixels)
-                            / std::log((double) upperThreshold);
+                      + (maxTextInfluence - minTextInfluence) * std::log(static_cast<double>(numTextPixels))
+                            / std::log(static_cast<double>(upperThreshold));
     }
     // qDebug() << "textInfluence = " << textInfluence;
 
     proximityBias += (1.0 - proximityBias) * textInfluence * numTextPixels / totalPixels;
-    proximityBias = qBound(0.0, proximityBias, 1.0);
+    proximityBias = std::clamp(proximityBias, 0.0, 1.0);
   }
 
   BinaryImage remainingContent(contentBlocks.size(), BWColor::WHITE);
@@ -1145,21 +1198,22 @@ QRect ContentBoxFinder::trim(const imageproc::BinaryImage& content,
 
   const uint32_t* cbLine = contentBlocks.data();
   const int cbStride = contentBlocks.wordsPerLine();
-  const uint32_t msb = uint32_t{1} << 31;
+  const uint32_t msb = uint32_t{1} << kWordMsbShift;
 
   const uint32_t* dmGarbageLine = garbage.sedm().data();
   const uint32_t* dmOthersLine = dmToOthers.data();
   const int dmStride = dmToOthers.stride();
 
   int count = 0;
-  cbLine += cbStride * removedArea.top();
-  dmGarbageLine += dmStride * removedArea.top();
-  dmOthersLine += dmStride * removedArea.top();
+  cbLine += static_cast<std::ptrdiff_t>(cbStride) * removedArea.top();
+  dmGarbageLine += static_cast<std::ptrdiff_t>(dmStride) * removedArea.top();
+  dmOthersLine += static_cast<std::ptrdiff_t>(dmStride) * removedArea.top();
   for (int y = removedArea.top(); y <= removedArea.bottom(); ++y) {
     for (int x = removedArea.left(); x <= removedArea.right(); ++x) {
-      if (cbLine[x >> 5] & (msb >> (x & 31))) {
-        sumDistToGarbage += std::sqrt((double) dmGarbageLine[x]);
-        sumDistToOthers += std::sqrt((double) dmOthersLine[x]);
+      const auto ux = static_cast<unsigned int>(x);
+      if (cbLine[ux >> kWordShift] & (msb >> (ux & kWordMask))) {
+        sumDistToGarbage += std::sqrt(static_cast<double>(dmGarbageLine[x]));
+        sumDistToOthers += std::sqrt(static_cast<double>(dmOthersLine[x]));
         ++count;
       }
     }
@@ -1181,9 +1235,9 @@ QRect ContentBoxFinder::trim(const imageproc::BinaryImage& content,
     if (dbg) {
       QPainter painter(&visualized);
       painter.setPen(Qt::NoPen);
-      painter.setBrush(QColor(0x5f, 0xdf, 0x57, 50));
+      painter.setBrush(kKeptAreaColor);
       painter.drawRect(newArea);
-      painter.setBrush(QColor(0xff, 0x20, 0x1e, 50));
+      painter.setBrush(kTrimmedAreaColor);
       painter.drawRect(removedArea);
       painter.end();
       dbg->add(visualized, "trimmed");
@@ -1193,13 +1247,13 @@ QRect ContentBoxFinder::trim(const imageproc::BinaryImage& content,
     if (dbg) {
       QPainter painter(&visualized);
       painter.setPen(Qt::NoPen);
-      painter.setBrush(QColor(0x5f, 0xdf, 0x57, 50));
+      painter.setBrush(kKeptAreaColor);
       painter.drawRect(removedArea);
       painter.drawRect(newArea);
       painter.end();
       dbg->add(visualized, "not_trimmed");
     }
-    canRetryGrouped = (proximityBias < 0.85);
+    canRetryGrouped = (proximityBias < kMaxRetryGroupedBias);
     return area;
   }
 }  // ContentBoxFinder::trim
@@ -1217,7 +1271,7 @@ void ContentBoxFinder::filterShadows([[maybe_unused]] const TaskStatus& status,
   BinaryImage borders(shadows.size(), BWColor::WHITE);
   borders.fillExcept(borders.rect().adjusted(1, 1, -1, -1), BWColor::BLACK);
 
-  BinaryImage touchingShadows(seedFill(borders, shadows, Connectivity::CONN8));
+  const BinaryImage touchingShadows(seedFill(borders, shadows, Connectivity::CONN8));
   rasterOp<RopXor<RopSrc, RopDst>>(shadows, touchingShadows);
   if (dbg) {
     dbg->add(shadows, "non_border_shadows");
@@ -1312,10 +1366,9 @@ void ContentBoxFinder::filterShadows([[maybe_unused]] const TaskStatus& status,
 
 /*====================== ContentBoxFinder::Garbage =====================*/
 
-ContentBoxFinder::Garbage::Garbage(const Type type, const BinaryImage& garbage)
-    : m_garbage(garbage),
-      m_sedmBorders(type == VERT ? SEDM::Borders::DIST_TO_VERT_BORDERS : SEDM::Borders::DIST_TO_HOR_BORDERS),
-      m_sedmUpdatePending(true) {}
+ContentBoxFinder::Garbage::Garbage(const Type type, BinaryImage garbage)
+    : m_garbage(std::move(garbage)),
+      m_sedmBorders(type == Type::VERT ? SEDM::Borders::DIST_TO_VERT_BORDERS : SEDM::Borders::DIST_TO_HOR_BORDERS) {}
 
 void ContentBoxFinder::Garbage::add(const BinaryImage& garbage, const QRect& rect) {
   rasterOp<RopOr<RopSrc, RopDst>>(m_garbage, rect, garbage, rect.topLeft());

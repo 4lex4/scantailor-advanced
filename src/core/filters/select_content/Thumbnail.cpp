@@ -3,10 +3,21 @@
 
 #include "Thumbnail.h"
 
+#include <QColor>
 #include <QPainter>
+#include <Qt>
+#include <memory>
 #include <utility>
 
+#include "ThumbnailBase.h"
+
 namespace select_content {
+namespace {
+constexpr QColor kPageRectPenColor{0xff, 0x7f, 0x00};
+constexpr QColor kContentRectPenColor{0x00, 0x00, 0xff};
+constexpr QColor kContentRectBrushColor{0x00, 0x00, 0xff, 50};
+}  // namespace
+
 Thumbnail::Thumbnail(std::shared_ptr<ThumbnailPixmapCache> thumbnailCache,
                      const QSizeF& maxSize,
                      const ImageId& imageId,
@@ -23,12 +34,12 @@ Thumbnail::Thumbnail(std::shared_ptr<ThumbnailPixmapCache> thumbnailCache,
 
 void Thumbnail::paintOverImage(QPainter& painter, [[maybe_unused]] const QTransform& imageToDisplay, [[maybe_unused]] const QTransform& thumbToDisplay) {
   if (!m_contentRect.isNull()) {
-    QRectF pageRect(virtToThumb().mapRect(m_pageRect));
+    const QRectF pageRect(virtToThumb().mapRect(m_pageRect));
 
     painter.setRenderHint(QPainter::Antialiasing, false);
 
     if (m_pageRectEnabled) {
-      QPen pen(QColor(0xff, 0x7f, 0x00));
+      QPen pen(kPageRectPenColor);
       pen.setWidth(1);
       pen.setCosmetic(true);
       painter.setPen(pen);
@@ -38,12 +49,12 @@ void Thumbnail::paintOverImage(QPainter& painter, [[maybe_unused]] const QTransf
       painter.drawRect(pageRect);
     }
 
-    QPen pen(QColor(0x00, 0x00, 0xff));
+    QPen pen(kContentRectPenColor);
     pen.setWidth(1);
     pen.setCosmetic(true);
     painter.setPen(pen);
 
-    painter.setBrush(QColor(0x00, 0x00, 0xff, 50));
+    painter.setBrush(kContentRectBrushColor);
 
     QRectF contentRect(virtToThumb().mapRect(m_contentRect));
 

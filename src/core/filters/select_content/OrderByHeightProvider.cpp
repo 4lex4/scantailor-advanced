@@ -3,7 +3,13 @@
 
 #include "OrderByHeightProvider.h"
 
+#include <QSizeF>
+#include <memory>
 #include <utility>
+
+#include "PageId.h"
+#include "Params.h"
+#include "Settings.h"
 
 namespace select_content {
 OrderByHeightProvider::OrderByHeightProvider(std::shared_ptr<Settings> settings) : m_settings(std::move(settings)) {}

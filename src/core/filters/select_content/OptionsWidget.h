@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_SELECT_CONTENT_OPTIONSWIDGET_H_
-#define SCANTAILOR_SELECT_CONTENT_OPTIONSWIDGET_H_
+#pragma once
 
 #include <AutoManualMode.h>
 #include <UnitsListener.h>
@@ -24,6 +23,7 @@
 namespace select_content {
 class Settings;
 
+// NOLINTNEXTLINE(misc-multiple-inheritance)
 class OptionsWidget : public FilterOptionsWidget, public UnitsListener, private Ui::OptionsWidget {
   Q_OBJECT
  public:
@@ -67,13 +67,13 @@ class OptionsWidget : public FilterOptionsWidget, public UnitsListener, private 
     QRectF m_pageRect;
     PhysSizeCalc m_sizeCalc;
     Dependencies m_deps;
-    AutoManualMode m_contentDetectionMode;
-    AutoManualMode m_pageDetectionMode;
-    bool m_fineTuneCornersEnabled;
+    AutoManualMode m_contentDetectionMode{AutoManualMode::MODE_AUTO};
+    AutoManualMode m_pageDetectionMode{AutoManualMode::MODE_DISABLED};
+    bool m_fineTuneCornersEnabled{false};
   };
 
 
-  OptionsWidget(std::shared_ptr<Settings> settings, const PageSelectionAccessor& pageSelectionAccessor);
+  OptionsWidget(std::shared_ptr<Settings> settings, PageSelectionAccessor pageSelectionAccessor);
 
   ~OptionsWidget() override;
 
@@ -189,4 +189,3 @@ inline bool OptionsWidget::UiData::isFineTuningCornersEnabled() const {
   return m_fineTuneCornersEnabled;
 }
 }  // namespace select_content
-#endif  // ifndef SCANTAILOR_SELECT_CONTENT_OPTIONSWIDGET_H_

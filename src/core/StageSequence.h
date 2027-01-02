@@ -4,7 +4,6 @@
 #pragma once
 
 #include <memory>
-#include <ranges>
 #include <optional>
 #include <vector>
 
@@ -33,39 +32,50 @@ class StageSequence : private NonCopyable {
 
   void performRelinking(const AbstractRelinker& relinker);
 
-  const std::vector<FilterPtr>& filters() const { return m_filters; }
+  [[nodiscard]] const std::vector<FilterPtr>& filters() const { return m_filters; }
 
-  size_t count() const { return m_filters.size(); }
+  [[nodiscard]] size_t count() const { return m_filters.size(); }
 
-  const FilterPtr& filterAt(size_t idx) const { return m_filters[idx]; }
+  [[nodiscard]] const FilterPtr& filterAt(size_t idx) const { return m_filters[idx]; }
 
-  std::optional<std::size_t> findFilter(const FilterPtr& filter) const;
+  [[nodiscard]] std::optional<std::size_t> findFilter(const FilterPtr& filter) const;
 
-  const std::shared_ptr<fix_orientation::Filter>& fixOrientationFilter() const { return m_fixOrientationFilter; }
+  [[nodiscard]] const std::shared_ptr<fix_orientation::Filter>& fixOrientationFilter() const {
+    return m_fixOrientationFilter;
+  }
 
-  const std::shared_ptr<page_split::Filter>& pageSplitFilter() const { return m_pageSplitFilter; }
+  [[nodiscard]] const std::shared_ptr<page_split::Filter>& pageSplitFilter() const { return m_pageSplitFilter; }
 
-  const std::shared_ptr<deskew::Filter>& deskewFilter() const { return m_deskewFilter; }
+  [[nodiscard]] const std::shared_ptr<deskew::Filter>& deskewFilter() const { return m_deskewFilter; }
 
-  const std::shared_ptr<select_content::Filter>& selectContentFilter() const { return m_selectContentFilter; }
+  [[nodiscard]] const std::shared_ptr<select_content::Filter>& selectContentFilter() const {
+    return m_selectContentFilter;
+  }
 
-  const std::shared_ptr<page_layout::Filter>& pageLayoutFilter() const { return m_pageLayoutFilter; }
+  [[nodiscard]] const std::shared_ptr<page_layout::Filter>& pageLayoutFilter() const { return m_pageLayoutFilter; }
 
-  const std::shared_ptr<output::Filter>& outputFilter() const { return m_outputFilter; }
+  [[nodiscard]] const std::shared_ptr<output::Filter>& outputFilter() const { return m_outputFilter; }
 
-  size_t fixOrientationFilterIdx() const { return m_fixOrientationFilterIdx; }
+  [[nodiscard]] size_t fixOrientationFilterIdx() const { return m_fixOrientationFilterIdx; }
 
-  size_t pageSplitFilterIdx() const { return m_pageSplitFilterIdx; }
+  [[nodiscard]] size_t pageSplitFilterIdx() const { return m_pageSplitFilterIdx; }
 
-  size_t deskewFilterIdx() const { return m_deskewFilterIdx; }
+  [[nodiscard]] size_t deskewFilterIdx() const { return m_deskewFilterIdx; }
 
-  size_t selectContentFilterIdx() const { return m_selectContentFilterIdx; }
+  [[nodiscard]] size_t selectContentFilterIdx() const { return m_selectContentFilterIdx; }
 
-  size_t pageLayoutFilterIdx() const { return m_pageLayoutFilterIdx; }
+  [[nodiscard]] size_t pageLayoutFilterIdx() const { return m_pageLayoutFilterIdx; }
 
-  size_t outputFilterIdx() const { return m_outputFilterIdx; }
+  [[nodiscard]] size_t outputFilterIdx() const { return m_outputFilterIdx; }
 
  private:
+  static constexpr std::size_t kFixOrientationIdx{0};
+  static constexpr std::size_t kPageSplitIdx{1};
+  static constexpr std::size_t kDeskewIdx{2};
+  static constexpr std::size_t kSelectContentIdx{3};
+  static constexpr std::size_t kPageLayoutIdx{4};
+  static constexpr std::size_t kOutputIdx{5};
+
   std::shared_ptr<fix_orientation::Filter> m_fixOrientationFilter;
   std::shared_ptr<page_split::Filter> m_pageSplitFilter;
   std::shared_ptr<deskew::Filter> m_deskewFilter;
@@ -73,10 +83,10 @@ class StageSequence : private NonCopyable {
   std::shared_ptr<page_layout::Filter> m_pageLayoutFilter;
   std::shared_ptr<output::Filter> m_outputFilter;
   std::vector<FilterPtr> m_filters;
-  size_t m_fixOrientationFilterIdx{ 0 };
-  size_t m_pageSplitFilterIdx{ 0 };
-  size_t m_deskewFilterIdx{ 0 };
-  size_t m_selectContentFilterIdx { 0 };
-  size_t m_pageLayoutFilterIdx{ 0 };
-  size_t m_outputFilterIdx{ 0 };
+  size_t m_fixOrientationFilterIdx{kFixOrientationIdx};
+  size_t m_pageSplitFilterIdx{kPageSplitIdx};
+  size_t m_deskewFilterIdx{kDeskewIdx};
+  size_t m_selectContentFilterIdx{kSelectContentIdx};
+  size_t m_pageLayoutFilterIdx{kPageLayoutIdx};
+  size_t m_outputFilterIdx{kOutputIdx};
 };

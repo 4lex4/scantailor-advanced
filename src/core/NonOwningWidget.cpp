@@ -3,6 +3,9 @@
 
 #include "NonOwningWidget.h"
 
+#include <QObject>
+#include <QWidget>
+
 NonOwningWidget::NonOwningWidget(QWidget* parent) : QWidget(parent) {}
 
 NonOwningWidget::~NonOwningWidget() {

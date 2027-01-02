@@ -5,6 +5,8 @@
 
 #include <QFile>
 #include <QSettings>
+#include <algorithm>
+#include <list>
 
 void RecentProjects::read() {
   QSettings settings;
@@ -55,7 +57,7 @@ bool RecentProjects::validate() {
 void RecentProjects::setMostRecent(const QString& filePath) {
   const auto begin(m_projectFiles.begin());
   const auto end(m_projectFiles.end());
-  auto it(std::find(begin, end, filePath));
+  const auto it(std::find(begin, end, filePath));
   if (it != end) {
     m_projectFiles.splice(begin, m_projectFiles, it);
   } else {

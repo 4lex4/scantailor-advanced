@@ -6,10 +6,14 @@
 #include <QDir>
 #include <QImage>
 #include <QImageWriter>
+#include <QString>
 #include <QTemporaryFile>
-
+#include <QWidget>
+#include <functional>
 #include <memory>
+#include <utility>
 
+#include "AutoRemovingFile.h"
 #include "BinaryImage.h"
 
 void DebugImagesImpl::add(const QImage& image,
@@ -29,7 +33,8 @@ void DebugImagesImpl::add(const QImage& image,
     return;
   }
 
-  m_sequence.push_back(std::make_shared<Item>(std::move(aremFile), label, imageViewFactory));
+  m_sequence.push_back(std::make_shared<Item>(
+      Item{ .file = std::move(aremFile), .label = label, .imageViewFactory = imageViewFactory }));
 }
 
 void DebugImagesImpl::add(const imageproc::BinaryImage& image,
@@ -41,7 +46,7 @@ void DebugImagesImpl::add(const imageproc::BinaryImage& image,
 AutoRemovingFile DebugImagesImpl::retrieveNext(QString* label,
                                                std::function<QWidget*(const QImage&)>* imageViewFactory) {
   if (m_sequence.empty()) {
-    return AutoRemovingFile();
+    return {};
   }
 
   AutoRemovingFile file(std::move(m_sequence.front()->file));

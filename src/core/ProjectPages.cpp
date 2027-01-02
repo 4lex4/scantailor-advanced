@@ -4,20 +4,32 @@
 #include "ProjectPages.h"
 
 #include <QDebug>
-
+#include <QMutexLocker>
+#include <Qt>
+#include <qtmetamacros.h>
+#include <boost/multi_index/indexed_by.hpp>
 #include <boost/multi_index/member.hpp>
 #include <boost/multi_index/ordered_index.hpp>
 #include <boost/multi_index/sequenced_index.hpp>
 #include <boost/multi_index_container.hpp>
 #include <cassert>
+#include <set>
 #include <unordered_map>
+#include <utility>
+#include <vector>
 
 #include "AbstractRelinker.h"
+#include "BeforeOrAfter.h"
 #include "ImageFileInfo.h"
+#include "ImageId.h"
 #include "ImageInfo.h"
+#include "ImageMetadata.h"
 #include "OrthogonalRotation.h"
+#include "PageId.h"
 #include "PageSequence.h"
+#include "PageView.h"
 #include "RelinkablePath.h"
+#include "VirtualFunction.h"
 
 ProjectPages::ProjectPages(const Qt::LayoutDirection layoutDirection) {
   initSubPagesInOrder(layoutDirection);
@@ -29,12 +41,10 @@ ProjectPages::ProjectPages(const std::vector<ImageInfo>& info, const Qt::LayoutD
   for (const ImageInfo& image : info) {
     ImageDesc imageDesc(image);
     // Enforce some rules.
-    if (imageDesc.numLogicalPages == 2) {
-      imageDesc.leftHalfRemoved = false;
-      imageDesc.rightHalfRemoved = false;
-    } else if (imageDesc.numLogicalPages != 1) {
+    if ((imageDesc.numLogicalPages != 1) && (imageDesc.numLogicalPages != 2)) {
       continue;
-    } else if (imageDesc.leftHalfRemoved && imageDesc.rightHalfRemoved) {
+    }
+    if ((imageDesc.numLogicalPages == 2) || (imageDesc.leftHalfRemoved && imageDesc.rightHalfRemoved)) {
       imageDesc.leftHalfRemoved = false;
       imageDesc.rightHalfRemoved = false;
     }
@@ -86,7 +96,7 @@ PageSequence ProjectPages::toPageSequence(const PageView view) const {
   PageSequence pages;
 
   if (view == PageView::PAGE_VIEW) {
-    QMutexLocker locker(&m_mutex);
+    const QMutexLocker locker(&m_mutex);
 
     const auto numImages = static_cast<int>(m_images.size());
     for (int i = 0; i < numImages; ++i) {
@@ -101,7 +111,7 @@ PageSequence ProjectPages::toPageSequence(const PageView view) const {
   } else {
     assert(view == PageView::IMAGE_VIEW);
 
-    QMutexLocker locker(&m_mutex);
+    const QMutexLocker locker(&m_mutex);
 
     const auto numImages = static_cast<int>(m_images.size());
     for (int i = 0; i < numImages; ++i) {
@@ -119,7 +129,7 @@ void ProjectPages::listRelinkablePaths(const VirtualFunction<void, const Relinka
   std::vector<QString> files;
 
   {
-    QMutexLocker locker(&m_mutex);
+    const QMutexLocker locker(&m_mutex);
 
     files.reserve(m_images.size());
     for (const ImageDesc& image : m_images) {
@@ -133,7 +143,7 @@ void ProjectPages::listRelinkablePaths(const VirtualFunction<void, const Relinka
 }
 
 void ProjectPages::performRelinking(const AbstractRelinker& relinker) {
-  QMutexLocker locker(&m_mutex);
+  const QMutexLocker locker(&m_mutex);
 
   for (ImageDesc& image : m_images) {
     const RelinkablePath oldPath(image.id.filePath(), RelinkablePath::RelinkablePathType::File);
@@ -146,7 +156,7 @@ void ProjectPages::setLayoutTypeFor(const ImageId& imageId, const LayoutType lay
   bool wasModified = false;
 
   {
-    QMutexLocker locker(&m_mutex);
+    const QMutexLocker locker(&m_mutex);
     setLayoutTypeForImpl(imageId, layout, &wasModified);
   }
 
@@ -159,7 +169,7 @@ void ProjectPages::setLayoutTypeForAllPages(const LayoutType layout) {
   bool wasModified = false;
 
   {
-    QMutexLocker locker(&m_mutex);
+    const QMutexLocker locker(&m_mutex);
     setLayoutTypeForAllPagesImpl(layout, &wasModified);
   }
 
@@ -172,7 +182,7 @@ void ProjectPages::autoSetLayoutTypeFor(const ImageId& imageId, const Orthogonal
   bool wasModified = false;
 
   {
-    QMutexLocker locker(&m_mutex);
+    const QMutexLocker locker(&m_mutex);
     autoSetLayoutTypeForImpl(imageId, rotation, &wasModified);
   }
 
@@ -185,7 +195,7 @@ void ProjectPages::updateImageMetadata(const ImageId& imageId, const ImageMetada
   bool wasModified = false;
 
   {
-    QMutexLocker locker(&m_mutex);
+    const QMutexLocker locker(&m_mutex);
     updateImageMetadataImpl(imageId, metadata, &wasModified);
   }
 
@@ -206,7 +216,7 @@ int ProjectPages::adviseNumberOfLogicalPages(const ImageMetadata& metadata, cons
 }
 
 int ProjectPages::numImages() const {
-  QMutexLocker locker(&m_mutex);
+  const QMutexLocker locker(&m_mutex);
   return static_cast<int>(m_images.size());
 }
 
@@ -217,7 +227,7 @@ std::vector<PageInfo> ProjectPages::insertImage(const ImageInfo& newImage,
   bool wasModified = false;
 
   {
-    QMutexLocker locker(&m_mutex);
+    const QMutexLocker locker(&m_mutex);
     return insertImageImpl(newImage, beforeOrAfter, existing, view, wasModified);
   }
 
@@ -230,7 +240,7 @@ void ProjectPages::removePages(const std::set<PageId>& pages) {
   bool wasModified = false;
 
   {
-    QMutexLocker locker(&m_mutex);
+    const QMutexLocker locker(&m_mutex);
     removePagesImpl(pages, wasModified);
   }
 
@@ -245,7 +255,7 @@ PageInfo ProjectPages::unremovePage(const PageId& pageId) {
   PageInfo pageInfo;
 
   {
-    QMutexLocker locker(&m_mutex);
+    const QMutexLocker locker(&m_mutex);
     pageInfo = unremovePageImpl(pageId, wasModified);
   }
 
@@ -256,7 +266,7 @@ PageInfo ProjectPages::unremovePage(const PageId& pageId) {
 }
 
 bool ProjectPages::validateDpis() const {
-  QMutexLocker locker(&m_mutex);
+  const QMutexLocker locker(&m_mutex);
 
   for (const ImageDesc& image : m_images) {
     if (!image.metadata.isDpiOK()) {
@@ -270,10 +280,6 @@ namespace {
 struct File {
   QString fileName;
   mutable std::vector<ImageMetadata> metadata;
-
-  explicit File(const QString& fname) : fileName(fname) {}
-
-  explicit operator ImageFileInfo() const { return ImageFileInfo(QFileInfo(fileName), metadata); }
 };
 }  // anonymous namespace
 
@@ -283,14 +289,19 @@ std::vector<ImageFileInfo> ProjectPages::toImageFileInfo() const {
   multi_index_container<File, indexed_by<ordered_unique<member<File, QString, &File::fileName>>, sequenced<>>> files;
 
   {
-    QMutexLocker locker(&m_mutex);
+    const QMutexLocker locker(&m_mutex);
 
     for (const ImageDesc& image : m_images) {
-      const File file(image.id.filePath());
+      const File file{.fileName = image.id.filePath(), .metadata = {}};
       files.insert(file).first->metadata.push_back(image.metadata);
     }
   }
-  return std::vector<ImageFileInfo>(files.get<1>().begin(), files.get<1>().end());
+  std::vector<ImageFileInfo> result;
+  result.reserve(files.size());
+  for (const File& file : files.get<1>()) {
+    result.emplace_back(QFileInfo(file.fileName), file.metadata);
+  }
+  return result;
 }
 
 void ProjectPages::updateMetadataFrom(const std::vector<ImageFileInfo>& files) {
@@ -306,7 +317,7 @@ void ProjectPages::updateMetadataFrom(const std::vector<ImageFileInfo>& files) {
     }
   }
 
-  QMutexLocker locker(&m_mutex);
+  const QMutexLocker locker(&m_mutex);
 
   for (ImageDesc& image : m_images) {
     const MetadataMap::const_iterator it(metadataMap.find(image.id));
@@ -429,12 +440,10 @@ std::vector<PageInfo> ProjectPages::insertImageImpl(const ImageInfo& newImage,
   ImageDesc imageDesc(newImage);
 
   // Enforce some rules.
-  if (imageDesc.numLogicalPages == 2) {
-    imageDesc.leftHalfRemoved = false;
-    imageDesc.rightHalfRemoved = false;
-  } else if (imageDesc.numLogicalPages != 1) {
+  if ((imageDesc.numLogicalPages != 1) && (imageDesc.numLogicalPages != 2)) {
     return logicalPages;
-  } else if (imageDesc.leftHalfRemoved && imageDesc.rightHalfRemoved) {
+  }
+  if ((imageDesc.numLogicalPages == 2) || (imageDesc.leftHalfRemoved && imageDesc.rightHalfRemoved)) {
     imageDesc.leftHalfRemoved = false;
     imageDesc.rightHalfRemoved = false;
   }
@@ -509,13 +518,13 @@ PageInfo ProjectPages::unremovePageImpl(const PageId& pageId, [[maybe_unused]] b
   }
   if (it == end) {
     // The corresponding image wasn't found.
-    return PageInfo();
+    return {};
   }
 
   ImageDesc& image = *it;
 
   if (image.numLogicalPages != 1) {
-    return PageInfo();
+    return {};
   }
 
   if ((pageId.subPage() == PageId::SubPage::LEFT_PAGE) && image.leftHalfRemoved) {
@@ -523,11 +532,11 @@ PageInfo ProjectPages::unremovePageImpl(const PageId& pageId, [[maybe_unused]] b
   } else if ((pageId.subPage() == PageId::SubPage::RIGHT_PAGE) && image.rightHalfRemoved) {
     image.rightHalfRemoved = false;
   } else {
-    return PageInfo();
+    return {};
   }
 
   image.numLogicalPages = 2;
-  return PageInfo(pageId, image.metadata, image.numLogicalPages, image.leftHalfRemoved, image.rightHalfRemoved);
+  return {pageId, image.metadata, image.numLogicalPages, image.leftHalfRemoved, image.rightHalfRemoved};
 }  // ProjectPages::unremovePageImpl
 
 /*========================= ProjectPages::ImageDesc ======================*/
@@ -539,8 +548,8 @@ ProjectPages::ImageDesc::ImageDesc(const ImageInfo& imageInfo)
       leftHalfRemoved(imageInfo.leftHalfRemoved()),
       rightHalfRemoved(imageInfo.rightHalfRemoved()) {}
 
-ProjectPages::ImageDesc::ImageDesc(const ImageId& id, const ImageMetadata& metadata, const Pages pages)
-    : id(id), metadata(metadata), leftHalfRemoved(false), rightHalfRemoved(false) {
+ProjectPages::ImageDesc::ImageDesc(ImageId id, const ImageMetadata& metadata, const Pages pages)
+    : id(std::move(id)), metadata(metadata), leftHalfRemoved(false), rightHalfRemoved(false) {
   switch (pages) {
     case Pages::ONE_PAGE:
       numLogicalPages = 1;

@@ -3,13 +3,18 @@
 
 #include "ContentMask.h"
 
+#include <imageproc/BWColor.h>
 #include <imageproc/Binarize.h>
 #include <imageproc/Dpi.h>
 #include <imageproc/GrayImage.h>
 #include <imageproc/PolygonRasterizer.h>
 #include <imageproc/Transform.h>
 
-#include <cmath>
+#include <Qt>
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
 
 #include "Despeckle.h"
 #include "ImageTransformation.h"
@@ -17,43 +22,52 @@
 
 using namespace imageproc;
 
+namespace {
+constexpr int kMaskDpi{ 150 };
+constexpr int kWolfWindowSize{ 51 };
+constexpr int kWolfLowerBound{ 50 };
+constexpr unsigned int kBitsPerWordShift{ 5U };
+constexpr unsigned int kBitsPerWordMask{ 31U };
+}  // namespace
+
 ContentMask::ContentMask(const GrayImage& grayImage, const ImageTransformation& xform, const TaskStatus& status) {
   ImageTransformation xform150dpi(xform);
-  xform150dpi.preScaleToDpi(Dpi(150, 150));
+  xform150dpi.preScaleToDpi(Dpi(kMaskDpi, kMaskDpi));
   if (xform150dpi.resultingRect().toRect().isEmpty()) {
     return;
   }
   m_originalToContentXform = xform150dpi.transform();
   m_contentToOriginalXform = m_originalToContentXform.inverted();
 
-  QImage gray150(transformToGray(static_cast<const QImage&>(grayImage), xform150dpi.transform(), xform150dpi.resultingRect().toRect(),
-                                 OutsidePixels::assumeColor(Qt::white)));
-  m_image = binarizeWolf(gray150, QSize(51, 51), 50);
+  const QImage gray150(transformToGray(static_cast<const QImage&>(grayImage), xform150dpi.transform(),
+                                       xform150dpi.resultingRect().toRect(), OutsidePixels::assumeColor(Qt::white)));
+  m_image = binarizeWolf(gray150, QSize(kWolfWindowSize, kWolfWindowSize), kWolfLowerBound);
   PolygonRasterizer::fillExcept(m_image, BWColor::WHITE, xform150dpi.resultingPreCropArea(), Qt::WindingFill);
-  Despeckle::despeckleInPlace(m_image, Dpi(150, 150), Despeckle::NORMAL, status);
+  Despeckle::despeckleInPlace(m_image, Dpi(kMaskDpi, kMaskDpi), Despeckle::Level::NORMAL, status);
 }
 
 QRect ContentMask::findContentInArea(const QRect& area) const {
   if (isNull())
-    return QRect();
+    return {};
 
-  QRect findingArea = area.intersected(m_image.rect());
+  const QRect findingArea = area.intersected(m_image.rect());
   if (findingArea.isEmpty())
-    return QRect();
+    return {};
 
   const uint32_t* imageLine = m_image.data();
   const int imageStride = m_image.wordsPerLine();
-  const uint32_t msb = uint32_t{1} << 31;
+  const uint32_t msb = uint32_t{ 1 } << kBitsPerWordMask;
 
   int top = std::numeric_limits<int>::max();
   int left = std::numeric_limits<int>::max();
   int bottom = std::numeric_limits<int>::min();
   int right = std::numeric_limits<int>::min();
 
-  imageLine += findingArea.top() * imageStride;
+  imageLine += static_cast<std::ptrdiff_t>(findingArea.top()) * imageStride;
   for (int y = findingArea.top(); y <= findingArea.bottom(); ++y) {
     for (int x = findingArea.left(); x <= findingArea.right(); ++x) {
-      if (imageLine[x >> 5] & (msb >> (x & 31))) {
+      const auto ux = static_cast<unsigned int>(x);
+      if (imageLine[ux >> kBitsPerWordShift] & (msb >> (ux & kBitsPerWordMask))) {
         top = std::min(top, y);
         left = std::min(left, x);
         bottom = std::max(bottom, y);
@@ -64,7 +78,7 @@ QRect ContentMask::findContentInArea(const QRect& area) const {
   }
 
   if (top > bottom) {
-    return QRect();
+    return {};
   }
 
   QRect foundArea = QRect(left, top, right - left + 1, bottom - top + 1);

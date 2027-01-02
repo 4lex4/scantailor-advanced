@@ -3,14 +3,20 @@
 
 #include "ContentBoxPropagator.h"
 
+#include <memory>
 #include <utility>
 
 #include "CompositeCacheDrivenTask.h"
 #include "ContentBoxCollector.h"
 #include "ImageTransformation.h"
 #include "PageSequence.h"
+#include "PageView.h"
 #include "ProjectPages.h"
 #include "filters/page_layout/Filter.h"
+
+namespace {
+constexpr int kDefaultDpi{ 300 };
+}  // namespace
 
 class ContentBoxPropagator::Collector : public ContentBoxCollector {
  public:
@@ -27,7 +33,7 @@ class ContentBoxPropagator::Collector : public ContentBoxCollector {
  private:
   ImageTransformation m_xform;
   QRectF m_contentRect;
-  bool m_collected;
+  bool m_collected{ false };
 };
 
 
@@ -53,7 +59,8 @@ void ContentBoxPropagator::propagate(const ProjectPages& pages) {
 
 /*=================== ContentBoxPropagator::Collector ====================*/
 
-ContentBoxPropagator::Collector::Collector() : m_xform(QRectF(0, 0, 1, 1), Dpi(300, 300)), m_collected(false) {}
+ContentBoxPropagator::Collector::Collector()
+    : m_xform(QRectF(0, 0, 1, 1), Dpi(kDefaultDpi, kDefaultDpi)) {}
 
 void ContentBoxPropagator::Collector::process(const ImageTransformation& xform, const QRectF& contentRect) {
   m_xform = xform;

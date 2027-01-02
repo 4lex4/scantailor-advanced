@@ -27,7 +27,7 @@ class DebugImagesImpl : public DebugImages {
            const std::function<QWidget*(const QImage&)>& imageViewFactory
            = std::function<QWidget*(const QImage&)>()) override;
 
-  bool empty() const override { return m_sequence.empty(); }
+  [[nodiscard]] bool empty() const override { return m_sequence.empty(); }
 
   /**
    * \brief Removes and returns the first item in the sequence.
@@ -44,11 +44,6 @@ class DebugImagesImpl : public DebugImages {
     AutoRemovingFile file;
     QString label;
     std::function<QWidget*(const QImage&)> imageViewFactory;
-
-    Item(AutoRemovingFile f, const QString& l, const std::function<QWidget*(const QImage&)>& imf)
-        : file(std::move(f)), label(l), imageViewFactory(imf) {}
-
-    virtual ~Item() = default;
   };
 
   std::deque<std::shared_ptr<Item>> m_sequence;

@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_CORE_COLLAPSIBLEGROUPBOX_H_
-#define SCANTAILOR_CORE_COLLAPSIBLEGROUPBOX_H_
+#pragma once
 
 
 #include <QtWidgets/QGroupBox>
@@ -23,7 +22,14 @@ class CollapsibleGroupBox : public QGroupBox {
 
   explicit CollapsibleGroupBox(const QString& title, QWidget* parent = nullptr);
 
+  CollapsibleGroupBox(const CollapsibleGroupBox&) = delete;
+  CollapsibleGroupBox& operator=(const CollapsibleGroupBox&) = delete;
+  CollapsibleGroupBox(CollapsibleGroupBox&&) = delete;
+  CollapsibleGroupBox& operator=(CollapsibleGroupBox&&) = delete;
+
   ~CollapsibleGroupBox() override;
+
+  bool eventFilter(QObject* watched, QEvent* event) override;
 
   /**
    * Returns the current collapsed state of this group box.
@@ -59,8 +65,6 @@ class CollapsibleGroupBox : public QGroupBox {
 
   void childEvent(QChildEvent* event) override;
 
-  bool eventFilter(QObject* watched, QEvent* event) override;
-
   void initialize();
 
   void loadState();
@@ -80,6 +84,3 @@ class CollapsibleGroupBox : public QGroupBox {
   int m_ignoreVisibilityEvents = 0;
   std::unordered_set<QWidget*> m_collapsedWidgets;
 };
-
-
-#endif  // SCANTAILOR_CORE_COLLAPSIBLEGROUPBOX_H_

@@ -4,8 +4,11 @@
 #include "PageId.h"
 
 #include <cassert>
+#include <utility>
 
-PageId::PageId(const ImageId& imageId, SubPage subpage) : m_imageId(imageId), m_subPage(subpage) {}
+#include "ImageId.h"
+
+PageId::PageId(ImageId imageId, SubPage subpage) : m_imageId(std::move(imageId)), m_subPage(subpage) {}
 
 QString PageId::subPageToString(const SubPage subPage) {
   const char* str = nullptr;

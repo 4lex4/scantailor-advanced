@@ -3,18 +3,32 @@
 
 #include "BlackOnWhiteEstimator.h"
 
+#include <imageproc/BWColor.h>
 #include <imageproc/Binarize.h>
+#include <imageproc/BinaryThreshold.h>
 #include <imageproc/Grayscale.h>
 #include <imageproc/Morphology.h>
 #include <imageproc/PolygonRasterizer.h>
 #include <imageproc/RasterOp.h>
 #include <imageproc/Transform.h>
 
+#include <Qt>
+#include <stdexcept>
+#include <utility>
+
 #include "DebugImages.h"
 #include "Despeckle.h"
+#include "ImageTransformation.h"
 #include "TaskStatus.h"
 
 using namespace imageproc;
+
+namespace {
+constexpr int kEstimationDpi{ 150 };
+constexpr int kTopHatKernelSize{ 13 };
+constexpr int kCloseBrickSize{ 200 };
+constexpr int kDilateBrickSize{ 30 };
+}  // namespace
 
 bool BlackOnWhiteEstimator::isBlackOnWhiteRefining(const imageproc::GrayImage& grayImage,
                                                    const ImageTransformation& xform,
@@ -23,19 +37,19 @@ bool BlackOnWhiteEstimator::isBlackOnWhiteRefining(const imageproc::GrayImage& g
   BinaryImage bw150;
   {
     ImageTransformation xform150dpi(xform);
-    xform150dpi.preScaleToDpi(Dpi(150, 150));
+    xform150dpi.preScaleToDpi(Dpi(kEstimationDpi, kEstimationDpi));
 
     if (xform150dpi.resultingRect().toRect().isEmpty()) {
       return true;
     }
 
-    QImage gray150(transformToGray(static_cast<const QImage&>(grayImage), xform150dpi.transform(), xform150dpi.resultingRect().toRect(),
-                                   OutsidePixels::assumeColor(Qt::white)));
+    const QImage gray150(transformToGray(static_cast<const QImage&>(grayImage), xform150dpi.transform(),
+                                         xform150dpi.resultingRect().toRect(), OutsidePixels::assumeColor(Qt::white)));
     bw150 = binarizeOtsu(gray150);
 
-    Despeckle::despeckleInPlace(bw150, Dpi(150, 150), Despeckle::NORMAL, status);
+    Despeckle::despeckleInPlace(bw150, Dpi(kEstimationDpi, kEstimationDpi), Despeckle::Level::NORMAL, status);
     bw150.invert();
-    Despeckle::despeckleInPlace(bw150, Dpi(150, 150), Despeckle::NORMAL, status);
+    Despeckle::despeckleInPlace(bw150, Dpi(kEstimationDpi, kEstimationDpi), Despeckle::Level::NORMAL, status);
     bw150.invert();
     if (dbg) {
       dbg->add(bw150, "bw150");
@@ -46,14 +60,14 @@ bool BlackOnWhiteEstimator::isBlackOnWhiteRefining(const imageproc::GrayImage& g
 
   BinaryImage contentMask;
   {
-    BinaryImage whiteTopHat = whiteTopHatTransform(bw150, QSize(13, 13));
-    BinaryImage blackTopHat = blackTopHatTransform(bw150, QSize(13, 13));
+    BinaryImage whiteTopHat = whiteTopHatTransform(bw150, QSize(kTopHatKernelSize, kTopHatKernelSize));
+    const BinaryImage blackTopHat = blackTopHatTransform(bw150, QSize(kTopHatKernelSize, kTopHatKernelSize));
 
-    contentMask = whiteTopHat;
+    contentMask = std::move(whiteTopHat);
     rasterOp<RopOr<RopSrc, RopDst>>(contentMask, blackTopHat);
 
-    contentMask = closeBrick(contentMask, QSize(200, 200));
-    contentMask = dilateBrick(contentMask, Brick(QSize(30, 30)));
+    contentMask = closeBrick(contentMask, QSize(kCloseBrickSize, kCloseBrickSize));
+    contentMask = dilateBrick(contentMask, Brick(QSize(kDilateBrickSize, kDilateBrickSize)));
     if (dbg) {
       dbg->add(contentMask, "content_mask");
     }

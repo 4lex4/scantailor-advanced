@@ -3,7 +3,13 @@
 
 #include "OutOfMemoryHandler.h"
 
-OutOfMemoryHandler::OutOfMemoryHandler() : m_hadOOM(false) {}
+#include <QMetaObject>
+#include <QMutexLocker>
+#include <Qt>
+#include <cstddef>
+#include <vector>
+
+OutOfMemoryHandler::OutOfMemoryHandler() = default;
 
 OutOfMemoryHandler& OutOfMemoryHandler::instance() {
   // Depending on the compiler, this may not be thread-safe.

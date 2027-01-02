@@ -2,7 +2,13 @@
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
 #include "PageRange.h"
+
 #include <algorithm>
+#include <cstddef>
+#include <iterator>
+#include <set>
+
+#include "PageId.h"
 
 std::set<PageId> PageRange::selectEveryOther(const PageId& base) const {
   std::set<PageId> selection;

@@ -3,12 +3,14 @@
 
 #include "PageOrientationPropagator.h"
 
+#include <memory>
 #include <utility>
 
 #include "CompositeCacheDrivenTask.h"
 #include "OrthogonalRotation.h"
 #include "PageOrientationCollector.h"
 #include "PageSequence.h"
+#include "PageView.h"
 #include "ProjectPages.h"
 #include "filters/page_split/Filter.h"
 
@@ -16,7 +18,7 @@ class PageOrientationPropagator::Collector : public PageOrientationCollector {
  public:
   void process(const OrthogonalRotation& orientation) override { m_orientation = orientation; }
 
-  const OrthogonalRotation& orientation() const { return m_orientation; }
+  [[nodiscard]] const OrthogonalRotation& orientation() const { return m_orientation; }
 
  private:
   OrthogonalRotation m_orientation;

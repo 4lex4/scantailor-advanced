@@ -3,11 +3,12 @@
 
 #include "EstimateBackground.h"
 
+#include <BWColor.h>
 #include <BinaryImage.h>
 #include <BitOps.h>
 #include <Connectivity.h>
 #include <GrayImage.h>
-#include <GrayRasterOp.h>
+#include <Grayscale.h>
 #include <Morphology.h>
 #include <PolygonRasterizer.h>
 #include <PolynomialLine.h>
@@ -18,29 +19,44 @@
 #include <Transform.h>
 
 #include <QDebug>
+#include <Qt>
+#include <algorithm>
+#include <cstdint>
+#include <cstring>
+#include <utility>
+#include <vector>
 
 #include "DebugImages.h"
-#include "ImageTransformation.h"
 #include "TaskStatus.h"
 
 using namespace imageproc;
 
-struct AbsoluteDifference {
-  static uint8_t transform(uint8_t src, uint8_t dst) { return static_cast<uint8_t>(std::abs(int(src) - int(dst))); }
-};
+namespace {
+constexpr uint8_t kWhiteGray{ 0xffU };
+constexpr int kOpenGrayHeight{ 20 };
+constexpr int kMaxGrayLevel{ 255 };
+constexpr int kDiffThreshold{ 10 };
+constexpr double kPicturePixelFraction{ 0.01 };
+constexpr int kDownscaledDimension{ 300 };
+constexpr int kLighteningThreshold{ 30 };
+constexpr int kSurfaceHorizontalDegree{ 8 };
+constexpr int kSurfaceVerticalDegree{ 5 };
+constexpr unsigned int kBitsPerWordShift{ 5U };
+constexpr unsigned int kBitsPerWordMask{ 31U };
+constexpr unsigned int kBitsPerWord{ 32U };
 
 /**
  * The same as seedFillGrayInPlace() with a seed of two black lines
  * at top and bottom, except here colors may only spread vertically.
  */
-static void seedFillTopBottomInPlace(GrayImage& image) {
+void seedFillTopBottomInPlace(GrayImage& image) {
   uint8_t* const data = image.data();
   const int stride = image.stride();
 
   const int width = image.width();
   const int height = image.height();
 
-  std::vector<uint8_t> seedLine(height, 0xff);
+  std::vector<uint8_t> seedLine(height, kWhiteGray);
 
   for (int x = 0; x < width; ++x) {
     uint8_t* p = data + x;
@@ -59,7 +75,7 @@ static void seedFillTopBottomInPlace(GrayImage& image) {
   }
 }
 
-static void morphologicalPreprocessingInPlace(GrayImage& image, DebugImages* dbg) {
+void morphologicalPreprocessingInPlace(GrayImage& image, DebugImages* dbg) {
   // We do morphological preprocessing with one of two methods.  The first
   // one is good for cases when the dark area is in the middle of the image,
   // touching at least one of the vertical edges and not touching the horizontal one.
@@ -72,7 +88,7 @@ static void morphologicalPreprocessingInPlace(GrayImage& image, DebugImages* dbg
 
   // This will get rid of the remnants of letters.  Note that since we know we
   // are working with at most 300x300 px images, we can just hardcode the size.
-  method1 = openGray(method1, QSize(1, 20), 0x00);
+  method1 = openGray(method1, QSize(1, kOpenGrayHeight), 0x00);
   if (dbg) {
     dbg->add(static_cast<const QImage&>(method1), "preproc_method1");
   }
@@ -87,10 +103,7 @@ static void morphologicalPreprocessingInPlace(GrayImage& image, DebugImages* dbg
   // Take the difference between two methods.
   GrayImage diff(image);
   rasterOpGeneric(diff.data(), diff.stride(), diff.size(), method1.data(), method1.stride(),
-                  [](auto& a, const auto& b)
-                  {
-                    a -= b;
-                  });
+                  [](auto& a, const auto& b) { a -= b; });
   if (dbg) {
     dbg->add(static_cast<const QImage&>(diff), "raw_diff");
   }
@@ -105,8 +118,7 @@ static void morphologicalPreprocessingInPlace(GrayImage& image, DebugImages* dbg
   // Now let's take the difference between the original difference
   // and approximated difference.
   rasterOpGeneric(diff.data(), diff.stride(), diff.size(), approximated.data(), approximated.stride(),
-                  [](auto& a, const auto& b)
-                  {
+                  [](auto& a, const auto& b) {
                     if (a > b)
                       a -= b;
                     else
@@ -124,14 +136,12 @@ static void morphologicalPreprocessingInPlace(GrayImage& image, DebugImages* dbg
 
   int sum = 0;
   GrayscaleHistogram hist(static_cast<const QImage&>(diff));
-  for (int i = 255; i > 10; --i) {
+  for (int i = kMaxGrayLevel; i > kDiffThreshold; --i) {
     sum += hist[i];
   }
 
-  // qDebug() << "% of pixels > 10: " << 100.0 * sum / (diff.width() * diff.height());
-
-  if (sum < 0.01 * (diff.width() * diff.height())) {
-    image = method1;
+  if (sum < kPicturePixelFraction * (diff.width() * diff.height())) {
+    image = std::move(method1);
     if (dbg) {
       dbg->add(static_cast<const QImage&>(image), "use_method1");
     }
@@ -142,13 +152,14 @@ static void morphologicalPreprocessingInPlace(GrayImage& image, DebugImages* dbg
     }
   }
 }  // morphologicalPreprocessingInPlace
+}  // namespace
 
 imageproc::PolynomialSurface estimateBackground(const GrayImage& input,
                                                 const QPolygonF& areaToConsider,
                                                 const TaskStatus& status,
                                                 DebugImages* dbg) {
   QSize reducedSize(input.size());
-  reducedSize.scale(300, 300, Qt::KeepAspectRatio);
+  reducedSize.scale(kDownscaledDimension, kDownscaledDimension, Qt::KeepAspectRatio);
   GrayImage background(scaleToGray(GrayImage(input), reducedSize));
   if (dbg) {
     dbg->add(static_cast<const QImage&>(background), "downscaled");
@@ -170,7 +181,8 @@ imageproc::PolynomialSurface estimateBackground(const GrayImage& input,
 
   if (!areaToConsider.isEmpty()) {
     QTransform xform;
-    xform.scale((double) reducedSize.width() / input.width(), (double) reducedSize.height() / input.height());
+    xform.scale(static_cast<double>(reducedSize.width()) / input.width(),
+                static_cast<double>(reducedSize.height()) / input.height());
     PolygonRasterizer::fillExcept(mask, BWColor::WHITE, xform.map(areaToConsider), Qt::WindingFill);
   }
 
@@ -182,24 +194,25 @@ imageproc::PolynomialSurface estimateBackground(const GrayImage& input,
   int maskStride = mask.wordsPerLine();
 
   std::vector<uint8_t> line(std::max(width, height), 0);
-  const uint32_t msb = uint32_t{1} << 31;
+  const uint32_t msb = uint32_t{ 1 } << kBitsPerWordMask;
 
   status.throwIfCancelled();
 
   // Smooth every horizontal line with a polynomial,
   // then mask pixels that became significantly lighter.
   for (int x = 0; x < width; ++x) {
-    const uint32_t mask = ~(msb >> (x & 31));
+    const auto ux = static_cast<unsigned int>(x);
+    const uint32_t pixelMask = ~(msb >> (ux & kBitsPerWordMask));
 
     const int degree = 2;
-    PolynomialLine pl(degree, bgData + x, height, bgStride);
+    const PolynomialLine pl(degree, bgData + x, height, bgStride);
     pl.output(&line[0], height, 1);
 
     const uint8_t* pBg = bgData + x;
-    uint32_t* pMask = maskData + (x >> 5);
+    uint32_t* pMask = maskData + (ux >> kBitsPerWordShift);
     for (int y = 0; y < height; ++y) {
-      if (*pBg + 30 < line[y]) {
-        *pMask &= mask;
+      if (*pBg + kLighteningThreshold < line[y]) {
+        *pMask &= pixelMask;
       }
       pBg += bgStride;
       pMask += maskStride;
@@ -213,12 +226,13 @@ imageproc::PolynomialSurface estimateBackground(const GrayImage& input,
   uint32_t* maskLine = maskData;
   for (int y = 0; y < height; ++y) {
     const int degree = 4;
-    PolynomialLine pl(degree, bgLine, width, 1);
+    const PolynomialLine pl(degree, bgLine, width, 1);
     pl.output(&line[0], width, 1);
 
     for (int x = 0; x < width; ++x) {
-      if (bgLine[x] + 30 < line[x]) {
-        maskLine[x >> 5] &= ~(msb >> (x & 31));
+      if (bgLine[x] + kLighteningThreshold < line[x]) {
+        const auto ux = static_cast<unsigned int>(x);
+        maskLine[ux >> kBitsPerWordShift] &= ~(msb >> (ux & kBitsPerWordMask));
       }
     }
 
@@ -244,12 +258,13 @@ imageproc::PolynomialSurface estimateBackground(const GrayImage& input,
   maskStride = mask.wordsPerLine();
   // Check each horizontal line.  If it's mostly
   // white (ignored), then make it completely white.
-  const int lastWordIdx = (width - 1) >> 5;
-  const uint32_t lastWordMask = ~uint32_t{0} << (32 - width - (lastWordIdx << 5));
+  const auto uWidth = static_cast<unsigned int>(width);
+  const unsigned int lastWordIdx = (uWidth - 1U) >> kBitsPerWordShift;
+  const uint32_t lastWordMask = ~uint32_t{ 0 } << (kBitsPerWord - uWidth - (lastWordIdx << kBitsPerWordShift));
   maskLine = maskData;
   for (int y = 0; y < height; ++y, maskLine += maskStride) {
     int blackCount = 0;
-    int i = 0;
+    unsigned int i = 0;
 
     // Complete words.
     for (; i < lastWordIdx; ++i) {
@@ -260,7 +275,7 @@ imageproc::PolynomialSurface estimateBackground(const GrayImage& input,
     blackCount += countNonZeroBits(maskLine[i] & lastWordMask);
 
     if (blackCount < width / 4) {
-      memset(maskLine, 0, (lastWordIdx + 1) * sizeof(*maskLine));
+      std::memset(maskLine, 0, (lastWordIdx + 1U) * sizeof(*maskLine));
     }
   }
 
@@ -268,11 +283,12 @@ imageproc::PolynomialSurface estimateBackground(const GrayImage& input,
   // Check each vertical line.  If it's mostly
   // white (ignored), then make it completely white.
   for (int x = 0; x < width; ++x) {
-    const uint32_t mask = msb >> (x & 31);
-    uint32_t* pMask = maskData + (x >> 5);
+    const auto ux = static_cast<unsigned int>(x);
+    const uint32_t pixelMask = msb >> (ux & kBitsPerWordMask);
+    uint32_t* pMask = maskData + (ux >> kBitsPerWordShift);
     int blackCount = 0;
     for (int y = 0; y < height; ++y) {
-      if (*pMask & mask) {
+      if (*pMask & pixelMask) {
         ++blackCount;
       }
       pMask += maskStride;
@@ -280,7 +296,7 @@ imageproc::PolynomialSurface estimateBackground(const GrayImage& input,
     if (blackCount < height / 4) {
       for (int y = height - 1; y >= 0; --y) {
         pMask -= maskStride;
-        *pMask &= ~mask;
+        *pMask &= ~pixelMask;
       }
     }
   }
@@ -290,5 +306,5 @@ imageproc::PolynomialSurface estimateBackground(const GrayImage& input,
   }
 
   status.throwIfCancelled();
-  return PolynomialSurface(8, 5, background, mask);
+  return { kSurfaceHorizontalDegree, kSurfaceVerticalDegree, background, mask };
 }  // estimateBackground

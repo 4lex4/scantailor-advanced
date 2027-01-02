@@ -18,7 +18,7 @@ class OutputFileNameGenerator {
   OutputFileNameGenerator();
 
   OutputFileNameGenerator(std::shared_ptr<FileNameDisambiguator> disambiguator,
-                          const QString& outDir,
+                          QString outDir,
                           Qt::LayoutDirection layoutDirection);
 
   void performRelinking(const AbstractRelinker& relinker);

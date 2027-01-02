@@ -3,11 +3,16 @@
 
 #include "SmartFilenameOrdering.h"
 
+#include <QChar>
 #include <QFileInfo>
+
+namespace {
+constexpr unsigned long kDecimalBase{ 10 };
+}  // namespace
 
 bool SmartFilenameOrdering::operator()(const QFileInfo& lhs, const QFileInfo& rhs) const {
   // First compare directories.
-  if (int comp = lhs.absolutePath().compare(rhs.absolutePath())) {
+  if (const int comp = lhs.absolutePath().compare(rhs.absolutePath())) {
     return comp < 0;
   }
 
@@ -25,18 +30,18 @@ bool SmartFilenameOrdering::operator()(const QFileInfo& lhs, const QFileInfo& rh
 
     if (lhsIsDigit && rhsIsDigit) {
       unsigned long lhsNumber = 0;
-      do {
-        lhsNumber = lhsNumber * 10 + lhsPtr->digitValue();
+      while (lhsPtr->isDigit()) {
+        lhsNumber = lhsNumber * kDecimalBase + lhsPtr->digitValue();
         ++lhsPtr;
         // Note: isDigit() implies !isNull()
-      } while (lhsPtr->isDigit());
+      }
 
       unsigned long rhsNumber = 0;
-      do {
-        rhsNumber = rhsNumber * 10 + rhsPtr->digitValue();
+      while (rhsPtr->isDigit()) {
+        rhsNumber = rhsNumber * kDecimalBase + rhsPtr->digitValue();
         ++rhsPtr;
         // Note: isDigit() implies !isNull()
-      } while (rhsPtr->isDigit());
+      }
 
       if (lhsNumber != rhsNumber) {
         return lhsNumber < rhsNumber;

@@ -11,6 +11,13 @@
 #include <QTransform>
 #include <cassert>
 
+namespace {
+constexpr int kQuarterTurnDegrees{ 90 };
+constexpr int kHalfTurnDegrees{ 180 };
+constexpr int kThreeQuarterTurnDegrees{ 270 };
+constexpr int kFullTurnDegrees{ 360 };
+}  // namespace
+
 OrthogonalRotation::OrthogonalRotation() : m_degrees(0) {}
 
 OrthogonalRotation::OrthogonalRotation(const QDomElement& el) : m_degrees(el.attribute("degrees").toInt()) {}
@@ -20,22 +27,22 @@ int OrthogonalRotation::toDegrees() const {
 }
 
 void OrthogonalRotation::nextClockwiseDirection() {
-  m_degrees += 90;
-  if (m_degrees == 360) {
+  m_degrees += kQuarterTurnDegrees;
+  if (m_degrees == kFullTurnDegrees) {
     m_degrees = 0;
   }
 }
 
 void OrthogonalRotation::prevClockwiseDirection() {
-  m_degrees -= 90;
-  if (m_degrees == -90) {
-    m_degrees = 270;
+  m_degrees -= kQuarterTurnDegrees;
+  if (m_degrees == -kQuarterTurnDegrees) {
+    m_degrees = kThreeQuarterTurnDegrees;
   }
 }
 
 QSize OrthogonalRotation::rotate(const QSize& dimensions) const {
-  if ((m_degrees == 90) || (m_degrees == 270)) {
-    return QSize(dimensions.height(), dimensions.width());
+  if ((m_degrees == kQuarterTurnDegrees) || (m_degrees == kThreeQuarterTurnDegrees)) {
+    return { dimensions.height(), dimensions.width() };
   } else {
     return dimensions;
   }
@@ -46,8 +53,8 @@ QSize OrthogonalRotation::unrotate(const QSize& dimensions) const {
 }
 
 QSizeF OrthogonalRotation::rotate(const QSizeF& dimensions) const {
-  if ((m_degrees == 90) || (m_degrees == 270)) {
-    return QSizeF(dimensions.height(), dimensions.width());
+  if ((m_degrees == kQuarterTurnDegrees) || (m_degrees == kThreeQuarterTurnDegrees)) {
+    return { dimensions.height(), dimensions.width() };
   } else {
     return dimensions;
   }
@@ -64,15 +71,15 @@ QPointF OrthogonalRotation::rotate(const QPointF& point, const double xmax, cons
     case 0:
       rotated = point;
       break;
-    case 90:
+    case kQuarterTurnDegrees:
       rotated.setX(ymax - point.y());
       rotated.setY(point.x());
       break;
-    case 180:
+    case kHalfTurnDegrees:
       rotated.setX(xmax - point.x());
       rotated.setY(ymax - point.y());
       break;
-    case 270:
+    case kThreeQuarterTurnDegrees:
       rotated.setX(point.y());
       rotated.setY(xmax - point.x());
       break;
@@ -89,15 +96,15 @@ QPointF OrthogonalRotation::unrotate(const QPointF& point, const double xmax, co
     case 0:
       unrotated = point;
       break;
-    case 90:
+    case kQuarterTurnDegrees:
       unrotated.setX(point.y());
       unrotated.setY(xmax - point.x());
       break;
-    case 180:
+    case kHalfTurnDegrees:
       unrotated.setX(xmax - point.x());
       unrotated.setY(ymax - point.y());
       break;
-    case 270:
+    case kThreeQuarterTurnDegrees:
       unrotated.setX(ymax - point.y());
       unrotated.setY(point.x());
       break;
@@ -113,13 +120,13 @@ QTransform OrthogonalRotation::transform(const QSizeF& dimensions) const {
   switch (m_degrees) {
     case 0:
       return t;
-    case 90:
+    case kQuarterTurnDegrees:
       t.translate(dimensions.height(), 0);
       break;
-    case 180:
+    case kHalfTurnDegrees:
       t.translate(dimensions.width(), dimensions.height());
       break;
-    case 270:
+    case kThreeQuarterTurnDegrees:
       t.translate(0, dimensions.width());
       break;
     default:

@@ -1,14 +1,11 @@
 /* This file is a template for config.h, for use with CMake. */
 
-#ifndef SCANTAILOR_CONFIG_H_
-#define SCANTAILOR_CONFIG_H_
+#pragma once
 
-#define TRANSLATION_DIRS "@TRANSLATION_DIRS@"
-#define PLUGIN_DIRS "@PLUGIN_DIRS@"
+inline constexpr const char* TRANSLATION_DIRS{ "@TRANSLATION_DIRS@" };
+inline constexpr const char* PLUGIN_DIRS{ "@PLUGIN_DIRS@" };
 
-#define PORTABLE_CONFIG_DIR "@PORTABLE_CONFIG_DIR@"
+inline constexpr const char* PORTABLE_CONFIG_DIR{ "@PORTABLE_CONFIG_DIR@" };
 #define ENABLE_DEBUG_FEATURES
-#define APPLICATION_NAME "@APPLICATION_NAME@"
-#define ORGANIZATION_NAME APPLICATION_NAME
-
-#endif
+inline constexpr const char* APPLICATION_NAME{ "@APPLICATION_NAME@" };
+inline constexpr const char* ORGANIZATION_NAME{ APPLICATION_NAME };

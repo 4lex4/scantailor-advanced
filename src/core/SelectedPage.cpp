@@ -3,6 +3,9 @@
 
 #include "SelectedPage.h"
 
+#include "PageId.h"
+#include "PageView.h"
+
 SelectedPage::SelectedPage(const PageId& pageId, PageView view) {
   set(pageId, view);
 }

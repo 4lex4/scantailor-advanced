@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_DESKEW_PARAMS_H_
-#define SCANTAILOR_DESKEW_PARAMS_H_
+#pragma once
 
 #include <QString>
 #include <algorithm>
@@ -25,11 +24,11 @@ class Params {
 
   ~Params();
 
-  double deskewAngle() const;
+  [[nodiscard]] double deskewAngle() const;
 
-  const Dependencies& dependencies() const;
+  [[nodiscard]] const Dependencies& dependencies() const;
 
-  AutoManualMode mode() const;
+  [[nodiscard]] AutoManualMode mode() const;
 
   QDomElement toXml(QDomDocument& doc, const QString& name) const;
 
@@ -52,5 +51,3 @@ inline AutoManualMode Params::mode() const {
   return m_mode;
 }
 }  // namespace deskew
-
-#endif  // ifndef SCANTAILOR_DESKEW_PARAMS_H_

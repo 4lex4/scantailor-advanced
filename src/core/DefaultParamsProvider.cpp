@@ -4,6 +4,8 @@
 #include "DefaultParamsProvider.h"
 
 #include <cassert>
+#include <memory>
+#include <utility>
 
 #include "ApplicationSettings.h"
 #include "DefaultParams.h"
@@ -11,7 +13,7 @@
 
 DefaultParamsProvider::DefaultParamsProvider() {
   ApplicationSettings& settings = ApplicationSettings::getInstance();
-  DefaultParamsProfileManager defaultParamsProfileManager;
+  const DefaultParamsProfileManager defaultParamsProfileManager;
 
   const QString profile = settings.getCurrentProfile();
   if (profile == "Default") {

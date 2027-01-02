@@ -31,7 +31,7 @@ class PageId {
    *       to be able to use lower_bound() to find the first page with
    *       a matching image id.
    */
-  explicit PageId(const ImageId& imageId, SubPage subpage = SubPage::SINGLE_PAGE);
+  explicit PageId(ImageId imageId, SubPage subpage = SubPage::SINGLE_PAGE);
 
   [[nodiscard]] bool isNull() const { return m_imageId.isNull(); }
 
@@ -74,8 +74,7 @@ struct hash<PageId::SubPage>
 template <>
 struct hash<PageId> {
   size_t operator()(const PageId& pageId) const noexcept {
-    // NOLINTNEXTLINE(bugprone-signed-bitwise)
-    return (hash<ImageId>()(pageId.imageId()) ^ hash<PageId::SubPage>()(pageId.subPage()) << 1u);
+    return (hash<ImageId>()(pageId.imageId()) ^ (hash<PageId::SubPage>()(pageId.subPage()) << 1U));
   }
 };
 }  // namespace std

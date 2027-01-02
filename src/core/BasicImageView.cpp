@@ -3,9 +3,13 @@
 
 #include "BasicImageView.h"
 
+#include <QRectF>
+
 #include "Dpm.h"
+#include "ImagePixmapUnion.h"
 #include "ImagePresentation.h"
-#include "ImageTransformation.h"
+#include "ImageViewBase.h"
+#include "Margins.h"
 
 BasicImageView::BasicImageView(const QImage& image, const ImagePixmapUnion& downscaledImage, const Margins& margins)
     : ImageViewBase(image, downscaledImage, ImagePresentation(QTransform(), QRectF(image.rect())), margins),

@@ -5,10 +5,23 @@
 
 #include <config.h>
 
+#include <QApplication>
+#include <QChar>
+#include <QCoreApplication>
 #include <QDir>
 #include <QDirIterator>
+#include <QEvent>
 #include <QFontDatabase>
+#include <QList>
+#include <QObject>
+#include <QString>
 #include <QTemporaryDir>
+#include <Qt>
+#include <algorithm>
+#include <iterator>
+#include <list>
+#include <new>
+#include <utility>
 
 #include "OutOfMemoryHandler.h"
 
@@ -33,7 +46,7 @@ void Application::installLanguage(const QString& locale) {
   }
 
   if (m_translationsMap.find(locale) != m_translationsMap.end()) {
-    bool loaded = m_translator.load(m_translationsMap[locale]);
+    const bool loaded = m_translator.load(m_translationsMap[locale]);
 
     QCoreApplication::removeTranslator(&m_translator);
     QCoreApplication::installTranslator(&m_translator);
@@ -51,20 +64,20 @@ const QString& Application::getCurrentLocale() const {
 }
 
 std::list<QString> Application::getLanguagesList() const {
-  std::list<QString> list{"en"};
-  std::transform(m_translationsMap.begin(), m_translationsMap.end(), std::back_inserter(list),
-                 [](const std::pair<QString, QString>& val) { return val.first; });
+  std::list<QString> list{ "en" };
+  std::ranges::transform(m_translationsMap, std::back_inserter(list),
+                         [](const std::pair<const QString, QString>& val) { return val.first; });
   return list;
 }
 
 void Application::initTranslations() {
-  const QStringList translationDirs(QString::fromUtf8(TRANSLATION_DIRS).split(QChar(':'), Qt::SkipEmptyParts));
+  const QList<QString> translationDirs(QString::fromUtf8(TRANSLATION_DIRS).split(QChar(':'), Qt::SkipEmptyParts));
 
-  const QStringList languageFileFilter("scantailor_*.qm");
+  const QList<QString> languageFileFilter{ "scantailor_*.qm" };
   for (const QString& path : translationDirs) {
-    QDir dir = (QDir::isAbsolutePath(path)) ? QDir(path) : QDir::cleanPath(applicationDirPath() + '/' + path);
+    const QDir dir = (QDir::isAbsolutePath(path)) ? QDir(path) : QDir::cleanPath(applicationDirPath() + '/' + path);
     if (dir.exists()) {
-      QStringList translationFileNames = QDir(dir.path()).entryList(languageFileFilter);
+      const QList<QString> translationFileNames = QDir(dir.path()).entryList(languageFileFilter);
       for (const QString& fileName : translationFileNames) {
         QString locale(fileName);
         locale.truncate(locale.lastIndexOf('.'));

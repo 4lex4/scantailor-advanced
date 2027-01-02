@@ -5,6 +5,9 @@
 
 #include <SlicedHistogram.h>
 
+#include "Span.h"
+#include "VirtualFunction.h"
+
 using namespace imageproc;
 
 void ContentSpanFinder::findImpl(const SlicedHistogram& histogram,

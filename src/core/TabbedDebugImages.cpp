@@ -3,11 +3,14 @@
 
 #include "TabbedDebugImages.h"
 
+#include <QTabWidget>
+#include <QWidget>
+
 #include "DebugImageView.h"
 
 TabbedDebugImages::TabbedDebugImages(QWidget* parent) : QTabWidget(parent) {
   setDocumentMode(true);
-  connect(this, SIGNAL(currentChanged(int)), SLOT(currentTabChanged(int)));
+  connect(this, &QTabWidget::currentChanged, this, &TabbedDebugImages::currentTabChanged);
 }
 
 void TabbedDebugImages::currentTabChanged(const int idx) {
@@ -21,7 +24,7 @@ void TabbedDebugImages::currentTabChanged(const int idx) {
 
 void TabbedDebugImages::removeExcessLiveViews() {
   auto remaining = static_cast<int>(m_liveViews.size());
-  for (; remaining > MAX_LIVE_VIEWS; --remaining) {
+  for (; remaining > kMaxLiveViews; --remaining) {
     m_liveViews.front().setLive(false);
     m_liveViews.erase(m_liveViews.begin());
   }

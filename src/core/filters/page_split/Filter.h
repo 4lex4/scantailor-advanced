@@ -31,8 +31,6 @@ class Task;
 class CacheDrivenTask;
 class Settings;
 
-class Params;
-
 class Filter : public AbstractFilter, private NonCopyable {
   Q_DECLARE_TR_FUNCTIONS(page_split::Filter)
  public:

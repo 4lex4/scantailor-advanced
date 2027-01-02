@@ -10,6 +10,7 @@
 
 class QShortcut;
 
+// NOLINTNEXTLINE(misc-multiple-inheritance)
 class ZoneEditorBase : public ImageViewBase, protected InteractionHandler {
  public:
   ZoneEditorBase(const QImage& image,

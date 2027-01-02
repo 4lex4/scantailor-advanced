@@ -22,9 +22,9 @@ class ColorSchemeManager : private NonCopyable {
 
   void setColorScheme(const ColorScheme& colorScheme);
 
-  QBrush getColorParam(const QString& colorParam, const QBrush& defaultBrush) const;
+  [[nodiscard]] QBrush getColorParam(const QString& colorParam, const QBrush& defaultBrush) const;
 
-  QColor getColorParam(const QString& colorParam, const QColor& defaultColor) const;
+  [[nodiscard]] QColor getColorParam(const QString& colorParam, const QColor& defaultColor) const;
 
  private:
   std::unique_ptr<ColorScheme::ColorParams> m_colorParams;

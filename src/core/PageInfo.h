@@ -11,7 +11,7 @@ class PageInfo {
  public:
   PageInfo();
 
-  PageInfo(const PageId& pageId,
+  PageInfo(PageId pageId,
            const ImageMetadata& metadata,
            int imageSubPages,
            bool leftHalfRemoved,

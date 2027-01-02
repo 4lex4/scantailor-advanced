@@ -4,12 +4,22 @@
 #include "LightColorScheme.h"
 
 #include <QFile>
+#include <QIODevice>
+#include <QPalette>
+#include <QString>
 #include <QStyle>
 #include <QStyleFactory>
+#include <Qt>
 
+#include "ColorScheme.h"
 #include "Utils.h"
 
 using namespace core;
+
+namespace {
+constexpr double kBaseFontSizePx{ 16.0 };
+constexpr int kEmPrecision{ 4 };
+}  // namespace
 
 LightColorScheme::LightColorScheme() {
   loadPalette();
@@ -72,7 +82,7 @@ void LightColorScheme::loadStyleSheet() {
     styleSheetFile.close();
   }
 
-  m_styleSheet = Utils::qssConvertPxToEm(m_styleSheet, 16, 4);
+  m_styleSheet = Utils::qssConvertPxToEm(m_styleSheet, kBaseFontSizePx, kEmPrecision);
 }
 
 void LightColorScheme::loadColorParams() {

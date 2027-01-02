@@ -3,13 +3,25 @@
 
 #include "DefaultParamsProfileManager.h"
 
-#include <config.h>
-
-#include <QtGui/QtGui>
+#include <QApplication>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QList>
+#include <QStandardPaths>
+#include <QTextStream>
 #include <QtXml/QDomDocument>
+#include <list>
+#include <memory>
+#include <utility>
 
 #include "Application.h"
+#include "AutoManualMode.h"
 #include "DefaultParams.h"
+#include "filters/output/ColorCommonOptions.h"
+#include "filters/output/ColorParams.h"
+#include "filters/page_layout/Alignment.h"
+#include "filters/page_split/LayoutType.h"
 #include "version.h"
 
 using namespace page_split;
@@ -17,22 +29,22 @@ using namespace output;
 using namespace page_layout;
 
 DefaultParamsProfileManager::DefaultParamsProfileManager() {
-  auto* app = static_cast<Application*>(qApp);
-  if (app->isPortableVersion()) {
+  const auto* app = dynamic_cast<const Application*>(qApp);
+  if (app && app->isPortableVersion()) {
     m_path = app->getPortableConfigPath() + "/profiles";
   } else {
     m_path = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/profiles";
   }
 }
 
-DefaultParamsProfileManager::DefaultParamsProfileManager(const QString& path) : m_path(path) {}
+DefaultParamsProfileManager::DefaultParamsProfileManager(QString path) : m_path(std::move(path)) {}
 
 std::list<QString> DefaultParamsProfileManager::getProfileList() const {
   std::list<QString> profileList;
 
-  QDir dir(m_path);
+  const QDir dir(m_path);
   if (dir.exists()) {
-    QList<QFileInfo> fileInfoList = dir.entryInfoList();
+    const QList<QFileInfo> fileInfoList = dir.entryInfoList();
     for (const QFileInfo& fileInfo : fileInfoList) {
       if (fileInfo.isFile() && ((fileInfo.suffix() == "stp") || (fileInfo.suffix() == "xml"))) {
         profileList.push_back(fileInfo.completeBaseName());
@@ -43,13 +55,13 @@ std::list<QString> DefaultParamsProfileManager::getProfileList() const {
 }
 
 std::unique_ptr<DefaultParams> DefaultParamsProfileManager::readProfile(const QString& name, LoadStatus* status) const {
-  QDir dir(m_path);
+  const QDir dir(m_path);
   QFileInfo profile(dir.absoluteFilePath(name + ".stp"));
   if (!profile.exists()) {
     profile = QFileInfo(dir.absoluteFilePath(name + ".xml"));
     if (!profile.exists()) {
       if (status) {
-        *status = IO_ERROR;
+        *status = LoadStatus::IO_ERROR;
       }
       return nullptr;
     }
@@ -58,7 +70,7 @@ std::unique_ptr<DefaultParams> DefaultParamsProfileManager::readProfile(const QS
   QFile profileFile(profile.filePath());
   if (!profileFile.open(QIODevice::ReadOnly)) {
     if (status) {
-      *status = IO_ERROR;
+      *status = LoadStatus::IO_ERROR;
     }
     return nullptr;
   }
@@ -66,7 +78,7 @@ std::unique_ptr<DefaultParams> DefaultParamsProfileManager::readProfile(const QS
   QDomDocument doc;
   if (!doc.setContent(&profileFile)) {
     if (status) {
-      *status = IO_ERROR;
+      *status = LoadStatus::IO_ERROR;
     }
     return nullptr;
   }
@@ -77,14 +89,14 @@ std::unique_ptr<DefaultParams> DefaultParamsProfileManager::readProfile(const QS
   const QString version = profileElement.attribute("version");
   if (version.isNull() || (version.toInt() != PROJECT_VERSION)) {
     if (status) {
-      *status = INCOMPATIBLE_VERSION_ERROR;
+      *status = LoadStatus::INCOMPATIBLE_VERSION_ERROR;
     }
     return nullptr;
   }
   const QDomElement defaultParamsElement(profileElement.namedItem("default-params").toElement());
 
   if (status) {
-    *status = SUCCESS;
+    *status = LoadStatus::SUCCESS;
   }
   return std::make_unique<DefaultParams>(defaultParamsElement);
 }
@@ -96,7 +108,7 @@ bool DefaultParamsProfileManager::writeProfile(const DefaultParams& params, cons
   rootElement.setAttribute("version", PROJECT_VERSION);
   rootElement.appendChild(params.toXml(doc, "default-params"));
 
-  QDir dir(m_path);
+  const QDir dir(m_path);
   if (!dir.exists()) {
     dir.mkpath(".");
   }
@@ -146,7 +158,7 @@ std::unique_ptr<DefaultParams> DefaultParamsProfileManager::createSourceProfile(
 }
 
 bool DefaultParamsProfileManager::deleteProfile(const QString& name) const {
-  QDir dir(m_path);
+  const QDir dir(m_path);
   QFileInfo profile(dir.absoluteFilePath(name + ".stp"));
   if (!profile.exists()) {
     profile = QFileInfo(dir.absoluteFilePath(name + ".xml"));

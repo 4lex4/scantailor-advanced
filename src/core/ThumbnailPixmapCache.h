@@ -133,7 +133,7 @@ class ThumbnailPixmapCache : private NonCopyable {
   void recreateThumbnail(const ImageId& imageId, const QImage& image);
 
  private:
-  class Item;
+  struct Item;
   class Impl;
 
   std::unique_ptr<Impl> m_impl;

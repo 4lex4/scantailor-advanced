@@ -65,6 +65,16 @@ void seedFillSingleLine(SpreadOp spreadOp,
   }
 }
 
+constexpr unsigned int kBitsPerWordShift{ 5U };
+constexpr unsigned int kBitsPerWordMask{ 31U };
+
+inline void clearInQueueBit(uint32_t* inQueueLine, const int x) {
+  const auto ux = static_cast<unsigned int>(x);
+  uint32_t& inQueueWord = inQueueLine[ux >> kBitsPerWordShift];
+  const uint32_t inQueueMask = (uint32_t{ 1 } << kBitsPerWordMask) >> (ux & kBitsPerWordMask);
+  inQueueWord &= ~inQueueMask;
+}
+
 template <typename T, typename SpreadOp, typename MaskOp>
 inline void processNeighbor(SpreadOp spreadOp,
                             MaskOp maskOp,
@@ -81,11 +91,9 @@ inline void processNeighbor(SpreadOp spreadOp,
     *neighbor = newVal;
     const int x = basePos.x + xDelta;
     const int y = basePos.y + yDelta;
-    constexpr unsigned int kBitsPerWordShift{5U};
-    constexpr unsigned int kBitsPerWordMask{31U};
     const auto ux = static_cast<unsigned int>(x);
     uint32_t& inQueueWord = inQueueLine[ux >> kBitsPerWordShift];
-    const uint32_t inQueueMask = (uint32_t{1} << kBitsPerWordMask) >> (ux & kBitsPerWordMask);
+    const uint32_t inQueueMask = (uint32_t{ 1 } << kBitsPerWordMask) >> (ux & kBitsPerWordMask);
     if (!(inQueueWord & inQueueMask)) {  // If not already in the queue.
       queue.push(Position<T>(neighbor, neighborMask, x, y));
       inQueueWord |= inQueueMask;  // Mark as already in the queue.
@@ -111,6 +119,7 @@ void spread4(SpreadOp spreadOp,
     const HTransition ht(hTransitions[pos.x]);
     const VTransition vt(vTransitions[pos.y]);
     uint32_t* const inQueueLine = inQueueData + static_cast<std::ptrdiff_t>(inQueueStride) * pos.y;
+    clearInQueueBit(inQueueLine, pos.x);
     const int northSeedOffset = (vt.northDelta != 0) ? -seedStride : 0;
     const int northMaskOffset = (vt.northDelta != 0) ? -maskStride : 0;
     const int northQueueOffset = (vt.northDelta != 0) ? -inQueueStride : 0;
@@ -160,6 +169,7 @@ void spread8(SpreadOp spreadOp,
     const HTransition ht(hTransitions[pos.x]);
     const VTransition vt(vTransitions[pos.y]);
     uint32_t* const inQueueLine = inQueueData + static_cast<std::ptrdiff_t>(inQueueStride) * pos.y;
+    clearInQueueBit(inQueueLine, pos.x);
     const int northSeedOffset = (vt.northDelta != 0) ? -seedStride : 0;
     const int northMaskOffset = (vt.northDelta != 0) ? -maskStride : 0;
     const int northQueueOffset = (vt.northDelta != 0) ? -inQueueStride : 0;

@@ -4,12 +4,21 @@
 #include "DarkColorScheme.h"
 
 #include <QFile>
+#include <QIODevice>
+#include <QPalette>
+#include <QString>
 #include <QStyle>
 #include <QStyleFactory>
 
+#include "ColorScheme.h"
 #include "Utils.h"
 
 using namespace core;
+
+namespace {
+constexpr double kBaseFontSizePx{ 16.0 };
+constexpr int kEmPrecision{ 4 };
+}  // namespace
 
 DarkColorScheme::DarkColorScheme() {
   loadPalette();
@@ -72,7 +81,7 @@ void DarkColorScheme::loadStyleSheet() {
     styleSheetFile.close();
   }
 
-  m_styleSheet = Utils::qssConvertPxToEm(m_styleSheet, 16, 4);
+  m_styleSheet = Utils::qssConvertPxToEm(m_styleSheet, kBaseFontSizePx, kEmPrecision);
 }
 
 void DarkColorScheme::loadColorParams() {

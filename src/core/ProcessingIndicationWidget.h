@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_CORE_PROCESSINGINDICATIONWIDGET_H_
-#define SCANTAILOR_CORE_PROCESSINGINDICATIONWIDGET_H_
+#pragma once
 
 #include <QColor>
 #include <QWidget>
@@ -36,15 +35,12 @@ class ProcessingIndicationWidget : public QWidget {
   void timerEvent(QTimerEvent* event) override;
 
  private:
-  QRect animationRect() const;
+  [[nodiscard]] QRect animationRect() const;
 
   BubbleAnimation m_animation;
   QColor m_headColor;
   QColor m_tailColor;
-  double m_distinction;
+  double m_distinction{1.0};
   double m_distinctionDelta;
-  int m_timerId;
+  int m_timerId{0};
 };
-
-
-#endif  // ifndef SCANTAILOR_CORE_PROCESSINGINDICATIONWIDGET_H_

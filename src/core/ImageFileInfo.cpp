@@ -3,6 +3,10 @@
 
 #include "ImageFileInfo.h"
 
+#include <algorithm>
+
+#include "ImageMetadata.h"
+
 bool ImageFileInfo::isDpiOK() const {
   return std::ranges::all_of(m_imageInfo, &ImageMetadata::isDpiOK);
 }

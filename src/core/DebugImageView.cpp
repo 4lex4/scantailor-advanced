@@ -4,10 +4,15 @@
 #include "DebugImageView.h"
 
 #include <QPointer>
+#include <QStackedWidget>
+#include <QString>
+#include <QWidget>
+#include <functional>
 #include <memory>
 #include <utility>
 
 #include "AbstractCommand.h"
+#include "AutoRemovingFile.h"
 #include "BackgroundExecutor.h"
 #include "BasicImageView.h"
 #include "ImageViewBase.h"
@@ -15,7 +20,8 @@
 
 class DebugImageView::ImageLoadResult : public AbstractCommand<void> {
  public:
-  ImageLoadResult(QPointer<DebugImageView> owner, const QImage& image) : m_owner(std::move(owner)), m_image(image) {}
+  ImageLoadResult(QPointer<DebugImageView> owner, QImage image)
+      : m_owner(std::move(owner)), m_image(std::move(image)) {}
 
   // This method is called from the main thread.
   void operator()() override {
@@ -32,10 +38,10 @@ class DebugImageView::ImageLoadResult : public AbstractCommand<void> {
 
 class DebugImageView::ImageLoader : public AbstractCommand<BackgroundExecutor::TaskResultPtr> {
  public:
-  ImageLoader(DebugImageView* owner, const QString& filePath) : m_owner(owner), m_filePath(filePath) {}
+  ImageLoader(DebugImageView* owner, QString filePath) : m_owner(owner), m_filePath(std::move(filePath)) {}
 
   BackgroundExecutor::TaskResultPtr operator()() override {
-    QImage image(m_filePath);
+    const QImage image(m_filePath);
     return std::make_shared<ImageLoadResult>(m_owner, image);
   }
 
@@ -51,8 +57,7 @@ DebugImageView::DebugImageView(AutoRemovingFile file,
     : QStackedWidget(parent),
       m_file(std::move(file)),
       m_imageViewFactory(imageViewFactory),
-      m_placeholderWidget(new ProcessingIndicationWidget(this)),
-      m_isLive(false) {
+      m_placeholderWidget(new ProcessingIndicationWidget(this)) {
   addWidget(m_placeholderWidget);
 }
 
@@ -63,7 +68,7 @@ void DebugImageView::setLive(const bool live) {
     if (QWidget* wgt = currentWidget()) {
       if (wgt != m_placeholderWidget) {
         removeWidget(wgt);
-        delete wgt;
+        wgt->deleteLater();
       }
     }
   }

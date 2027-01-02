@@ -7,10 +7,16 @@
 #include <QFileInfo>
 #include <QMutex>
 #include <boost/multi_index/composite_key.hpp>
+#include <boost/multi_index/indexed_by.hpp>
 #include <boost/multi_index/member.hpp>
 #include <boost/multi_index/ordered_index.hpp>
 #include <boost/multi_index/sequenced_index.hpp>
+#include <boost/multi_index/tag.hpp>
 #include <boost/multi_index_container.hpp>
+#include <boost/tuple/tuple.hpp>
+#include <functional>
+#include <memory>
+#include <utility>
 
 #include "AbstractRelinker.h"
 #include "RelinkablePath.h"
@@ -43,11 +49,12 @@ class FileNameDisambiguator::Impl {
     QString filePath;
     QString fileName;
     int label;
-
-    Item(const QString& filePath, int lbl);
-
-    Item(const QString& filePath, const QString& fileName, int lbl);
   };
+
+  static Item makeItem(QString filePath, int label) {
+    QString fileName(QFileInfo(filePath).fileName());
+    return { .filePath = std::move(filePath), .fileName = std::move(fileName), .label = label };
+  }
 
   using Container = multi_index_container<
       Item,
@@ -136,7 +143,7 @@ FileNameDisambiguator::Impl::Impl(const QDomElement& disambiguatorEl,
     }
 
     const int label = fileEl.attribute("label").toInt();
-    m_items.insert(Item(filePath, label));
+    m_items.insert(makeItem(filePath, label));
   }
 }
 
@@ -193,7 +200,7 @@ int FileNameDisambiguator::Impl::registerFile(const QString& filePath) {
       label = prev->label + 1;
     }
   }  // Otherwise, label remains 0.
-  const Item newItem(filePath, fileName, label);
+  const Item newItem{ .filePath = filePath, .fileName = fileName, .label = label };
   m_itemsByFileNameLabel.insert(fnIt, newItem);
   return label;
 }
@@ -204,17 +211,9 @@ void FileNameDisambiguator::Impl::performRelinking(const AbstractRelinker& relin
 
   for (const Item& item : m_unorderedItems) {
     const RelinkablePath oldPath(item.filePath, RelinkablePath::RelinkablePathType::File);
-    Item newItem(relinker.substitutionPathFor(oldPath), item.label);
+    const Item newItem = makeItem(relinker.substitutionPathFor(oldPath), item.label);
     newItems.insert(newItem);
   }
 
   m_items.swap(newItems);
 }
-
-/*============================ Impl::Item =============================*/
-
-FileNameDisambiguator::Impl::Item::Item(const QString& filePath, int lbl)
-    : filePath(filePath), fileName(QFileInfo(filePath).fileName()), label(lbl) {}
-
-FileNameDisambiguator::Impl::Item::Item(const QString& filePath, const QString& fileName, int lbl)
-    : filePath(filePath), fileName(fileName), label(lbl) {}

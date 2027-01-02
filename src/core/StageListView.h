@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_CORE_STAGELISTVIEW_H_
-#define SCANTAILOR_CORE_STAGELISTVIEW_H_
+#pragma once
 
 #include <QPixmap>
 #include <QTableView>
@@ -20,7 +19,7 @@ class StageListView : public QTableView {
 
   void setStages(const std::shared_ptr<StageSequence>& stages);
 
-  QSize sizeHint() const override { return m_sizeHint; }
+  [[nodiscard]] QSize sizeHint() const override { return m_sizeHint; }
 
  signals:
 
@@ -59,19 +58,16 @@ class StageListView : public QTableView {
 
   void updateRowSpans();
 
-  int selectedRow() const;
+  [[nodiscard]] int selectedRow() const;
 
   QSize m_sizeHint;
-  Model* m_model;
+  Model* m_model{nullptr};
   LeftColDelegate* m_firstColDelegate;
   RightColDelegate* m_secondColDelegate;
   QWidget* m_launchBtn;
   std::vector<QPixmap> m_batchAnimationPixmaps;
-  int m_curBatchAnimationFrame;
-  int m_timerId;
-  bool m_batchProcessingPossible;
-  bool m_batchProcessingInProgress;
+  int m_curBatchAnimationFrame{0};
+  int m_timerId{0};
+  bool m_batchProcessingPossible{false};
+  bool m_batchProcessingInProgress{false};
 };
-
-
-#endif  // ifndef SCANTAILOR_CORE_STAGELISTVIEW_H_

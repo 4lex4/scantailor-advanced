@@ -5,12 +5,34 @@
 
 #include <foundation/Utils.h>
 
+#include <QDomDocument>
+
+#include "AutoManualMode.h"
+#include "Dpi.h"
+#include "Margins.h"
+#include "OrthogonalRotation.h"
+#include "Units.h"
 #include "XmlMarshaller.h"
 #include "XmlUnmarshaller.h"
+#include "filters/output/ColorParams.h"
+#include "filters/output/DepthPerception.h"
+#include "filters/output/DewarpingOptions.h"
+#include "filters/output/PictureShapeOptions.h"
+#include "filters/output/SplittingOptions.h"
+#include "filters/page_layout/Alignment.h"
+#include "filters/page_split/LayoutType.h"
 
 using namespace foundation;
 using namespace page_split;
 using namespace output;
+
+namespace {
+constexpr double kDefaultPageWidthMm{ 210.0 };
+constexpr double kDefaultPageHeightMm{ 297.0 };
+constexpr double kDefaultHorizontalMarginMm{ 10.0 };
+constexpr double kDefaultVerticalMarginMm{ 5.0 };
+constexpr int kDefaultOutputDpi{ 600 };
+}  // namespace
 
 DefaultParams::DefaultParams(const DefaultParams::FixOrientationParams& fixOrientationParams,
                              const DefaultParams::DeskewParams& deskewParams,
@@ -100,7 +122,7 @@ DefaultParams::SelectContentParams::SelectContentParams(const QSizeF& pageRectSi
       m_fineTuneCorners(fineTuneCorners) {}
 
 DefaultParams::SelectContentParams::SelectContentParams()
-    : m_pageRectSize(QSizeF(210, 297)),
+    : m_pageRectSize(QSizeF(kDefaultPageWidthMm, kDefaultPageHeightMm)),
       m_contentDetectEnabled(true),
       m_pageDetectMode(AutoManualMode::MODE_DISABLED),
       m_fineTuneCorners(false) {}
@@ -125,7 +147,12 @@ DefaultParams::PageLayoutParams::PageLayoutParams(const Margins& hardMargins,
                                                   bool autoMargins)
     : m_hardMargins(hardMargins), m_alignment(alignment), m_autoMargins(autoMargins) {}
 
-DefaultParams::PageLayoutParams::PageLayoutParams() : m_hardMargins(10, 5, 10, 5), m_autoMargins(false) {}
+DefaultParams::PageLayoutParams::PageLayoutParams()
+    : m_hardMargins(kDefaultHorizontalMarginMm,
+                    kDefaultVerticalMarginMm,
+                    kDefaultHorizontalMarginMm,
+                    kDefaultVerticalMarginMm),
+      m_autoMargins(false) {}
 
 DefaultParams::PageLayoutParams::PageLayoutParams(const QDomElement& el)
     : m_hardMargins(el.namedItem("hardMargins").toElement()),
@@ -155,7 +182,7 @@ DefaultParams::OutputParams::OutputParams(const Dpi& dpi,
       m_dewarpingOptions(dewarpingOptions),
       m_despeckleLevel(despeckleLevel) {}
 
-DefaultParams::OutputParams::OutputParams() : m_dpi(600, 600), m_despeckleLevel(1.0) {}
+DefaultParams::OutputParams::OutputParams() : m_dpi(kDefaultOutputDpi, kDefaultOutputDpi), m_despeckleLevel(1.0) {}
 
 DefaultParams::OutputParams::OutputParams(const QDomElement& el)
     : m_dpi(el.namedItem("dpi").toElement()),

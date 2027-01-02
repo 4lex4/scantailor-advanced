@@ -3,14 +3,19 @@
 
 #include "ImageInfo.h"
 
+#include <utility>
+
+#include "ImageId.h"
+#include "ImageMetadata.h"
+
 ImageInfo::ImageInfo() : m_numSubPages(0), m_leftHalfRemoved(false), m_rightHalfRemoved(false) {}
 
-ImageInfo::ImageInfo(const ImageId& id,
+ImageInfo::ImageInfo(ImageId id,
                      const ImageMetadata& metadata,
                      int numSubPages,
                      bool leftHalfRemoved,
                      bool rightHalfRemoved)
-    : m_id(id),
+    : m_id(std::move(id)),
       m_metadata(metadata),
       m_numSubPages(numSubPages),
       m_leftHalfRemoved(leftHalfRemoved),

@@ -23,6 +23,11 @@ class AtomicFileOverwriter : private NonCopyable {
  public:
   AtomicFileOverwriter();
 
+  AtomicFileOverwriter(const AtomicFileOverwriter&) = delete;
+  AtomicFileOverwriter& operator=(const AtomicFileOverwriter&) = delete;
+  AtomicFileOverwriter(AtomicFileOverwriter&&) = delete;
+  AtomicFileOverwriter& operator=(AtomicFileOverwriter&&) = delete;
+
   /**
    * \brief Destroys the object and calls abort() if necessary.
    */

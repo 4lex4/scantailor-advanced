@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_CORE_TABBEDDEBUGIMAGES_H_
-#define SCANTAILOR_CORE_TABBEDDEBUGIMAGES_H_
+#pragma once
 
 #include <QTabWidget>
 #include <boost/intrusive/list.hpp>
@@ -21,7 +20,7 @@ class TabbedDebugImages : public QTabWidget {
  private:
   using DebugViewList = boost::intrusive::list<DebugImageView, boost::intrusive::constant_time_size<false>>;
 
-  enum { MAX_LIVE_VIEWS = 3 };
+  static constexpr int kMaxLiveViews{ 3 };
 
   void removeExcessLiveViews();
 
@@ -32,6 +31,3 @@ class TabbedDebugImages : public QTabWidget {
    */
   DebugViewList m_liveViews;
 };
-
-
-#endif  // ifndef SCANTAILOR_CORE_TABBEDDEBUGIMAGES_H_

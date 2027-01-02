@@ -4,6 +4,7 @@
 #include "ConnectionManager.h"
 
 #include <QtCore/QObject>
+#include <functional>
 
 ConnectionManager::ConnectionManager(const std::function<void()>& setupConnectionsFunc)
     : m_setupConnectionsFunc(setupConnectionsFunc) {}
@@ -32,9 +33,9 @@ void ConnectionManager::setupConnections() const {
 }
 
 ConnectionManager::ScopedBlock::ScopedBlock(ConnectionManager& parent)
-    : m_parent(parent), m_needSetup(parent.removeConnections()) {}
+    : m_parent(&parent), m_needSetup(parent.removeConnections()) {}
 
 ConnectionManager::ScopedBlock::~ScopedBlock() {
   if (m_needSetup)
-    m_parent.setupConnections();
+    m_parent->setupConnections();
 }

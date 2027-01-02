@@ -134,7 +134,7 @@ class ProjectPages : public QObject, private NonCopyable {
 
     explicit ImageDesc(const ImageInfo& imageInfo);
 
-    ImageDesc(const ImageId& id, const ImageMetadata& metadata, Pages pages);
+    ImageDesc(ImageId id, const ImageMetadata& metadata, Pages pages);
 
     PageId::SubPage logicalPageToSubPage(int logicalPage, const PageId::SubPage* subPagesInOrder) const;
   };

@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_CORE_WORKERTHREADPOOL_H_
-#define SCANTAILOR_CORE_WORKERTHREADPOOL_H_
+#pragma once
 
 #include <QObject>
 #include <QSettings>
@@ -28,7 +27,7 @@ class WorkerThreadPool : public QObject {
    */
   void shutdown();
 
-  bool hasSpareCapacity() const;
+  [[nodiscard]] bool hasSpareCapacity() const;
 
   void submitTask(const BackgroundTaskPtr& task);
 
@@ -36,16 +35,14 @@ class WorkerThreadPool : public QObject {
 
   void taskResult(const BackgroundTaskPtr& task, const FilterResultPtr& result);
 
+ protected:
+  void customEvent(QEvent* event) override;
+
  private:
   class TaskResultEvent;
-
-  void customEvent(QEvent* event) override;
 
   void updateNumberOfThreads();
 
   QThreadPool* m_pool;
   QSettings m_settings;
 };
-
-
-#endif  // ifndef SCANTAILOR_CORE_WORKERTHREADPOOL_H_

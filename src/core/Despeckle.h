@@ -1,8 +1,9 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_CORE_DESPECKLE_H_
-#define SCANTAILOR_CORE_DESPECKLE_H_
+#pragma once
+
+#include <cstdint>
 
 class Dpi;
 class TaskStatus;
@@ -14,7 +15,7 @@ class BinaryImage;
 
 class Despeckle {
  public:
-  enum Level { CAUTIOUS, NORMAL, AGGRESSIVE };
+  enum class Level : std::uint8_t { CAUTIOUS, NORMAL, AGGRESSIVE };
 
   /**
    * \brief Removes small speckles from a binary image.
@@ -53,6 +54,3 @@ class Despeckle {
                                const TaskStatus& status,
                                DebugImages* dbg = nullptr);
 };
-
-
-#endif

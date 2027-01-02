@@ -3,39 +3,66 @@
 
 #include "ImageViewBase.h"
 
-#include "PolygonUtils.h"
-#include "Transform.h"
-
+#include <QAbstractScrollArea>
+#include <QAbstractSlider>
 #include <QApplication>
+#include <QCursor>
+#include <QEvent>
+#include <QFrame>
 #include <QMouseEvent>
+#include <QObject>
 #include <QOpenGLWidget>
 #include <QPaintEngine>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPoint>
 #include <QPointer>
 #include <QScrollBar>
+#include <QSize>
+#include <QString>
 #include <QSurfaceFormat>
+#include <Qt>
 #include <QtWidgets/QMainWindow>
 #include <QtWidgets/QStatusBar>
+#include <algorithm>
+#include <cassert>
+#include <cmath>
+#include <memory>
+#include <utility>
 
+#include "AbstractCommand.h"
 #include "ApplicationSettings.h"
 #include "BackgroundExecutor.h"
-#include "ColorSchemeManager.h"
 #include "Dpm.h"
+#include "ImagePixmapUnion.h"
 #include "ImagePresentation.h"
+#include "ImageViewInfoListener.h"
+#include "Margins.h"
+#include "NonCopyable.h"
 #include "OpenGLSupport.h"
 #include "PixmapRenderer.h"
+#include "PolygonUtils.h"
 #include "ScopedIncDec.h"
+#include "Transform.h"
 #include "UnitsProvider.h"
 #include "Utils.h"
 
 using namespace core;
 using namespace imageproc;
 
+namespace {
+constexpr int kOpenGlSampleCount{4};
+constexpr int kOpenGlBufferBits{8};
+constexpr int kTimerIntervalMs{150};
+constexpr int kDownscaledDpi{200};
+constexpr double kDownscaleThresholdRatio{1.2};
+constexpr double kHalf{0.5};
+}  // namespace
+
 class ImageViewBase::HqTransformTask : public AbstractCommand<std::shared_ptr<AbstractCommand<void>>>, public QObject, private NonCopyable {
 
  public:
-  HqTransformTask(ImageViewBase* imageView, const QImage& image, const QTransform& xform, const QSize& targetSize);
+  HqTransformTask(ImageViewBase* imageView, QImage image, const QTransform& xform, const QSize& targetSize);
 
   void cancel() { m_result->cancel(); }
 
@@ -89,13 +116,18 @@ class ImageViewBase::TempFocalPointAdjuster {
    */
   TempFocalPointAdjuster(ImageViewBase& obj, QPointF tempWidgetFp);
 
+  TempFocalPointAdjuster(const TempFocalPointAdjuster&) = delete;
+  TempFocalPointAdjuster& operator=(const TempFocalPointAdjuster&) = delete;
+  TempFocalPointAdjuster(TempFocalPointAdjuster&&) = delete;
+  TempFocalPointAdjuster& operator=(TempFocalPointAdjuster&&) = delete;
+
   /**
    * Restore the widget focal point.
    */
   ~TempFocalPointAdjuster();
 
  private:
-  ImageViewBase& m_obj;
+  ImageViewBase* m_obj;
   QPointF m_origWidgetFP;
 };
 
@@ -104,10 +136,15 @@ class ImageViewBase::TransformChangeWatcher {
  public:
   explicit TransformChangeWatcher(ImageViewBase& owner);
 
+  TransformChangeWatcher(const TransformChangeWatcher&) = delete;
+  TransformChangeWatcher& operator=(const TransformChangeWatcher&) = delete;
+  TransformChangeWatcher(TransformChangeWatcher&&) = delete;
+  TransformChangeWatcher& operator=(TransformChangeWatcher&&) = delete;
+
   ~TransformChangeWatcher();
 
  private:
-  ImageViewBase& m_owner;
+  ImageViewBase* m_owner;
   QTransform m_imageToVirtual;
   QTransform m_virtualToWidget;
   QRectF m_virtualDisplayArea;
@@ -125,11 +162,6 @@ ImageViewBase::ImageViewBase(const QImage& image,
       m_virtualToImage(presentation.transform().inverted()),
       m_lastMaximumViewportSize(maximumViewportSize()),
       m_margins(margins),
-      m_zoom(1.0),
-      m_transformChangeWatchersActive(0),
-      m_ignoreScrollEvents(0),
-      m_ignoreResizeEvents(0),
-      m_hqTransformEnabled(true),
       m_infoProvider(static_cast<Dpi>(Dpm(m_image))) {
   /* For some reason, the default viewport fills background with
    * a color different from QPalette::Window at the first show on Windows.
@@ -150,12 +182,12 @@ ImageViewBase::ImageViewBase(const QImage& image,
   if (ApplicationSettings::getInstance().isOpenGlEnabled()) {
     if (OpenGLSupport::supported()) {
       QSurfaceFormat format;
-      format.setSamples(4);  // or 8 depending on quality/performance tradeoff
-      format.setStencilBufferSize(8);
-      format.setAlphaBufferSize(8);
+      format.setSamples(kOpenGlSampleCount);  // or 8 depending on quality/performance tradeoff
+      format.setStencilBufferSize(kOpenGlBufferBits);
+      format.setAlphaBufferSize(kOpenGlBufferBits);
       format.setDepthBufferSize(0);
       QSurfaceFormat::setDefaultFormat(format);
-      setViewport(new QOpenGLWidget());
+      setViewport(std::make_unique<QOpenGLWidget>().release());
     }
   }
 
@@ -170,18 +202,19 @@ ImageViewBase::ImageViewBase(const QImage& image,
     m_pixmap = downscaledVersion.pixmap();
   }
 
-  m_pixmapToImage.scale((double) m_image.width() / m_pixmap.width(), (double) m_image.height() / m_pixmap.height());
+  m_pixmapToImage.scale(static_cast<double>(m_image.width()) / m_pixmap.width(),
+                        static_cast<double>(m_image.height()) / m_pixmap.height());
 
   m_widgetFocalPoint = centeredWidgetFocalPoint();
   m_pixmapFocalPoint = m_virtualToImage.map(virtualDisplayRect().center());
 
   m_timer.setSingleShot(true);
-  m_timer.setInterval(150);  // msec
-  connect(&m_timer, SIGNAL(timeout()), this, SLOT(initiateBuildingHqVersion()));
+  m_timer.setInterval(kTimerIntervalMs);  // msec
+  connect(&m_timer, &QTimer::timeout, this, &ImageViewBase::initiateBuildingHqVersion);
 
   setMouseTracking(true);
   m_cursorTrackerTimer.setSingleShot(true);
-  m_cursorTrackerTimer.setInterval(150);  // msec
+  m_cursorTrackerTimer.setInterval(kTimerIntervalMs);  // msec
   connect(&m_cursorTrackerTimer, &QTimer::timeout, [this]() {
     QPointF cursorPos;
     if (!m_cursorPos.isNull()) {
@@ -190,17 +223,17 @@ ImageViewBase::ImageViewBase(const QImage& image,
     m_infoProvider.setMousePos(cursorPos);
   });
 
-  updatePhysSize();
+  ImageViewBase::updatePhysSize();
 
   updateWidgetTransformAndFixFocalPoint(FocalPointMode::CENTER_IF_FITS);
 
   interactionState().setDefaultStatusTip(tr("Use the mouse wheel or +/- to zoom.  When zoomed, dragging is possible."));
   ensureStatusTip(interactionState().statusTip());
 
-  connect(horizontalScrollBar(), SIGNAL(sliderReleased()), SLOT(updateScrollBars()));
-  connect(verticalScrollBar(), SIGNAL(sliderReleased()), SLOT(updateScrollBars()));
-  connect(horizontalScrollBar(), SIGNAL(valueChanged(int)), SLOT(reactToScrollBars()));
-  connect(verticalScrollBar(), SIGNAL(valueChanged(int)), SLOT(reactToScrollBars()));
+  connect(horizontalScrollBar(), &QAbstractSlider::sliderReleased, this, &ImageViewBase::updateScrollBars);
+  connect(verticalScrollBar(), &QAbstractSlider::sliderReleased, this, &ImageViewBase::updateScrollBars);
+  connect(horizontalScrollBar(), &QAbstractSlider::valueChanged, this, &ImageViewBase::reactToScrollBars);
+  connect(verticalScrollBar(), &QAbstractSlider::valueChanged, this, &ImageViewBase::reactToScrollBars);
 }
 
 ImageViewBase::~ImageViewBase() = default;
@@ -229,23 +262,23 @@ QImage ImageViewBase::createDownscaledImage(const QImage& image) {
 
   // Original and downscaled DPM.
   const Dpm oDpm(image);
-  const Dpm dDpm(Dpi(200, 200));
+  const Dpm dDpm(Dpi(kDownscaledDpi, kDownscaledDpi));
 
   const int oW = image.width();
   const int oH = image.height();
 
   int dW = oW * dDpm.horizontal() / oDpm.horizontal();
   int dH = oH * dDpm.vertical() / oDpm.vertical();
-  dW = qBound(1, dW, oW);
-  dH = qBound(1, dH, oH);
+  dW = std::clamp(dW, 1, oW);
+  dH = std::clamp(dH, 1, oH);
 
-  if ((dW * 1.2 > oW) || (dH * 1.2 > oH)) {
+  if ((dW * kDownscaleThresholdRatio > oW) || (dH * kDownscaleThresholdRatio > oH)) {
     // Sizes are close - no point in downscaling.
     return image;
   }
 
   QTransform xform;
-  xform.scale((double) dW / oW, (double) dH / oH);
+  xform.scale(static_cast<double>(dW) / oW, static_cast<double>(dH) / oH);
   return transform(image, xform, QRect(0, 0, dW, dH), OutsidePixels::assumeColor(Qt::white));
 }
 
@@ -254,7 +287,7 @@ QRectF ImageViewBase::maxViewportRect() const {
   QRectF r(viewportRect);
   r.adjust(m_margins.left(), m_margins.top(), -m_margins.right(), -m_margins.bottom());
   if (r.isEmpty()) {
-    return QRectF(viewportRect.center(), viewportRect.center());
+    return {viewportRect.center(), viewportRect.center()};
   }
   return r;
 }
@@ -264,7 +297,7 @@ QRectF ImageViewBase::dynamicViewportRect() const {
   QRectF r(viewportRect);
   r.adjust(m_margins.left(), m_margins.top(), -m_margins.right(), -m_margins.bottom());
   if (r.isEmpty()) {
-    return QRectF(viewportRect.center(), viewportRect.center());
+    return {viewportRect.center(), viewportRect.center()};
   }
   return r;
 }
@@ -384,7 +417,7 @@ void ImageViewBase::ensureStatusTip(const QString& statusTip) {
     // enters the widget.
     // Also note that we use postEvent() rather than sendEvent(),
     // because sendEvent() may immediately process other events.
-    QApplication::postEvent(viewport(), new QStatusTipEvent(statusTip));
+    QApplication::postEvent(viewport(), std::make_unique<QStatusTipEvent>(statusTip).release());
   }
 }
 
@@ -405,7 +438,7 @@ void ImageViewBase::paintEvent([[maybe_unused]] QPaintEvent* event) {
   painter.setRenderHint(QPainter::Antialiasing, true);
 
   // Disable antialiasing for large zoom levels.
-  painter.setRenderHint(QPainter::SmoothPixmapTransform, pixelWidth < 0.5);
+  painter.setRenderHint(QPainter::SmoothPixmapTransform, pixelWidth < kHalf);
 
   if (validateHqPixmap()) {
     // HQ pixmap maps one to one to screen pixels, so antialiasing is not necessary.
@@ -435,7 +468,7 @@ void ImageViewBase::paintEvent([[maybe_unused]] QPaintEvent* event) {
 
   m_interactionState.resetProximity();
   if (!m_interactionState.captured()) {
-    m_rootInteractionHandler.proximityUpdate(QPointF(0.5, 0.5) + mapFromGlobal(QCursor::pos()), m_interactionState);
+    m_rootInteractionHandler.proximityUpdate(QPointF(kHalf, kHalf) + mapFromGlobal(QCursor::pos()), m_interactionState);
     updateStatusTipAndCursor();
   }
 
@@ -460,7 +493,7 @@ void ImageViewBase::keyReleaseEvent(QKeyEvent* event) {
 void ImageViewBase::mousePressEvent(QMouseEvent* event) {
   m_interactionState.resetProximity();
   if (!m_interactionState.captured()) {
-    m_rootInteractionHandler.proximityUpdate(QPointF(0.5, 0.5) + event->pos(), m_interactionState);
+    m_rootInteractionHandler.proximityUpdate(QPointF(kHalf, kHalf) + event->pos(), m_interactionState);
   }
 
   event->setAccepted(false);
@@ -473,7 +506,7 @@ void ImageViewBase::mousePressEvent(QMouseEvent* event) {
 void ImageViewBase::mouseReleaseEvent(QMouseEvent* event) {
   m_interactionState.resetProximity();
   if (!m_interactionState.captured()) {
-    m_rootInteractionHandler.proximityUpdate(QPointF(0.5, 0.5) + event->pos(), m_interactionState);
+    m_rootInteractionHandler.proximityUpdate(QPointF(kHalf, kHalf) + event->pos(), m_interactionState);
   }
 
   event->setAccepted(false);
@@ -486,7 +519,7 @@ void ImageViewBase::mouseReleaseEvent(QMouseEvent* event) {
 void ImageViewBase::mouseDoubleClickEvent(QMouseEvent* event) {
   m_interactionState.resetProximity();
   if (!m_interactionState.captured()) {
-    m_rootInteractionHandler.proximityUpdate(QPointF(0.5, 0.5) + event->pos(), m_interactionState);
+    m_rootInteractionHandler.proximityUpdate(QPointF(kHalf, kHalf) + event->pos(), m_interactionState);
   }
 
   event->setAccepted(false);
@@ -499,7 +532,7 @@ void ImageViewBase::mouseDoubleClickEvent(QMouseEvent* event) {
 void ImageViewBase::mouseMoveEvent(QMouseEvent* event) {
   m_interactionState.resetProximity();
   if (!m_interactionState.captured()) {
-    m_rootInteractionHandler.proximityUpdate(QPointF(0.5, 0.5) + event->pos(), m_interactionState);
+    m_rootInteractionHandler.proximityUpdate(QPointF(kHalf, kHalf) + event->pos(), m_interactionState);
   }
 
   event->setAccepted(false);
@@ -558,7 +591,7 @@ void ImageViewBase::leaveEvent(QEvent* event) {
 
 void ImageViewBase::showEvent(QShowEvent* event) {
   QWidget::showEvent(event);
-  if (auto* mainWindow = dynamic_cast<QMainWindow*>(window())) {
+  if (const auto* mainWindow = dynamic_cast<QMainWindow*>(window())) {
     if (auto* infoListener = Utils::castOrFindChild<ImageViewInfoListener*>(mainWindow->statusBar())) {
       infoProvider().addListener(infoListener);
     }
@@ -595,27 +628,29 @@ void ImageViewBase::updateScrollBars() {
   // to become necessary.  For this reason, we have a loop here.
   for (int i = 0; i < 2; ++i) {
     const double xval = pictureCenter.x();
-    double xmin, xmax;  // Minimum and maximum positions for picture center.
+    double xmin = 0.0;
+    double xmax = 0.0;  // Minimum and maximum positions for picture center.
     if (pictureCenter.x() < viewportCenter.x()) {
-      xmin = std::min<double>(xval, viewport.right() - 0.5 * picture.width());
-      xmax = std::max<double>(viewportCenter.x(), viewport.left() + 0.5 * picture.width());
+      xmin = std::min<double>(xval, viewport.right() - kHalf * picture.width());
+      xmax = std::max<double>(viewportCenter.x(), viewport.left() + kHalf * picture.width());
     } else {
-      xmax = std::max<double>(xval, viewport.left() + 0.5 * picture.width());
-      xmin = std::min<double>(viewportCenter.x(), viewport.right() - 0.5 * picture.width());
+      xmax = std::max<double>(xval, viewport.left() + kHalf * picture.width());
+      xmin = std::min<double>(viewportCenter.x(), viewport.right() - kHalf * picture.width());
     }
 
     const double yval = pictureCenter.y();
-    double ymin, ymax;  // Minimum and maximum positions for picture center.
+    double ymin = 0.0;
+    double ymax = 0.0;  // Minimum and maximum positions for picture center.
     if (pictureCenter.y() < viewportCenter.y()) {
-      ymin = std::min<double>(yval, viewport.bottom() - 0.5 * picture.height());
-      ymax = std::max<double>(viewportCenter.y(), viewport.top() + 0.5 * picture.height());
+      ymin = std::min<double>(yval, viewport.bottom() - kHalf * picture.height());
+      ymax = std::max<double>(viewportCenter.y(), viewport.top() + kHalf * picture.height());
     } else {
-      ymax = std::max<double>(yval, viewport.top() + 0.5 * picture.height());
-      ymin = std::min<double>(viewportCenter.y(), viewport.bottom() - 0.5 * picture.height());
+      ymax = std::max<double>(yval, viewport.top() + kHalf * picture.height());
+      ymin = std::min<double>(viewportCenter.y(), viewport.bottom() - kHalf * picture.height());
     }
 
-    const auto xrange = (int) std::ceil(xmax - xmin);
-    const auto yrange = (int) std::ceil(ymax - ymin);
+    const auto xrange = static_cast<int>(std::ceil(xmax - xmin));
+    const auto yrange = static_cast<int>(std::ceil(ymax - ymin));
     const int xfirst = 0;
     const int xlast = xrange - 1;
     const int yfirst = 0;
@@ -642,8 +677,8 @@ void ImageViewBase::updateScrollBars() {
 
     m_scrollTransform.setMatrix(xa, 0, 0, 0, ya, 0, xb, yb, 1);
 
-    const int xcur = qRound(ixa * xval + ixb);
-    const int ycur = qRound(iya * yval + iyb);
+    const auto xcur = static_cast<int>(std::lround(ixa * xval + ixb));
+    const auto ycur = static_cast<int>(std::lround(iya * yval + iyb));
 
     horizontalScrollBar()->setRange(xfirst, xlast);
     verticalScrollBar()->setRange(yfirst, ylast);
@@ -651,8 +686,8 @@ void ImageViewBase::updateScrollBars() {
     horizontalScrollBar()->setValue(xcur);
     verticalScrollBar()->setValue(ycur);
 
-    horizontalScrollBar()->setPageStep(qRound(viewport.width()));
-    verticalScrollBar()->setPageStep(qRound(viewport.height()));
+    horizontalScrollBar()->setPageStep(static_cast<int>(std::lround(viewport.width())));
+    verticalScrollBar()->setPageStep(static_cast<int>(std::lround(viewport.height())));
     // XXX: a hack to force immediate update of viewport()->rect(),
     // which is used by dynamicViewportRect() below.
     // Note that it involves a resize event being sent not only to
@@ -982,7 +1017,7 @@ void ImageViewBase::updateCursorPos(const QPointF& pos) {
     m_cursorPos = pos;
     if (!m_cursorTrackerTimer.isActive()) {
       // report cursor pos once in 150 msec
-      m_cursorTrackerTimer.start(150);
+      m_cursorTrackerTimer.start(kTimerIntervalMs);
     }
   }
 }
@@ -998,10 +1033,13 @@ ImageViewInfoProvider& ImageViewBase::infoProvider() {
 /*==================== ImageViewBase::HqTransformTask ======================*/
 
 ImageViewBase::HqTransformTask::HqTransformTask(ImageViewBase* imageView,
-                                                const QImage& image,
+                                                QImage image,
                                                 const QTransform& xform,
                                                 const QSize& targetSize)
-    : m_result(std::make_shared<Result>(imageView)), m_image(image), m_xform(xform), m_targetSize(targetSize) {}
+    : m_result(std::make_shared<Result>(imageView)),
+      m_image(std::move(image)),
+      m_xform(xform),
+      m_targetSize(targetSize) {}
 
 std::shared_ptr<AbstractCommand<void>> ImageViewBase::HqTransformTask::operator()() {
   if (isCancelled()) {
@@ -1042,34 +1080,34 @@ void ImageViewBase::HqTransformTask::Result::operator()() {
 /*================= ImageViewBase::TempFocalPointAdjuster =================*/
 
 ImageViewBase::TempFocalPointAdjuster::TempFocalPointAdjuster(ImageViewBase& obj)
-    : m_obj(obj), m_origWidgetFP(obj.getWidgetFocalPoint()) {
+    : m_obj(&obj), m_origWidgetFP(obj.getWidgetFocalPoint()) {
   obj.setWidgetFocalPointWithoutMoving(obj.centeredWidgetFocalPoint());
 }
 
 ImageViewBase::TempFocalPointAdjuster::TempFocalPointAdjuster(ImageViewBase& obj, const QPointF tempWidgetFp)
-    : m_obj(obj), m_origWidgetFP(obj.getWidgetFocalPoint()) {
+    : m_obj(&obj), m_origWidgetFP(obj.getWidgetFocalPoint()) {
   obj.setWidgetFocalPointWithoutMoving(tempWidgetFp);
 }
 
 ImageViewBase::TempFocalPointAdjuster::~TempFocalPointAdjuster() {
-  m_obj.setWidgetFocalPointWithoutMoving(m_origWidgetFP);
+  m_obj->setWidgetFocalPointWithoutMoving(m_origWidgetFP);
 }
 
 /*================== ImageViewBase::TransformChangeWatcher ================*/
 
 ImageViewBase::TransformChangeWatcher::TransformChangeWatcher(ImageViewBase& owner)
-    : m_owner(owner),
+    : m_owner(&owner),
       m_imageToVirtual(owner.m_imageToVirtual),
       m_virtualToWidget(owner.m_virtualToWidget),
       m_virtualDisplayArea(owner.m_virtualDisplayArea) {
-  ++m_owner.m_transformChangeWatchersActive;
+  ++m_owner->m_transformChangeWatchersActive;
 }
 
 ImageViewBase::TransformChangeWatcher::~TransformChangeWatcher() {
-  if (--m_owner.m_transformChangeWatchersActive == 0) {
-    if ((m_imageToVirtual != m_owner.m_imageToVirtual) || (m_virtualToWidget != m_owner.m_virtualToWidget)
-        || (m_virtualDisplayArea != m_owner.m_virtualDisplayArea)) {
-      m_owner.transformChanged();
+  if (--m_owner->m_transformChangeWatchersActive == 0) {
+    if ((m_imageToVirtual != m_owner->m_imageToVirtual) || (m_virtualToWidget != m_owner->m_virtualToWidget)
+        || (m_virtualDisplayArea != m_owner->m_virtualDisplayArea)) {
+      m_owner->transformChanged();
     }
   }
 }

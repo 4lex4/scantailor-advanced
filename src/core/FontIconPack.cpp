@@ -3,11 +3,29 @@
 
 #include "FontIconPack.h"
 
+#include <QChar>
+#include <QColor>
+#include <QFont>
+#include <QIcon>
 #include <QIconEngine>
+#include <QImage>
 #include <QPalette>
+#include <QPixmap>
+#include <QRect>
+#include <QRgb>
+#include <QSize>
+#include <QString>
+#include <QTextOption>
+#include <Qt>
 #include <QtCore/QFile>
 #include <QtGui/QPainter>
+#include <QtNumeric>
 #include <QtXml/QDomDocument>
+#include <map>
+#include <memory>
+#include <utility>
+
+#include "AbstractIconPack.h"
 
 std::unique_ptr<FontIconPack> FontIconPack::createDefault() {
   return std::make_unique<FontIconPack>(":/font-icons.xml");
@@ -33,23 +51,23 @@ FontIconPack::FontIconPack(const QString& iconSheetPath) {
 }
 
 namespace {
+constexpr int kHexBase{ 16 };
+
 class FontIconEngine : public QIconEngine {
  public:
   void paint(QPainter* painter, const QRect& rect, QIcon::Mode mode, QIcon::State state) override;
 
   QPixmap pixmap(const QSize& size, QIcon::Mode mode, QIcon::State state) override;
 
-  FontIconEngine* clone() const override;
+  [[nodiscard]] FontIconEngine* clone() const override;
 
-  void addChar(const QString& font, int codepoint, float scale, QIcon::State state);
+  void addChar(QString font, int codepoint, float scale, QIcon::State state);
 
  private:
   struct SymbolData {
-    const QString fontName;
+    QString fontName;
     int codepoint;
     float scale;
-
-    SymbolData(const QString& font, int codepoint, float scale) : fontName(font), codepoint(codepoint), scale(scale) {}
   };
 
   const SymbolData& getSymbolData(QIcon::State state);
@@ -70,7 +88,7 @@ QColor getIconColor(QIcon::Mode iconMode) {
 
 QFont getFont(const QString& fontName, const QSize& size, float scale) {
   QFont font(fontName);
-  font.setPixelSize(qRound((double) size.height() * scale));
+  font.setPixelSize(qRound(static_cast<double>(size.height()) * scale));
   return font;
 }
 
@@ -96,15 +114,16 @@ QPixmap FontIconEngine::pixmap(const QSize& size, QIcon::Mode mode, QIcon::State
 }
 
 FontIconEngine* FontIconEngine::clone() const {
+  // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
   return new FontIconEngine(*this);
 }
 
-void FontIconEngine::addChar(const QString& font, int codepoint, float scale, QIcon::State state) {
-  m_iconSymbolDataMap.insert(std::make_pair(state, SymbolData(font, codepoint, scale)));
+void FontIconEngine::addChar(QString font, int codepoint, float scale, QIcon::State state) {
+  m_iconSymbolDataMap.emplace(state, SymbolData{ .fontName = std::move(font), .codepoint = codepoint, .scale = scale });
 }
 
 const FontIconEngine::SymbolData& FontIconEngine::getSymbolData(QIcon::State state) {
-  auto it = m_iconSymbolDataMap.find(state);
+  const auto it = m_iconSymbolDataMap.find(state);
   if (it != m_iconSymbolDataMap.end()) {
     return it->second;
   }
@@ -117,23 +136,23 @@ void FontIconPack::addIconFromElement(const QDomElement& iconElement) {
   if (name.isNull()) {
     return;
   }
-  auto* iconEngine = new FontIconEngine();
+  auto iconEngine = std::make_unique<FontIconEngine>();
   for (QDomNode node = iconElement.firstChild(); !node.isNull(); node = node.nextSibling()) {
     if (!node.isElement() || (node.nodeName() != "symbol")) {
       continue;
     }
     const QDomElement symbolElement = node.toElement();
     const QString font = symbolElement.attribute("font");
-    const int codepoint = symbolElement.attribute("codepoint").toInt(nullptr, 16);
+    const int codepoint = symbolElement.attribute("codepoint").toInt(nullptr, kHexBase);
     const float scale = symbolElement.attribute("scale", "1.0").toFloat();
     const QIcon::State state = iconStateFromString(symbolElement.attribute("state", "off"));
     iconEngine->addChar(font, codepoint, scale, state);
   }
-  m_iconMap.insert(std::make_pair(name, QIcon(iconEngine)));
+  m_iconMap.emplace(name, QIcon(iconEngine.release()));
 }
 
 QIcon FontIconPack::getIcon(const QString& iconKey) const {
-  auto it = m_iconMap.find(iconKey);
+  const auto it = m_iconMap.find(iconKey);
   if (it != m_iconMap.end()) {
     return it->second;
   }

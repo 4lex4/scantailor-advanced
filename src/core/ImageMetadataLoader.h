@@ -1,9 +1,9 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_CORE_IMAGEMETADATALOADER_H_
-#define SCANTAILOR_CORE_IMAGEMETADATALOADER_H_
+#pragma once
 
+#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -15,12 +15,14 @@ class ImageMetadata;
 
 class ImageMetadataLoader {
  public:
-  enum Status {
+  enum class Status : std::uint8_t {
     LOADED,                /**< Loaded successfully */
     NO_IMAGES,             /**< File contained no images. */
     FORMAT_NOT_RECOGNIZED, /**< File format not recognized. */
     GENERIC_ERROR          /**< Some other error has occured. */
   };
+
+  virtual ~ImageMetadataLoader() = default;
 
   /**
    * \brief Registers a loader for a particular image format.
@@ -37,8 +39,6 @@ class ImageMetadataLoader {
   static Status load(const QString& filePath, OutFunc out);
 
  protected:
-  virtual ~ImageMetadataLoader() = default;
-
   /**
    * \brief Loads metadata from a particular image format.
    *
@@ -61,12 +61,7 @@ class ImageMetadataLoader {
 
   using LoaderList = std::vector<std::shared_ptr<ImageMetadataLoader>>;
 
-  static LoaderList m_sLoaders;
-
-  static class StaticInit {
-   public:
-    StaticInit();
-  } m_staticInit;
+  static LoaderList& loaders();
 };
 
 
@@ -79,5 +74,3 @@ template <typename Callable>
 ImageMetadataLoader::Status ImageMetadataLoader::load(const QString& filePath, Callable out) {
   return loadImpl(filePath, ProxyFunction<Callable, void, const ImageMetadata&>(out));
 }
-
-#endif  // ifndef SCANTAILOR_CORE_IMAGEMETADATALOADER_H_

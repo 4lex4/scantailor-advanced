@@ -34,8 +34,8 @@ class ProjectWriter : private NonCopyable {
   using FilterPtr = std::shared_ptr<AbstractFilter>;
 
   ProjectWriter(const std::shared_ptr<ProjectPages>& pageSequence,
-                const SelectedPage& selectedPage,
-                const OutputFileNameGenerator& outFileNameGen);
+                SelectedPage selectedPage,
+                OutputFileNameGenerator outFileNameGen);
 
   ~ProjectWriter();
 

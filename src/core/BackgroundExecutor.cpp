@@ -4,8 +4,12 @@
 #include "BackgroundExecutor.h"
 
 #include <QCoreApplication>
+#include <QEvent>
+#include <QObject>
 #include <QThread>
 #include <cassert>
+#include <memory>
+#include <new>
 
 #include "OutOfMemoryHandler.h"
 
@@ -25,6 +29,11 @@ class BackgroundExecutor::Impl : public QThread {
  public:
   explicit Impl(BackgroundExecutor& owner);
 
+  Impl(const Impl&) = delete;
+  Impl& operator=(const Impl&) = delete;
+  Impl(Impl&&) = delete;
+  Impl& operator=(Impl&&) = delete;
+
   ~Impl() override;
 
   void enqueueTask(const TaskPtr& task);
@@ -37,7 +46,7 @@ class BackgroundExecutor::Impl : public QThread {
  private:
   BackgroundExecutor& m_owner;
   Dispatcher m_dispatcher;
-  bool m_threadStarted;
+  bool m_threadStarted{ false };
 };
 
 
@@ -71,7 +80,7 @@ void BackgroundExecutor::Dispatcher::customEvent(QEvent* event) {
 
     const TaskResultPtr result((*task)());
     if (result) {
-      QCoreApplication::postEvent(&m_owner, new ResultEvent(result));
+      QCoreApplication::postEvent(&m_owner, std::make_unique<ResultEvent>(result).release());
     }
   } catch (const std::bad_alloc&) {
     OutOfMemoryHandler::instance().handleOutOfMemorySituation();
@@ -80,8 +89,7 @@ void BackgroundExecutor::Dispatcher::customEvent(QEvent* event) {
 
 /*======================= BackgroundExecutor::Impl =========================*/
 
-BackgroundExecutor::Impl::Impl(BackgroundExecutor& owner)
-    : m_owner(owner), m_dispatcher(*this), m_threadStarted(false) {
+BackgroundExecutor::Impl::Impl(BackgroundExecutor& owner) : m_owner(owner), m_dispatcher(*this) {
   m_dispatcher.moveToThread(this);
 }
 
@@ -91,7 +99,7 @@ BackgroundExecutor::Impl::~Impl() {
 }
 
 void BackgroundExecutor::Impl::enqueueTask(const TaskPtr& task) {
-  QCoreApplication::postEvent(&m_dispatcher, new TaskEvent(task));
+  QCoreApplication::postEvent(&m_dispatcher, std::make_unique<TaskEvent>(task).release());
   if (!m_threadStarted) {
     start();
     m_threadStarted = true;

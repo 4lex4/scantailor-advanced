@@ -26,7 +26,7 @@ class ThumbnailBase : public QGraphicsItem, private NonCopyable {
 
   ThumbnailBase(std::shared_ptr<ThumbnailPixmapCache> thumbnailCache,
                 const QSizeF& maxSize,
-                const ImageId& imageId,
+                ImageId imageId,
                 const ImageTransformation& imageXform,
                 QRectF displayArea);
 

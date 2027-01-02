@@ -5,6 +5,7 @@
 
 #include <QFile>
 #include <QTemporaryFile>
+#include <memory>
 
 #include "Utils.h"
 

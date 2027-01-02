@@ -19,7 +19,7 @@ class UnitsProvider : private NonCopyable {
  public:
   static UnitsProvider& getInstance();
 
-  Units getUnits() const { return m_units; }
+  [[nodiscard]] Units getUnits() const { return m_units; }
 
   void setUnits(Units units);
 

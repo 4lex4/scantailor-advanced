@@ -3,11 +3,16 @@
 
 #include "FilterData.h"
 
+#include <BinaryThreshold.h>
 #include <Grayscale.h>
 
 #include "Dpm.h"
 
 using namespace imageproc;
+
+namespace {
+constexpr int kGrayLevelCount{ 256 };
+}  // namespace
 
 FilterData::FilterData(const QImage& image)
     : m_origImage(image), m_grayImage(toGrayscale(m_origImage)), m_xform(image.rect(), Dpi(Dpm(image))) {}
@@ -27,7 +32,7 @@ bool FilterData::isBlackOnWhite() const {
 }
 
 imageproc::BinaryThreshold FilterData::bwThresholdBlackOnWhite() const {
-  return isBlackOnWhite() ? bwThreshold() : BinaryThreshold(256 - int(bwThreshold()));
+  return isBlackOnWhite() ? bwThreshold() : BinaryThreshold(kGrayLevelCount - static_cast<int>(bwThreshold()));
 }
 
 imageproc::GrayImage FilterData::grayImageBlackOnWhite() const {

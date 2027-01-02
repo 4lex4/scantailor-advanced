@@ -4,8 +4,10 @@
 #include "ImageId.h"
 
 #include <QFileInfo>
+#include <QString>
+#include <utility>
 
-ImageId::ImageId(const QString& filePath, const int page) : m_filePath(filePath), m_page(page) {}
+ImageId::ImageId(QString filePath, const int page) : m_filePath(std::move(filePath)), m_page(page) {}
 
 ImageId::ImageId(const QFileInfo& fileInfo, const int page) : m_filePath(fileInfo.absoluteFilePath()), m_page(page) {}
 

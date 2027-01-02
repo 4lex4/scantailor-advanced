@@ -4,6 +4,13 @@
 #include "ColorSchemeManager.h"
 
 #include <QApplication>
+#include <QBrush>
+#include <QColor>
+#include <QPalette>
+#include <QString>
+#include <memory>
+
+#include "ColorScheme.h"
 
 ColorSchemeManager& ColorSchemeManager::instance() {
   static ColorSchemeManager instance;
@@ -32,7 +39,7 @@ QBrush ColorSchemeManager::getColorParam(const QString& colorParam, const QBrush
 
   const auto it = m_colorParams->find(colorParam);
   if (it != m_colorParams->end()) {
-    return QBrush(it->second, defaultBrush.style());
+    return { it->second, defaultBrush.style() };
   } else {
     return defaultBrush;
   }

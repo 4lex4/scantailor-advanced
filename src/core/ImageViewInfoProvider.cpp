@@ -3,10 +3,13 @@
 
 #include "ImageViewInfoProvider.h"
 
+#include <QPointF>
+#include <QSizeF>
 #include <QtCore/QMutexLocker>
 #include <QtCore/QRectF>
 
-#include "Units.h"
+#include "Dpi.h"
+#include "ImageViewInfoListener.h"
 
 ImageViewInfoProvider::ImageViewInfoProvider(const Dpi& dpi) : m_dpi(dpi) {}
 

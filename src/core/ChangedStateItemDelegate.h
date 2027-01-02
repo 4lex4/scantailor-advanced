@@ -1,8 +1,7 @@
 // Copyright (C) 2019  Joseph Artsimovich <joseph.artsimovich@gmail.com>, 4lex4 <4lex49@zoho.com>
 // Use of this source code is governed by the GNU GPLv3 license that can be found in the LICENSE file.
 
-#ifndef SCANTAILOR_CORE_CHANGEDSTATEITEMDELEGATE_H_
-#define SCANTAILOR_CORE_CHANGEDSTATEITEMDELEGATE_H_
+#pragma once
 
 #include <QStyle>
 #include <QStyleOptionViewItem>
@@ -31,7 +30,7 @@ class ChangedStateItemDelegate : public T {
 
   void removeAllChanges() { m_changedMask = QStyle::State(); }
 
-  virtual void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const {
+  void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override {
     const QStyle::State origState = option.state;
 
     const QStyle::State newState = (origState & ~m_changedMask) | (m_changedFlags & m_changedMask);
@@ -39,7 +38,8 @@ class ChangedStateItemDelegate : public T {
     // Evil but necessary: the alternative solution of modifying
     // a copy doesn't work, as option doesn't really point to
     // QStyleOptionViewItem, but to one of its subclasses.
-    QStyleOptionViewItem& nonConstOpt = const_cast<QStyleOptionViewItem&>(option);
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-const-cast)
+    auto& nonConstOpt = const_cast<QStyleOptionViewItem&>(option);
 
     nonConstOpt.state = newState;
     T::paint(painter, nonConstOpt, index);
@@ -50,6 +50,3 @@ class ChangedStateItemDelegate : public T {
   QStyle::State m_changedFlags;
   QStyle::State m_changedMask;
 };
-
-
-#endif  // ifndef SCANTAILOR_CORE_CHANGEDSTATEITEMDELEGATE_H_
